@@ -1,0 +1,42 @@
+/*
+ * 편집 영역: CodeMirror 위의 라이브 프리뷰 꾸밈. 크기·줄간격·폭은 --editor-* 변수만 쓴다(뒤 스토리의 서식 설정).
+ * CodeMirror가 실행 중에 넣는 기본 스타일보다 앞서도록 선택자를 .page .cm-editor로 시작한다.
+ */
+
+.editor-host { min-height: 100%; }
+.page .cm-editor { min-height: 100%; background: var(--color-surface); color: var(--color-text); font-family: var(--font-body); font-size: var(--editor-font-size); line-height: var(--editor-leading); }
+.page .cm-editor.cm-focused { outline: none; }
+.page .cm-editor .cm-scroller { overflow: visible; font-family: inherit; line-height: inherit; }
+.page .cm-editor .cm-content { box-sizing: content-box; max-width: var(--editor-measure); margin-inline: auto; padding: var(--space-6) var(--editor-pad-x) var(--space-8); caret-color: var(--color-caret); }
+.page .cm-editor .cm-line { padding: 0; overflow-wrap: break-word; }
+.page .cm-editor .cm-cursor { border-left: 2px solid var(--color-caret); }
+.page .cm-editor .cm-selectionBackground, .page .cm-editor.cm-focused .cm-selectionBackground { background: var(--color-accent-soft); }
+
+/* 커서 줄: 편집 영역 가로 전체에 띠. 줄 높이·여백은 바꾸지 않는다 */
+.page .cm-editor .cm-cursor-line { background: var(--color-line-active); box-shadow: 0 0 0 100vmax var(--color-line-active); clip-path: inset(0 -100vmax); }
+.page .cm-editor .cm-md-mark { color: var(--color-mark); font-weight: var(--weight-normal); font-style: normal; text-decoration: none; }
+
+/* 헤딩: 커서가 있든 없든 같은 크기·여백 */
+.page .cm-editor .cm-h1, .page .cm-editor .cm-h2, .page .cm-editor .cm-h3, .page .cm-editor .cm-h4 { font-family: var(--font-heading); font-weight: var(--weight-bold); line-height: var(--leading-tight); }
+.page .cm-editor .cm-h1 { padding-block: var(--space-5) var(--space-2); font-size: var(--editor-h1-size); }
+.page .cm-editor .cm-h2 { padding-block: var(--space-3) var(--space-3); font-size: var(--editor-h2-size); }
+.page .cm-editor .cm-h3 { padding-block: var(--space-3) var(--space-1); font-size: var(--editor-h3-size); }
+.page .cm-editor .cm-h4 { padding-block: var(--space-2) 0; font-size: var(--editor-h4-size); }
+
+/* 코드블록: 줄마다 배경, 첫 줄·끝 줄에 모서리와 위아래 여백 */
+.page .cm-editor .cm-code { padding-inline: var(--space-4); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--text-sm); }
+.page .cm-editor .cm-code-first { margin-block-start: var(--space-2); padding-block-start: var(--space-3); border-start-start-radius: var(--radius-sm); border-start-end-radius: var(--radius-sm); }
+.page .cm-editor .cm-code-last { margin-block-end: var(--space-2); padding-block-end: var(--space-3); border-end-start-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); }
+
+/* 목록: 글머리 6px 점, 번호는 보조 글자색, 체크 상자 16px(눌리는 영역 44px) */
+.page .cm-editor .cm-li-mark { display: inline-block; width: 6px; height: 6px; margin-inline: var(--space-1) var(--space-3); border-radius: 50%; background: var(--color-text-2); vertical-align: 0.2em; }
+.page .cm-editor .cm-li-num { color: var(--color-text-2); }
+.page .cm-editor .cm-box { position: relative; display: inline-block; width: 16px; height: 16px; margin-inline-end: var(--space-2); border: 2px solid var(--color-text-2); border-radius: var(--radius-sm); vertical-align: -0.15em; cursor: pointer; }
+.page .cm-editor .cm-box::before { content: ""; position: absolute; inset: -14px; }
+.page .cm-editor .cm-box:active { background: var(--color-code-bg); }
+.page .cm-editor .cm-box[aria-checked="true"] { background: var(--color-text); border-color: var(--color-text); }
+.page .cm-editor .cm-box[aria-checked="true"]::after { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 3px; width: 5px; height: 9px; border: solid var(--color-surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+/* 인용: 왼쪽 2px 선과 보조 글자색. 구분선: 1px */
+.page .cm-editor .cm-quote { padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--color-border); color: var(--color-text-2); }
+.page .cm-editor .cm-hr { display: inline-block; width: 100%; vertical-align: middle; border-top: var(--border-width) solid var(--color-border); }

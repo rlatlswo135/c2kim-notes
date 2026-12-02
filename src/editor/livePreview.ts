@@ -1,0 +1,203 @@
+import { syntaxTree } from "@codemirror/language";
+import { EditorState, StateField, type Range } from "@codemirror/state";
+import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import type { SyntaxNodeRef } from "@lezer/common";
+
+/*
+ * 라이브 프리뷰: 커서(또는 선택 영역)가 있는 줄은 원문 기호를 그대로 보이고, 그 밖의 줄은 기호를 숨겨 꾸며진 모습만 보인다.
+ * 문서는 손대지 않고 꾸밈(decoration)만 얹는다. 줄을 통째로 가리는 꾸밈이 있어서 플러그인이 아니라 상태 필드로 둔다.
+ * 클래스 이름은 styles/editor.css와 맞춘다.
+ */
+
+const hidden = Decoration.replace({});
+const markVisible = Decoration.mark({ class: "cm-md-mark" });
+const listNumber = Decoration.mark({ class: "cm-li-num" });
+const lineClass = (cls: string) => Decoration.line({ class: cls });
+
+class BulletWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    const dot = document.createElement("span");
+    dot.className = "cm-li-mark";
+    dot.setAttribute("aria-hidden", "true");
+    return dot;
+  }
+}
+
+class HrWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    const hr = document.createElement("span");
+    hr.className = "cm-hr";
+    hr.setAttribute("role", "separator");
+    return hr;
+  }
+}
+
+/** 체크 목록의 상자. 클릭하면 `[ ]` ↔ `[x]`를 바꾸고 커서는 옮기지 않는다. */
+class CheckboxWidget extends WidgetType {
+  constructor(readonly checked: boolean) {
+    super();
+  }
+  eq(other: CheckboxWidget) {
+    return other.checked === this.checked;
+  }
+  toDOM(view: EditorView) {
+    const box = document.createElement("span");
+    box.className = "cm-box";
+    box.setAttribute("role", "checkbox");
+    box.setAttribute("aria-checked", String(this.checked));
+    box.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      toggleTask(view, view.posAtDOM(box));
+    });
+    return box;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function toggleTask(view: EditorView, pos: number) {
+  const ln = view.state.doc.lineAt(pos);
+  const m = /\[([ xX])\]/.exec(ln.text.slice(pos - ln.from));
+  if (!m) return;
+  const at = pos + m.index + 1;
+  view.dispatch({ changes: { from: at, to: at + 1, insert: m[1] === " " ? "x" : " " } });
+}
+
+/** 선택 영역이 걸친 모든 줄 번호. */
+function activeLines(state: EditorState): Set<number> {
+  const lines = new Set<number>();
+  for (const r of state.selection.ranges) {
+    const last = state.doc.lineAt(r.to).number;
+    for (let n = state.doc.lineAt(r.from).number; n <= last; n++) lines.add(n);
+  }
+  return lines;
+}
+
+function buildDecorations(state: EditorState): DecorationSet {
+  const { doc } = state;
+  const active = activeLines(state);
+  const deco: Range<Decoration>[] = [];
+  const lineNo = (pos: number) => doc.lineAt(pos).number;
+  const onActiveLine = (pos: number) => active.has(lineNo(pos));
+  const lineStart = (pos: number) => doc.lineAt(pos).from;
+  const afterSpace = (pos: number) => (doc.sliceString(pos, pos + 1) === " " ? pos + 1 : pos);
+  /** 원문 기호: 커서 줄이면 보조 글자색으로 보이고, 아니면 숨긴다. */
+  const symbol = (from: number, to: number) => {
+    if (from < to) deco.push((onActiveLine(from) ? markVisible : hidden).range(from, to));
+  };
+  /** 코드블록 안의 커서 줄에는 띠를 깔지 않는다. */
+  const noBand = new Set<number>();
+
+  syntaxTree(state).iterate({
+    enter(node) {
+      const heading = /^ATXHeading(\d)$/.exec(node.name);
+      if (heading) {
+        // 헤딩 5·6은 4와 같은 모양(본문 크기에 굵게).
+        deco.push(lineClass(`cm-h${Math.min(+heading[1], 4)}`).range(lineStart(node.from)));
+        return;
+      }
+      switch (node.name) {
+        case "HeaderMark":
+          // 여는 `#`은 뒤 공백까지, 닫는 `#`은 그것만.
+          symbol(node.from, node.from === node.node.parent?.from ? afterSpace(node.to) : node.to);
+          return;
+        case "QuoteMark":
+          deco.push(lineClass("cm-quote").range(lineStart(node.from)));
+          symbol(node.from, afterSpace(node.to));
+          return;
+        case "ListMark":
+          listMark(node);
+          return;
+        case "TaskMarker":
+          if (onActiveLine(node.from)) symbol(node.from, node.to);
+          return;
+        case "HorizontalRule":
+          deco.push(lineClass("cm-hr-line").range(lineStart(node.from)));
+          if (onActiveLine(node.from)) symbol(node.from, node.to);
+          else deco.push(Decoration.replace({ widget: new HrWidget() }).range(node.from, node.to));
+          return;
+        case "FencedCode":
+          fencedCode(node);
+          return false;
+      }
+    },
+  });
+
+  function listMark(mark: SyntaxNodeRef) {
+    const item = mark.node.parent;
+    deco.push(lineClass("cm-li").range(lineStart(mark.from)));
+    if (item?.parent?.name === "OrderedList") {
+      deco.push(listNumber.range(mark.from, mark.to));
+      return;
+    }
+    if (onActiveLine(mark.from)) {
+      symbol(mark.from, mark.to);
+      return;
+    }
+    const task = item?.getChild("Task")?.getChild("TaskMarker");
+    if (task && lineNo(task.from) === lineNo(mark.from)) {
+      const checked = doc.sliceString(task.from + 1, task.to - 1) !== " ";
+      deco.push(Decoration.replace({ widget: new CheckboxWidget(checked) }).range(mark.from, afterSpace(task.to)));
+    } else {
+      deco.push(Decoration.replace({ widget: new BulletWidget() }).range(mark.from, afterSpace(mark.to)));
+    }
+  }
+
+  function fencedCode(block: SyntaxNodeRef) {
+    const first = lineNo(block.from);
+    const last = lineNo(block.to);
+    let cursorInside = false;
+    for (let n = first; n <= last; n++) if (active.has(n)) cursorInside = true;
+    const marks = block.node.getChildren("CodeMark");
+    const closed = marks.length > 1 && lineNo(marks[marks.length - 1].from) > first;
+    // 커서가 블록 밖이면 여닫는 ``` 줄을 가린다(안쪽 줄이 있을 때만).
+    const hideFences = !cursorInside && last - first + 1 > (closed ? 2 : 1);
+    let top = first;
+    let bottom = last;
+    if (hideFences) {
+      const open = doc.line(first);
+      deco.push(hidden.range(open.from, Math.min(open.to + 1, doc.length)));
+      top++;
+      if (closed) {
+        const close = doc.line(last);
+        deco.push(hidden.range(close.from - 1, close.to));
+        bottom--;
+      }
+    } else {
+      // 여는 줄은 언어 이름까지 기호로 본다.
+      deco.push(markVisible.range(doc.line(first).from, doc.line(first).to));
+      if (closed) deco.push(markVisible.range(doc.line(last).from, doc.line(last).to));
+    }
+    for (let n = first; n <= last; n++) {
+      if (cursorInside) noBand.add(n);
+      if (n < top || n > bottom) continue;
+      const cls = ["cm-code"];
+      if (n === top) cls.push("cm-code-first");
+      if (n === bottom) cls.push("cm-code-last");
+      deco.push(lineClass(cls.join(" ")).range(doc.line(n).from));
+    }
+  }
+
+  for (const n of active) {
+    if (!noBand.has(n)) deco.push(lineClass("cm-cursor-line").range(doc.line(n).from));
+  }
+  return Decoration.set(deco, true);
+}
+
+export const livePreview = StateField.define<DecorationSet>({
+  create: buildDecorations,
+  update(value, tr) {
+    if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
+      return buildDecorations(tr.state);
+    }
+    return value;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});

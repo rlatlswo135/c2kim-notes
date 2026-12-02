@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { StatusBar } from "./components/StatusBar";
 import { Tree, type TreeLoad } from "./components/Tree";
+import { Editor } from "./editor/Editor";
 import { hasModKey, shortcutLabel } from "./platform";
 import { store, type TreeNode } from "./store";
 
@@ -14,6 +15,7 @@ export default function App() {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [openNote, setOpenNote] = useState<TreeNode | null>(null);
+  const [content, setContent] = useState("");
 
   useEffect(() => {
     store.listTree().then(
@@ -36,7 +38,11 @@ export default function App() {
     (node: TreeNode) => {
       setSelected(node.path);
       if (node.kind === "folder") setFolderExpanded(node.path, !expanded.has(node.path));
-      else setOpenNote(node);
+      else
+        store.readNote(node.path).then((file) => {
+          setContent(file.content);
+          setOpenNote(node);
+        });
     },
     [expanded, setFolderExpanded],
   );
@@ -73,6 +79,15 @@ export default function App() {
         />
       </aside>
       <main className="page">
+        {openNote && (
+          <Editor
+            docKey={openNote.path}
+            initialContent={content}
+            autoFocus={false}
+            label={`${openNote.name} 본문`}
+            onChange={setContent}
+          />
+        )}
         {tree.status === "ready" && !openNote && (
           <div className="empty">
             <h2>노트를 선택하세요</h2>
