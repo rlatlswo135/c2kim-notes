@@ -1,0 +1,168 @@
+/*
+ * 디자인 뼈대 — `.harness/design/base.css`(제품 방향 1 작업대)를 그대로 옮겼다. 규칙의 설명은 DESIGN.md에 있다.
+ * 값을 바꿀 때는 base.css와 함께 바꾼다. 화면 CSS는 이 변수만 쓴다.
+ *
+ * 규칙
+ * - 색과 글꼴은 아래 역할 변수로만 쓴다. 화면 CSS에 색 값(#hex, rgb, oklch)이나 글꼴 이름을 직접 쓰지 않는다.
+ * - 간격·글자 크기·모서리는 아래 단계에서만 고른다. 단계 밖의 값(13px, 18px 여백 등)을 만들지 않는다.
+ * - 테마가 바꾸는 것은 [data-theme] 블록의 색·글꼴뿐이다. 간격·크기·모서리는 테마와 무관하다.
+ * - 편집 영역의 글자 크기·줄간격·헤딩 크기는 --editor-* 변수로만 쓴다. 뒤 스토리의 서식 설정이 이 값을 바꾼다.
+ */
+
+:root {
+  /* 간격: 4의 배수 단계 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* 글자 크기 / 줄 높이: 한 화면에 3~4단계만 쓴다 */
+  --text-xs: 12px;   /* 단축키 표시 */
+  --text-sm: 14px;   /* 목록·버튼·상태 막대 */
+  --text-md: 16px;   /* 본문 */
+  --text-lg: 20px;   /* 헤딩 2·안내 제목 */
+  --text-xl: 24px;   /* 헤딩 1 */
+  --text-2xl: 32px;  /* 아직 쓰는 곳 없음 */
+  --leading-tight: 1.25;
+  --leading-normal: 1.55;
+  --weight-normal: 400;
+  --weight-medium: 600;
+  --weight-bold: 700;
+
+  /* 모서리·경계·그림자 */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --border-width: 1px;
+  --shadow-1: 0 1px 2px oklch(26% 0.02 160 / 0.08);
+  --shadow-2: 0 12px 28px -14px oklch(26% 0.02 160 / 0.35);
+
+  /* 움직임: 상태가 바뀔 때만 쓴다 */
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* 공통 틀의 치수 */
+  --side-w: 248px;       /* 왼쪽 목록 */
+  --row-h: 32px;         /* 목록의 줄 */
+  --control-h: 36px;     /* 버튼 */
+  --statusbar-h: 36px;   /* 아래 상태 막대 */
+
+  /* 편집 영역 (뒤 스토리의 서식 설정이 바꾼다) */
+  --editor-font-size: var(--text-md);
+  --editor-leading: 1.7;
+  --editor-measure: 68ch;
+  --editor-pad-x: var(--space-7);
+  /* 헤딩은 본문 크기의 배수다(글자 단계의 예외). 본문 크기를 바꾸면 함께 따라간다: 16px일 때 24 / 20 / 18 / 16 */
+  --editor-h1-size: calc(var(--editor-font-size) * 1.5);
+  --editor-h2-size: calc(var(--editor-font-size) * 1.25);
+  --editor-h3-size: calc(var(--editor-font-size) * 1.125);
+  --editor-h4-size: var(--editor-font-size);   /* 헤딩 4~6은 본문 크기에 굵게 */
+
+  /* 글꼴 (테마가 바꿀 수 있다) */
+  --font-body: "SUIT Variable", ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --font-heading: var(--font-body);
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* 역할 색 (테마가 바꾼다) — 기본: 밝고 채도가 낮은 회녹색 */
+  --color-bg: oklch(95.5% 0.008 150);        /* 틀 바탕: 목록·상태 막대 */
+  --color-surface: oklch(98.5% 0.005 150);   /* 편집 영역·창 바탕 */
+  --color-surface-2: oklch(93% 0.010 150);   /* 눌린 영역·hover·코드 바탕 */
+  --color-border: oklch(86% 0.012 150);
+  --color-text: oklch(26% 0.02 160);
+  --color-text-2: oklch(42% 0.02 160);       /* 보조 글자·원문 기호 */
+  --color-text-3: oklch(50% 0.018 160);      /* 자리 표시·비활성 */
+  --color-accent: oklch(50% 0.10 160);       /* 화면당 주요 행동 하나에만 */
+  --color-accent-hover: oklch(44% 0.10 160);
+  --color-accent-text: oklch(98.5% 0.005 150); /* 강조색 위의 글자 */
+  --color-accent-soft: oklch(90% 0.045 160); /* 선택된 줄 바탕 */
+  --color-success: oklch(48% 0.11 155);
+  --color-warning: oklch(50% 0.11 70);
+  --color-danger: oklch(50% 0.17 27);
+  --color-focus: oklch(50% 0.13 160);
+}
+
+/* 위의 역할에서 끌어오는 색. 테마가 바뀌어도 따라가도록 값이 아니라 관계로 적는다. 테마 블록은 이 뒤에 두어 필요한 것만 덮어쓴다 */
+:root, [data-theme] {
+  --color-bg-2: var(--color-surface-2);        /* 틀 바탕 위의 hover */
+  --color-mark: var(--color-text-2);           /* 커서 줄의 원문 기호 */
+  --color-caret: var(--color-text);
+  --color-code-bg: var(--color-surface-2);
+  --color-line-active: color-mix(in oklab, var(--color-surface-2) 50%, var(--color-surface)); /* 커서 줄 띠 */
+  --color-link-line: var(--color-accent);
+  --color-select-bg: var(--color-accent-soft);
+  --color-select-text: var(--color-text);
+  --color-toast-bg: var(--color-text);
+  --color-toast-text: var(--color-surface);
+  --color-scrim: color-mix(in oklab, var(--color-text) 40%, transparent);
+}
+
+/* 확인용 테마 2: 어두움 */
+[data-theme="dark"] {
+  --color-bg: #111316;
+  --color-surface: #1a1d21;
+  --color-surface-2: #23272d;
+  --color-border: #30353c;
+  --color-text: #eceef1;
+  --color-text-2: #a4abb6;
+  --color-text-3: #8d94a0;
+  --color-accent: #6ea0ff;
+  --color-accent-hover: #8db4ff;
+  --color-accent-text: #0b1220;
+  --color-accent-soft: #1c2b47;
+  --color-success: #4cc38a;
+  --color-warning: #e2a03f;
+  --color-danger: #ff7b72;
+  --color-focus: #6ea0ff;
+  --shadow-1: 0 1px 2px oklch(5% 0.01 260 / 0.4);
+  --shadow-2: 0 12px 28px -14px oklch(5% 0.01 260 / 0.6);
+  --color-scrim: oklch(5% 0.01 260 / 0.6);
+}
+
+/* 확인용 테마 3: 강조색이 튀고 글꼴 폭이 넓은 경우 — 여기서도 읽히면 유저 테마에서도 버틴다 */
+[data-theme="loud"] {
+  --color-bg: #fff8f1;
+  --color-surface: oklch(99% 0.006 60);
+  --color-surface-2: #ffeedd;
+  --color-border: #f0d2b4;
+  --color-text: #2a1a0e;
+  --color-text-2: #7a5a3f;
+  --color-text-3: #8a6a50;
+  --color-accent: #d83c06;
+  --color-accent-hover: #b93104;
+  --color-accent-text: oklch(99% 0.006 60);
+  --color-accent-soft: #ffe1d3;
+  --color-danger: #b3261e;
+  --color-focus: #d83c06;
+  --font-body: Verdana, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --font-heading: Georgia, "Apple SD Gothic Neo", serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: var(--weight-normal) var(--text-md) / var(--leading-normal) var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { margin: 0; font-family: var(--font-heading); line-height: var(--leading-tight); font-weight: var(--weight-bold); text-wrap: balance; }
+h1 { font-size: var(--text-xl); }
+h2 { font-size: var(--text-lg); }
+h3 { font-size: var(--text-md); }
+p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* SUIT Variable (SIL OFL 1.1, 라이선스: assets/fonts/OFL.txt). 인터넷 없이도 같은 글꼴로 뜨도록 앱에 넣었다 */
+@font-face {
+  font-family: "SUIT Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../assets/fonts/SUIT-Variable.woff2") format("woff2-variations"), url("../assets/fonts/SUIT-Variable.woff2") format("woff2");
+}
