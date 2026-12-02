@@ -39,6 +39,27 @@ class BulletWidget extends WidgetType {
   }
 }
 
+/**
+ * 코드블록 위아래의 간격. 줄에 바깥 여백(margin)을 주면 CodeMirror가 재는 줄 높이에 들어가지 않아
+ * 클릭한 자리와 커서가 놓이는 줄이 어긋난다. 높이를 재는 블록 위젯으로 간격을 낸다.
+ */
+class CodeGapWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    const gap = document.createElement("div");
+    gap.className = "cm-code-gap";
+    gap.setAttribute("aria-hidden", "true");
+    return gap;
+  }
+  get estimatedHeight() {
+    return 8;
+  }
+}
+const codeGapAbove = Decoration.widget({ widget: new CodeGapWidget(), block: true, side: -1 });
+const codeGapBelow = Decoration.widget({ widget: new CodeGapWidget(), block: true, side: 1 });
+
 class HrWidget extends WidgetType {
   eq() {
     return true;
@@ -221,8 +242,14 @@ function buildDecorations(state: EditorState): DecorationSet {
       if (cursorInside) noBand.add(n);
       if (n < top || n > bottom) continue;
       const cls = ["cm-code"];
-      if (n === top) cls.push("cm-code-first");
-      if (n === bottom) cls.push("cm-code-last");
+      if (n === top) {
+        cls.push("cm-code-first");
+        deco.push(codeGapAbove.range(doc.line(n).from));
+      }
+      if (n === bottom) {
+        cls.push("cm-code-last");
+        deco.push(codeGapBelow.range(doc.line(n).to));
+      }
       deco.push(lineClass(cls.join(" ")).range(doc.line(n).from));
     }
   }

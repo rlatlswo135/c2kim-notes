@@ -23,10 +23,11 @@
 .page .cm-editor .cm-h3 { padding-block: var(--space-3) var(--space-1); font-size: var(--editor-h3-size); }
 .page .cm-editor .cm-h4 { padding-block: var(--space-2) 0; font-size: var(--editor-h4-size); }
 
-/* 코드블록: 줄마다 배경, 첫 줄·끝 줄에 모서리와 위아래 여백 */
+/* 코드블록: 줄마다 배경, 첫 줄·끝 줄에 모서리와 안쪽 여백. 블록 위아래 8px 간격은 .cm-code-gap 위젯(줄의 margin은 쓰지 않는다) */
 .page .cm-editor .cm-code { padding-inline: var(--space-4); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--text-sm); }
-.page .cm-editor .cm-code-first { margin-block-start: var(--space-2); padding-block-start: var(--space-3); border-start-start-radius: var(--radius-sm); border-start-end-radius: var(--radius-sm); }
-.page .cm-editor .cm-code-last { margin-block-end: var(--space-2); padding-block-end: var(--space-3); border-end-start-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); }
+.page .cm-editor .cm-code-gap { height: var(--space-2); }
+.page .cm-editor .cm-code-first { padding-block-start: var(--space-3); border-start-start-radius: var(--radius-sm); border-start-end-radius: var(--radius-sm); }
+.page .cm-editor .cm-code-last { padding-block-end: var(--space-3); border-end-start-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); }
 
 /* 목록: 글머리 6px 점, 번호는 보조 글자색, 체크 상자 16px(눌리는 영역 44px) */
 .page .cm-editor .cm-li-mark { display: inline-block; width: 6px; height: 6px; margin-inline: var(--space-1) var(--space-3); border-radius: 50%; background: var(--color-text-2); vertical-align: 0.2em; }

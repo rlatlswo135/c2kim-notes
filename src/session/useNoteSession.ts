@@ -48,21 +48,27 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     [confirm],
   );
 
+  /** 확인 창에서 `이동`을 고른 전환의 차례 번호. 그 전환이 끝날 때만 저장하지 못한 내용을 버린다. */
+  const discardApproved = useRef<number | null>(null);
+
   /**
-   * 지금 노트를 떠나도 되는지: 저장하고, 실패하면 확인 창으로 묻는다(`이동`이면 저장하지 못한 내용을 버린다).
-   * 그사이 뒤에 다른 전환 요청이 왔으면 false(그 요청에 맡긴다).
+   * 지금 노트를 떠나도 되는지: 저장하고, 쓰기가 실패하면 확인 창으로 묻는다.
+   * 이 전환에서 이미 `이동`을 골랐으면 다시 묻지 않는다. 그사이 뒤에 다른 전환 요청이 왔으면 false.
    */
   const mayLeave = useCallback(
     async (turn: number) => {
       if (await saver.flush()) return turn === navigation.current;
-      if (turn !== navigation.current || !(await ask("move"))) return false;
-      saver.discard();
+      if (turn !== navigation.current) return false;
+      if (discardApproved.current !== turn) {
+        if (!(await ask("move"))) return false;
+        discardApproved.current = turn;
+      }
       return turn === navigation.current;
     },
     [saver, ask],
   );
 
-  /** 전환을 시작한다. 떠나도 되면 이 전환의 차례 번호, 아니면 null. */
+  /** 전환을 시작한다. 앞서 기다리던 전환은 무효가 된다. 떠나도 되면 이 전환의 차례 번호, 아니면 null. */
   const leaveCurrent = useCallback(async () => {
     const turn = ++navigation.current;
     return (await mayLeave(turn)) ? turn : null;
@@ -70,7 +76,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
 
   /**
    * 차례가 아직 이 전환이면 노트를 편집 영역에 연다. 읽기·만들기를 기다리는 동안 이전 노트에
-   * 입력한 것이 있으면 바꾸기 직전에 한 번 더 저장한다(실패하면 다시 묻는다).
+   * 입력한 것이 있으면 바꾸기 직전에 한 번 더 저장한다. 저장하지 못한 내용은 여기서 노트를 바꿀 때 버려진다.
    */
   const switchTo = useCallback(
     async (turn: number, node: TreeNode, file: NoteFile, autoFocus: boolean) => {
@@ -87,6 +93,8 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
   const requestOpen = useCallback(
     async (node: TreeNode) => {
       if (node.path === saver.path) {
+        // 열린 노트를 다시 고르면 기다리던 다른 전환은 취소한다.
+        ++navigation.current;
         onOpenedRef.current(node);
         return;
       }
@@ -114,10 +122,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
       const off = await win.onCloseRequested(async (event) => {
         if (await saver.flush()) return;
         event.preventDefault();
-        if (await ask("close")) {
-          saver.discard();
-          await win.destroy();
-        }
+        if (await ask("close")) await win.destroy();
       });
       if (disposed) off();
       else unlisten = off;

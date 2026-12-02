@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use unicode_normalization::UnicodeNormalization;
 
 const WELCOME_NAME: &str = "시작하기.md";
@@ -142,28 +143,77 @@ pub fn write_note(root: &Path, rel: &str, content: &str, format: FileFormat) -> 
     replace_file(&path, text.as_bytes(), existing.map(|m| m.permissions()))
 }
 
-/// LF 본문의 줄마다 줄바꿈을 정한다. 앞뒤로 같은 줄은 이전 파일의 같은 줄의 줄바꿈,
-/// 사이에서 바뀐 줄은 같은 자리의 이전 줄의 줄바꿈, 새로 늘어난 줄은 `default`.
+/// LF 본문의 줄마다 줄바꿈을 정한다. 이전 파일과 내용이 같은 줄(공통 부분열)은 그 줄의 줄바꿈,
+/// 같은 줄 사이에서 바뀐 줄은 같은 틈의 같은 자리에 있던 이전 줄의 줄바꿈, 새로 늘어난 줄은 `default`.
 fn restore_line_endings(content: &str, old: Option<&str>, default: &str) -> String {
     let new_lines: Vec<&str> = content.split('\n').collect();
     let old_lines: Vec<(&str, &str)> = old.map(split_with_endings).unwrap_or_default();
-    let (n, o) = (new_lines.len(), old_lines.len());
-    let prefix = new_lines.iter().zip(&old_lines).take_while(|(a, b)| **a == b.0).count();
-    let suffix = new_lines[prefix..]
-        .iter()
-        .rev()
-        .zip(old_lines[prefix.min(o)..].iter().rev())
-        .take_while(|(a, b)| **a == b.0)
-        .count();
-    let old_ending = |j: usize| old_lines.get(j).map(|l| l.1).filter(|e| !e.is_empty()).unwrap_or(default);
+    let mut endings: Vec<Option<&str>> = vec![None; new_lines.len()];
+    let mut next = (0, 0);
+    let anchors = matching_lines(&new_lines, &old_lines);
+    for &(i, j) in anchors.iter().chain([(new_lines.len(), old_lines.len())].iter()) {
+        for k in 0..(i - next.0).min(j - next.1) {
+            endings[next.0 + k] = Some(old_lines[next.1 + k].1);
+        }
+        if i < new_lines.len() {
+            endings[i] = Some(old_lines[j].1);
+        }
+        next = (i + 1, j + 1);
+    }
     let mut out = String::with_capacity(content.len() * 2);
     for (i, line) in new_lines.iter().enumerate() {
         out.push_str(line);
-        if i + 1 < n {
-            out.push_str(if i >= n - suffix { old_ending(i + o - n) } else { old_ending(i) });
+        if i + 1 < new_lines.len() {
+            out.push_str(endings[i].filter(|e| !e.is_empty()).unwrap_or(default));
         }
     }
     out
+}
+
+/// 이 크기(새 줄 수 × 이전 줄 수)를 넘는 가운데 구간은 공통 부분열을 찾지 않고 자리로만 맞춘다.
+const LCS_LIMIT: usize = 4_000_000;
+
+/// 새 줄과 이전 줄 가운데 내용이 같은 쌍(i, j)을 순서대로. 앞뒤 공통 부분은 바로, 가운데는 최장 공통 부분열로.
+fn matching_lines(new: &[&str], old: &[(&str, &str)]) -> Vec<(usize, usize)> {
+    let (n, o) = (new.len(), old.len());
+    let prefix = new.iter().zip(old).take_while(|(a, b)| **a == b.0).count();
+    let suffix = new[prefix..]
+        .iter()
+        .rev()
+        .zip(old[prefix..].iter().rev())
+        .take_while(|(a, b)| **a == b.0)
+        .count();
+    let mut pairs: Vec<(usize, usize)> = (0..prefix).map(|k| (k, k)).collect();
+    let a = &new[prefix..n - suffix];
+    let b = &old[prefix..o - suffix];
+    if a.len().saturating_mul(b.len()) <= LCS_LIMIT {
+        // lcs[i * w + j] = a[i..]와 b[j..]의 최장 공통 부분열 길이
+        let w = b.len() + 1;
+        let mut lcs = vec![0u32; (a.len() + 1) * w];
+        for i in (0..a.len()).rev() {
+            for j in (0..b.len()).rev() {
+                lcs[i * w + j] = if a[i] == b[j].0 {
+                    lcs[(i + 1) * w + j + 1] + 1
+                } else {
+                    lcs[(i + 1) * w + j].max(lcs[i * w + j + 1])
+                };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < a.len() && j < b.len() {
+            if a[i] == b[j].0 {
+                pairs.push((prefix + i, prefix + j));
+                i += 1;
+                j += 1;
+            } else if lcs[(i + 1) * w + j] >= lcs[i * w + j + 1] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+    }
+    pairs.extend((0..suffix).map(|k| (n - suffix + k, o - suffix + k)));
+    pairs
 }
 
 /// 줄과 그 뒤 줄바꿈(`\r\n`, `\n`, 마지막 줄은 빈 문자열).
@@ -182,12 +232,12 @@ fn split_with_endings(text: &str) -> Vec<(&str, &str)> {
     lines
 }
 
-/// 같은 폴더의 숨김 임시 파일에 다 쓰고 디스크에 내린 뒤 이름을 바꿔 넣는다. 기존 파일 권한을 이어받는다.
+/// 같은 폴더에 이번 저장만의 숨김 임시 파일을 새로 만들어 다 쓰고 디스크에 내린 뒤 이름을 바꿔 넣는다.
+/// 임시 파일은 다른 사용자가 읽을 수 없게 만들고, 바꿔 넣기 직전에 기존 파일의 권한을 입힌다.
+/// 실패하면 이번에 만든 임시 파일만 지운다.
 fn replace_file(path: &Path, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<()> {
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(invalid_path)?;
-    let tmp = path.with_file_name(format!(".{name}.c2kim-saving"));
+    let (tmp, mut file) = create_temp_beside(path)?;
     let result = (|| {
-        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         if let Some(permissions) = permissions {
@@ -199,6 +249,24 @@ fn replace_file(path: &Path, bytes: &[u8], permissions: Option<fs::Permissions>)
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+fn create_temp_beside(path: &Path) -> io::Result<(PathBuf, fs::File)> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(invalid_path)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    loop {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_file_name(format!(".{name}.{}-{n}.c2kim-saving", std::process::id()));
+        match options.open(&tmp) {
+            Ok(file) => return Ok((tmp, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 /// `dir`(보관 폴더 기준, 최상위는 빈 문자열)에 빈 노트를 만들고 그 경로를 돌려준다.
@@ -430,6 +498,38 @@ mod file_tests {
     }
 
     #[test]
+    fn line_endings_follow_unedited_lines_through_inserts_and_edits() {
+        let t = TempDir::new();
+        let file = t.file("섞임2.md", b"head\r\nkeep\nlast\r\n");
+        let note = read_note(t.path(), "섞임2.md").unwrap();
+
+        // 맨 앞에 줄을 더하고 마지막 줄을 고침: keep은 LF, 고친 LAST는 last 자리의 CRLF, 새 줄은 더 많은 쪽.
+        write_note(t.path(), "섞임2.md", "new\nhead\nkeep\nLAST\n", note.format).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"new\r\nhead\r\nkeep\nLAST\r\n");
+
+        // 가운데 줄을 지우고 다른 줄을 고침.
+        write_note(t.path(), "섞임2.md", "NEW\nkeep\nLAST\n", note.format).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"NEW\r\nkeep\nLAST\r\n");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn existing_file_with_the_temp_name_is_left_alone() {
+        let t = TempDir::new();
+        let file = t.file("a.md", b"old");
+        // 이 테스트 실행에서 나올 임시 이름을 미리 차지해 둔다(다른 테스트가 번호를 먼저 쓸 수 있어 넉넉히).
+        let squatters: Vec<_> = (0..256)
+            .map(|n| t.file(&format!(".a.md.{}-{n}.c2kim-saving", std::process::id()), b"someone else"))
+            .collect();
+
+        write_note(t.path(), "a.md", "new", LF).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+        for squatter in squatters {
+            assert_eq!(fs::read(&squatter).unwrap(), b"someone else");
+        }
+    }
+
+    #[test]
     #[cfg(unix)]
     fn write_replaces_whole_file_keeps_permissions_and_leaves_no_temp_file() {
         use std::os::unix::fs::PermissionsExt;
@@ -442,6 +542,11 @@ mod file_tests {
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
         let names: Vec<_> = fs::read_dir(t.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names, ["권한.md"]);
+
+        // 임시 파일은 만들 때부터 다른 사용자가 읽을 수 없다(바꿔 넣기 직전에 원래 권한을 입는다).
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        write_note(t.path(), "권한.md", "newer", LF).unwrap();
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o644);
     }
 
     #[test]

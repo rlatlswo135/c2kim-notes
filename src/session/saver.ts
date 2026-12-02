@@ -78,21 +78,20 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
       }, delayMs);
     },
 
-    /** 저장하지 못한 내용을 버린다(사용자가 확인 창에서 이동·닫기를 골랐을 때). */
-    discard() {
-      clearTimeout(timer);
-      timer = undefined;
-      latest = saved;
-    },
-
-    /** 기다리던 저장을 지금 한다. 화면 내용이 모두 저장됐으면 true. */
+    /**
+     * 기다리던 저장을 지금 한다. 저장하는 동안 들어온 입력도 이어서 저장해 화면 내용이 모두 저장될 때까지 간다.
+     * 쓰기가 실패했을 때만 false.
+     */
     async flush(): Promise<boolean> {
-      clearTimeout(timer);
-      timer = undefined;
       const target = path;
-      const ok = await save();
+      let ok = true;
+      do {
+        clearTimeout(timer);
+        timer = undefined;
+        ok = await save();
+      } while (ok && path === target && latest !== saved);
       if (target !== null) markSavedIfClean(target);
-      return ok && latest === saved;
+      return ok;
     },
   };
 }
