@@ -1,0 +1,33 @@
+/* 목록(트리): 줄 32px, 깊이마다 16px 들여쓰기(DESIGN.md 반복 패턴) */
+
+.tree { min-height: 0; padding: 0 var(--space-2) var(--space-3); overflow-y: auto; }
+.tree ul { margin: 0; padding: 0; list-style: none; }
+.row { --d: 0; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--row-h); padding-block: 0; padding-inline: calc(var(--space-2) + var(--space-4) * var(--d)) var(--space-2); border-radius: var(--radius-sm); color: var(--color-text); font-size: var(--text-sm); font-weight: var(--weight-normal); cursor: pointer; user-select: none; transition: background-color var(--dur-micro) var(--ease-out); }
+.row .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row--folder { font-weight: var(--weight-medium); }
+.row--note::before, .row--empty::before { content: ""; flex: none; width: 12px; }
+.row--empty { min-height: var(--space-5); color: var(--color-text-2); font-size: var(--text-xs); cursor: default; }
+.row[aria-current="page"] { color: var(--color-accent); font-weight: var(--weight-medium); }
+.chev { flex: none; width: 12px; height: 12px; color: var(--color-text-2); transition: transform var(--dur-micro) var(--ease-out); }
+.row[aria-expanded="true"] .chev { transform: rotate(90deg); }
+@media (hover: hover) { .row[role="treeitem"]:hover { background: var(--color-bg-2); } }
+.row[role="treeitem"]:active { background: var(--color-border); }
+.row:focus { outline: none; }
+.row:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.row.is-selected, .row.is-selected:hover { background: var(--color-select-bg); color: var(--color-select-text); font-weight: var(--weight-medium); }
+
+/* 읽는 중, 읽기 실패 */
+.tree--loading { display: grid; align-content: start; gap: var(--space-5); padding: var(--space-3) var(--space-4); }
+.skel { display: block; height: var(--space-2); border-radius: var(--radius-sm); background: var(--color-border); }
+.skel.w1 { width: 36%; }
+.skel.w2 { width: 52%; }
+.skel.w3 { width: 64%; }
+.skel.w4 { width: 80%; }
+.tree--msg { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+.tree--msg strong { font-weight: var(--weight-bold); }
+.tree--msg p { color: var(--color-text-2); line-height: var(--leading-normal); }
+.tree--msg code { font-family: var(--font-mono); }
+
+@media (prefers-reduced-motion: reduce) {
+  .row, .chev { transition-duration: 0.01ms; }
+}
