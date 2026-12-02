@@ -10,7 +10,17 @@ pub fn run() {
         .setup(|app| {
             let root = app.path().document_dir()?.join("c2kim-notes");
             app.manage(commands::VaultRoot(root));
+            #[cfg(target_os = "macos")]
+            app.set_menu(menu::build(app.handle())?)?;
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            // ⌘Q도 창 닫기와 같게: 창에 닫기 요청을 보내 화면이 저장을 마치거나 확인을 받은 뒤 닫는다.
+            if event.id() == menu::QUIT {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.close();
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::list_tree,
@@ -20,4 +30,51 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+mod menu {
+    pub const QUIT: &str = "quit";
+
+    /// macOS 앱 메뉴. 기본 메뉴의 종료는 저장을 기다리지 않고 끝내므로 종료만 직접 만든다.
+    /// 되돌리기는 편집기(CodeMirror)가 맡도록 편집 메뉴에 넣지 않는다.
+    #[cfg(target_os = "macos")]
+    pub fn build<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
+        use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+
+        let app_menu = Submenu::with_items(
+            app,
+            "C2Kim Notes",
+            true,
+            &[
+                &PredefinedMenuItem::about(app, None, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::hide(app, None)?,
+                &PredefinedMenuItem::hide_others(app, None)?,
+                &PredefinedMenuItem::show_all(app, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &MenuItem::with_id(app, QUIT, "C2Kim Notes 종료", true, Some("CmdOrCtrl+Q"))?,
+            ],
+        )?;
+        let edit_menu = Submenu::with_items(
+            app,
+            "편집",
+            true,
+            &[
+                &PredefinedMenuItem::cut(app, None)?,
+                &PredefinedMenuItem::copy(app, None)?,
+                &PredefinedMenuItem::paste(app, None)?,
+                &PredefinedMenuItem::select_all(app, None)?,
+            ],
+        )?;
+        let window_menu = Submenu::with_items(
+            app,
+            "윈도우",
+            true,
+            &[
+                &PredefinedMenuItem::minimize(app, None)?,
+                &PredefinedMenuItem::close_window(app, None)?,
+            ],
+        )?;
+        Menu::with_items(app, &[&app_menu, &edit_menu, &window_menu])
+    }
 }

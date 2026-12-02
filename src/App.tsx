@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { StatusBar } from "./components/StatusBar";
+import { Toast } from "./components/Toast";
 import { Tree, type TreeLoad } from "./components/Tree";
 import { Editor } from "./editor/Editor";
 import { hasModKey, shortcutLabel } from "./platform";
+import { useNoteSession } from "./session/useNoteSession";
 import { store, type TreeNode } from "./store";
+
+/** 좁은 창(48rem 미만)에서는 목록과 편집 영역을 한 번에 하나만 보여 준다. */
+const narrowWindow = window.matchMedia("(max-width: 48rem)");
 
 export default function App() {
   // 앱을 열면 늘 펴진 상태로 시작하고, 접힘 여부는 기억하지 않는다(story.md).
@@ -14,8 +20,16 @@ export default function App() {
   // 처음에는 최상위만 보이고 폴더는 모두 접혀 있다. 펼침 상태는 기억하지 않는다.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
-  const [openNote, setOpenNote] = useState<TreeNode | null>(null);
-  const [content, setContent] = useState("");
+
+  // 노트는 열기에 성공했을 때만 선택된다(읽지 못하면 선택을 그대로 둔다).
+  const session = useNoteSession(
+    useCallback((node: TreeNode) => {
+      setSelected(node.path);
+      // 좁은 창에서 노트를 고르면 목록을 접어 그 노트를 보여 준다(design.md).
+      if (narrowWindow.matches) setSideOpen(false);
+    }, []),
+  );
+  const { doc } = session;
 
   useEffect(() => {
     store.listTree().then(
@@ -34,17 +48,18 @@ export default function App() {
     });
   }, []);
 
+  const { requestOpen } = session;
   const activate = useCallback(
     (node: TreeNode) => {
-      setSelected(node.path);
-      if (node.kind === "folder") setFolderExpanded(node.path, !expanded.has(node.path));
-      else
-        store.readNote(node.path).then((file) => {
-          setContent(file.content);
-          setOpenNote(node);
-        });
+      if (node.kind === "folder") {
+        // 폴더 클릭은 저장과 무관하게 선택과 펼침/접힘만 바꾼다.
+        setSelected(node.path);
+        setFolderExpanded(node.path, !expanded.has(node.path));
+      } else {
+        void requestOpen(node);
+      }
     },
-    [expanded, setFolderExpanded],
+    [expanded, setFolderExpanded, requestOpen],
   );
 
   useEffect(() => {
@@ -73,22 +88,22 @@ export default function App() {
           load={tree}
           expanded={expanded}
           selected={selected}
-          openNote={openNote?.path ?? null}
+          openNote={doc?.node.path ?? null}
           onActivate={activate}
           onSetExpanded={setFolderExpanded}
         />
       </aside>
       <main className="page">
-        {openNote && (
+        {doc && (
           <Editor
-            docKey={openNote.path}
-            initialContent={content}
-            autoFocus={false}
-            label={`${openNote.name} 본문`}
-            onChange={setContent}
+            docKey={String(doc.key)}
+            initialContent={doc.content}
+            autoFocus={doc.autoFocus}
+            label={`${doc.node.name} 본문`}
+            onChange={session.edit}
           />
         )}
-        {tree.status === "ready" && !openNote && (
+        {tree.status === "ready" && !doc && (
           <div className="empty">
             <h2>노트를 선택하세요</h2>
             <p>목록에서 노트를 고르거나 새 노트를 만드세요.</p>
@@ -98,10 +113,12 @@ export default function App() {
       <StatusBar
         sideOpen={sideOpen}
         onToggleSide={toggleSide}
-        notePath={openNote?.path ?? null}
-        noteName={openNote?.name ?? null}
-        saveStatus={openNote ? "saved" : null}
+        notePath={doc?.node.path ?? null}
+        noteName={doc?.node.name ?? null}
+        saveStatus={session.status}
       />
+      {session.toast && <Toast kind={session.toast.kind} id={session.toast.id} onClose={session.dismissToast} />}
+      {session.confirm && <ConfirmDialog kind={session.confirm} onResult={session.answerConfirm} />}
     </div>
   );
 }

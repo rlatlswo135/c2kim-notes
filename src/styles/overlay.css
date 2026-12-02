@@ -1,0 +1,22 @@
+/* 토스트: 편집 영역 오른쪽 아래, 상태 막대 위 16px. 반전 색 */
+.toast { position: absolute; z-index: 500; inset-inline-end: var(--space-4); inset-block-end: calc(var(--statusbar-h) + var(--space-4)); display: flex; align-items: flex-start; gap: var(--space-2); max-width: min(360px, calc(100% - var(--space-6))); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border-radius: var(--radius-md); background: var(--color-toast-bg); color: var(--color-toast-text); }
+.toast-text { display: grid; gap: var(--space-1); padding-block: var(--space-2); line-height: var(--leading-tight); }
+.toast-text strong { font-weight: var(--weight-medium); }
+.toast .ico { flex: none; width: 16px; height: 16px; margin-block-start: var(--space-2); }
+.toast-close { display: grid; place-items: center; flex: none; width: 36px; height: 36px; margin-inline-start: var(--space-2); padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; cursor: pointer; }
+.toast-close .ico { margin: 0; }
+.toast-close:active { translate: 0 1px; }
+.toast-close:focus-visible { outline-color: var(--color-toast-text); outline-offset: -2px; }
+
+/* 확인 창: 화면 가운데, 너비 최대 420px. 뒤 화면은 scrim으로 덮는다 */
+.dialog { display: grid; gap: var(--space-2); width: min(420px, calc(100% - var(--space-6))); margin: auto; padding: var(--space-5); border: 0; border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-2); font-family: var(--font-body); font-size: var(--text-sm); }
+.dialog:not([open]) { display: none; }
+.dialog::backdrop { background: var(--color-scrim); }
+.dialog h2 { font-size: var(--text-md); }
+.dialog p { color: var(--color-text-2); }
+.dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-block-start: var(--space-4); }
+.dialog .btn { min-width: 72px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-close { transition-duration: 0.01ms; }
+}
