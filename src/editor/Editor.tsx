@@ -3,6 +3,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, keymap } from "@codemirror/view";
 import { useEffect, useRef } from "react";
+import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
 
 interface Props {
@@ -44,6 +45,7 @@ export function Editor({ docKey, initialContent, autoFocus, label, onChange }: P
           keymap.of([...defaultKeymap, ...historyKeymap]),
           markdown({ base: markdownLanguage }),
           livePreview,
+          linkClick,
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ "aria-label": label }),
           EditorView.updateListener.of((update) => {

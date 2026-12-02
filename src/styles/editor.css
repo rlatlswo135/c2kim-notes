@@ -40,3 +40,10 @@
 /* 인용: 왼쪽 2px 선과 보조 글자색. 구분선: 1px */
 .page .cm-editor .cm-quote { padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--color-border); color: var(--color-text-2); }
 .page .cm-editor .cm-hr { display: inline-block; width: 100%; vertical-align: middle; border-top: var(--border-width) solid var(--color-border); }
+
+/* 인라인: 굵게·기울임·취소선(보조 글자색, 선 1.5px)·인라인 코드·링크(밑줄 색만) */
+.page .cm-editor .cm-strong { font-weight: var(--weight-bold); }
+.page .cm-editor .cm-em { font-style: italic; }
+.page .cm-editor .cm-strike { color: var(--color-text-2); text-decoration-line: line-through; text-decoration-thickness: 1.5px; }
+.page .cm-editor .cm-inline-code { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--text-sm); }
+.page .cm-editor .cm-link { text-decoration: underline; text-decoration-color: var(--color-link-line); text-decoration-thickness: 2px; text-underline-offset: 0.2em; }

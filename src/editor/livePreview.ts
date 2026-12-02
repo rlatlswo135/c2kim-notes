@@ -2,6 +2,9 @@ import { syntaxTree } from "@codemirror/language";
 import { EditorState, StateField, type Range } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import type { SyntaxNodeRef } from "@lezer/common";
+import { isMac } from "../platform";
+
+const LINK_TITLE = isMac ? "⌘ 클릭으로 열기" : "Ctrl 클릭으로 열기";
 
 /*
  * 라이브 프리뷰: 커서(또는 선택 영역)가 있는 줄은 원문 기호를 그대로 보이고, 그 밖의 줄은 기호를 숨겨 꾸며진 모습만 보인다.
@@ -12,6 +15,14 @@ import type { SyntaxNodeRef } from "@lezer/common";
 const hidden = Decoration.replace({});
 const markVisible = Decoration.mark({ class: "cm-md-mark" });
 const listNumber = Decoration.mark({ class: "cm-li-num" });
+const INLINE_STYLE: Record<string, Decoration> = {
+  StrongEmphasis: Decoration.mark({ class: "cm-strong" }),
+  Emphasis: Decoration.mark({ class: "cm-em" }),
+  Strikethrough: Decoration.mark({ class: "cm-strike" }),
+  InlineCode: Decoration.mark({ class: "cm-inline-code" }),
+};
+/** 링크 글자에 붙는 꾸밈. 주소는 ⌘/Ctrl+클릭으로 연다(links.ts). */
+const linkText = (url: string) => Decoration.mark({ class: "cm-link", attributes: { "data-url": url, title: LINK_TITLE } });
 const lineClass = (cls: string) => Decoration.line({ class: cls });
 
 class BulletWidget extends WidgetType {
@@ -126,9 +137,38 @@ function buildDecorations(state: EditorState): DecorationSet {
         case "FencedCode":
           fencedCode(node);
           return false;
+        case "StrongEmphasis":
+        case "Emphasis":
+        case "Strikethrough":
+        case "InlineCode":
+          deco.push(INLINE_STYLE[node.name].range(node.from, node.to));
+          return;
+        case "EmphasisMark":
+        case "StrikethroughMark":
+        case "CodeMark":
+          symbol(node.from, node.to);
+          return;
+        case "Link":
+          link(node);
+          return;
+        case "Image":
+          // 이미지는 이 스토리에서 원문 그대로 둔다(그 안의 링크 기호도).
+          return false;
       }
     },
   });
+
+  /** `[글자](주소 "제목")`: 글자만 남기고 나머지는 기호로 다룬다. 주소가 없는 참조 링크는 그대로 둔다. */
+  function link(node: SyntaxNodeRef) {
+    const url = node.node.getChild("URL");
+    const marks = node.node.getChildren("LinkMark");
+    if (!url || marks.length < 2) return;
+    const textFrom = marks[0].to;
+    const textTo = marks[1].from;
+    if (textFrom < textTo) deco.push(linkText(doc.sliceString(url.from, url.to)).range(textFrom, textTo));
+    symbol(marks[0].from, marks[0].to);
+    symbol(marks[1].from, node.to);
+  }
 
   function listMark(mark: SyntaxNodeRef) {
     const item = mark.node.parent;
