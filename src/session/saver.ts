@@ -24,6 +24,8 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
   /** 화면의 최신 내용. */
   let latest = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** 입력할 때마다 하나씩 는다. 확인 창의 승인이 어느 내용에 대한 것인지 가리는 데 쓴다. */
+  let version = 0;
   let queue: Promise<unknown> = Promise.resolve();
 
   function save(): Promise<boolean> {
@@ -66,10 +68,15 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
       return path;
     },
 
+    get version() {
+      return version;
+    },
+
     edit(content: string) {
       if (path === null) return;
       const target = path;
       latest = content;
+      version++;
       events.onStatus("saving");
       clearTimeout(timer);
       timer = setTimeout(() => {

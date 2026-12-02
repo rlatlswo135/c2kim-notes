@@ -170,10 +170,11 @@ fn restore_line_endings(content: &str, old: Option<&str>, default: &str) -> Stri
     out
 }
 
-/// 이 크기(새 줄 수 × 이전 줄 수)를 넘는 가운데 구간은 공통 부분열을 찾지 않고 자리로만 맞춘다.
-const LCS_LIMIT: usize = 4_000_000;
+/// 가운데 구간에서 이만큼 넘게 다른 줄(넣고 지운 줄의 합)이 있으면 내용으로 맞추지 않고 자리로만 맞춘다.
+/// 자동 저장은 1초마다 쓰므로 한 번에 바뀌는 줄은 보통 몇 줄이다. 메모리는 대략 이 값의 제곱에 비례한다.
+const MAX_EDIT_DISTANCE: usize = 1000;
 
-/// 새 줄과 이전 줄 가운데 내용이 같은 쌍(i, j)을 순서대로. 앞뒤 공통 부분은 바로, 가운데는 최장 공통 부분열로.
+/// 새 줄과 이전 줄 가운데 내용이 같은 쌍(i, j)을 순서대로. 앞뒤 공통 부분은 바로, 가운데는 최소 편집(Myers)으로.
 fn matching_lines(new: &[&str], old: &[(&str, &str)]) -> Vec<(usize, usize)> {
     let (n, o) = (new.len(), old.len());
     let prefix = new.iter().zip(old).take_while(|(a, b)| **a == b.0).count();
@@ -185,34 +186,62 @@ fn matching_lines(new: &[&str], old: &[(&str, &str)]) -> Vec<(usize, usize)> {
         .count();
     let mut pairs: Vec<(usize, usize)> = (0..prefix).map(|k| (k, k)).collect();
     let a = &new[prefix..n - suffix];
-    let b = &old[prefix..o - suffix];
-    if a.len().saturating_mul(b.len()) <= LCS_LIMIT {
-        // lcs[i * w + j] = a[i..]와 b[j..]의 최장 공통 부분열 길이
-        let w = b.len() + 1;
-        let mut lcs = vec![0u32; (a.len() + 1) * w];
-        for i in (0..a.len()).rev() {
-            for j in (0..b.len()).rev() {
-                lcs[i * w + j] = if a[i] == b[j].0 {
-                    lcs[(i + 1) * w + j + 1] + 1
-                } else {
-                    lcs[(i + 1) * w + j].max(lcs[i * w + j + 1])
-                };
+    let b: Vec<&str> = old[prefix..o - suffix].iter().map(|l| l.0).collect();
+    if let Some(middle) = myers_matches(a, &b, MAX_EDIT_DISTANCE) {
+        pairs.extend(middle.into_iter().map(|(i, j)| (prefix + i, prefix + j)));
+    }
+    pairs.extend((0..suffix).map(|k| (n - suffix + k, o - suffix + k)));
+    pairs
+}
+
+/// Myers 차이 알고리즘으로 같은 줄의 쌍을 찾는다. 편집 거리가 `max_d`를 넘으면 None.
+fn myers_matches(a: &[&str], b: &[&str], max_d: usize) -> Option<Vec<(usize, usize)>> {
+    let (n, m) = (a.len() as isize, b.len() as isize);
+    let limit = max_d.min(a.len() + b.len()) as isize;
+    let offset = limit + 1;
+    let at = |k: isize| (k + offset) as usize;
+    let mut v = vec![0isize; (2 * limit + 3) as usize];
+    // trace[d] = d번째 단계를 시작할 때의 v
+    let mut trace: Vec<Vec<isize>> = Vec::new();
+    for d in 0..=limit {
+        trace.push(v.clone());
+        for k in (-d..=d).step_by(2) {
+            let mut x = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { v[at(k + 1)] } else { v[at(k - 1)] + 1 };
+            let mut y = x - k;
+            while x < n && y < m && a[x as usize] == b[y as usize] {
+                x += 1;
+                y += 1;
             }
-        }
-        let (mut i, mut j) = (0, 0);
-        while i < a.len() && j < b.len() {
-            if a[i] == b[j].0 {
-                pairs.push((prefix + i, prefix + j));
-                i += 1;
-                j += 1;
-            } else if lcs[(i + 1) * w + j] >= lcs[i * w + j + 1] {
-                i += 1;
-            } else {
-                j += 1;
+            v[at(k)] = x;
+            if x >= n && y >= m {
+                return Some(backtrack(&trace, n, m, d, at));
             }
         }
     }
-    pairs.extend((0..suffix).map(|k| (n - suffix + k, o - suffix + k)));
+    None
+}
+
+fn backtrack(trace: &[Vec<isize>], n: isize, m: isize, d_end: isize, at: impl Fn(isize) -> usize) -> Vec<(usize, usize)> {
+    let mut pairs = Vec::new();
+    let (mut x, mut y) = (n, m);
+    for d in (0..=d_end).rev() {
+        let v = &trace[d as usize];
+        let k = x - y;
+        let (prev_x, prev_y) = if d == 0 {
+            (0, 0)
+        } else {
+            let prev_k = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { k + 1 } else { k - 1 };
+            (v[at(prev_k)], v[at(prev_k)] - prev_k)
+        };
+        while x > prev_x && y > prev_y {
+            x -= 1;
+            y -= 1;
+            pairs.push((x as usize, y as usize));
+        }
+        x = prev_x;
+        y = prev_y;
+    }
+    pairs.reverse();
     pairs
 }
 
@@ -253,14 +282,14 @@ fn replace_file(path: &Path, bytes: &[u8], permissions: Option<fs::Permissions>)
 
 fn create_temp_beside(path: &Path) -> io::Result<(PathBuf, fs::File)> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(invalid_path)?;
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     loop {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let tmp = path.with_file_name(format!(".{name}.{}-{n}.c2kim-saving", std::process::id()));
+        // 원본 이름을 넣지 않는다: 긴 노트 이름에 덧붙이면 파일 이름 길이 제한(255바이트)을 넘는다.
+        let tmp = path.with_file_name(format!(".c2kim-saving-{}-{n}", std::process::id()));
         match options.open(&tmp) {
             Ok(file) => return Ok((tmp, file)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -513,13 +542,40 @@ mod file_tests {
     }
 
     #[test]
+    fn large_note_keeps_line_endings_when_lines_shift() {
+        let t = TempDir::new();
+        let mut original = String::new();
+        for i in 0..2001 {
+            original.push_str(&format!("줄 {i}{}", if i % 2 == 0 { "\n" } else { "\r\n" }));
+        }
+        let file = t.file("큰 노트.md", original.as_bytes());
+        let note = read_note(t.path(), "큰 노트.md").unwrap();
+
+        // 맨 앞에 한 줄을 더하고 마지막 줄을 고친다: 나머지 2000줄은 한 칸씩 밀리지만 줄바꿈은 그대로.
+        let edited = format!("새 줄\n{}", note.content.replace("줄 2000\n", "줄 2000!\n"));
+        write_note(t.path(), "큰 노트.md", &edited, note.format).unwrap();
+        let expected = format!("새 줄\n{}", original.replace("줄 2000\n", "줄 2000!\n"));
+        assert_eq!(String::from_utf8(fs::read(&file).unwrap()).unwrap(), expected);
+    }
+
+    #[test]
+    fn long_note_name_can_be_saved() {
+        let t = TempDir::new();
+        // 241바이트 이름(한글 80자 = 240바이트 + "a"), 확장자까지 244바이트.
+        let name = format!("{}a.md", "가".repeat(80));
+        let file = t.file(&name, b"old");
+        write_note(t.path(), &name, "new", LF).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+    }
+
+    #[test]
     #[cfg(unix)]
     fn existing_file_with_the_temp_name_is_left_alone() {
         let t = TempDir::new();
         let file = t.file("a.md", b"old");
         // 이 테스트 실행에서 나올 임시 이름을 미리 차지해 둔다(다른 테스트가 번호를 먼저 쓸 수 있어 넉넉히).
         let squatters: Vec<_> = (0..256)
-            .map(|n| t.file(&format!(".a.md.{}-{n}.c2kim-saving", std::process::id()), b"someone else"))
+            .map(|n| t.file(&format!(".c2kim-saving-{}-{n}", std::process::id()), b"someone else"))
             .collect();
 
         write_note(t.path(), "a.md", "new", LF).unwrap();

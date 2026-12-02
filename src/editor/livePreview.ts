@@ -13,8 +13,26 @@ const LINK_TITLE = isMac ? "⌘ 클릭으로 열기" : "Ctrl 클릭으로 열기
  */
 
 const hidden = Decoration.replace({});
-/** 줄 하나를 통째로 가린다(코드블록의 여닫는 줄). 옆 줄과 합쳐지지 않아 그 줄의 꾸밈이 남는다. */
-const hiddenLine = Decoration.replace({ block: true });
+/**
+ * 줄 하나를 통째로 가린다(코드블록의 여닫는 줄). 옆 줄과 합쳐지지 않아 그 줄의 꾸밈이 남는다.
+ * 위젯 없이 가리면 CodeMirror가 잴 DOM이 없어 그 줄 높이를 보통 줄 하나로 추정한 채 두고,
+ * 그 아래 클릭이 다른 줄로 간다. 높이 0인 블록 위젯으로 가려 실제 높이를 재게 한다.
+ */
+class HiddenLineWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    const el = document.createElement("div");
+    el.className = "cm-hidden-line";
+    el.setAttribute("aria-hidden", "true");
+    return el;
+  }
+  get estimatedHeight() {
+    return 0;
+  }
+}
+const hiddenLine = Decoration.replace({ widget: new HiddenLineWidget(), block: true });
 const markVisible = Decoration.mark({ class: "cm-md-mark" });
 const listNumber = Decoration.mark({ class: "cm-li-num" });
 const INLINE_STYLE: Record<string, Decoration> = {

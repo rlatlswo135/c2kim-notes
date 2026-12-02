@@ -48,20 +48,25 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     [confirm],
   );
 
-  /** 확인 창에서 `이동`을 고른 전환의 차례 번호. 그 전환이 끝날 때만 저장하지 못한 내용을 버린다. */
-  const discardApproved = useRef<number | null>(null);
+  /**
+   * 확인 창에서 `이동`을 고른 전환과 그때의 편집 상태. 그 전환이 끝날 때만 저장하지 못한 내용을 버린다.
+   * 승인 뒤 새로 입력한 것이 있으면 그 내용은 승인받지 않았으므로 다시 묻는다.
+   */
+  const discardApproved = useRef<{ turn: number; version: number } | null>(null);
 
   /**
    * 지금 노트를 떠나도 되는지: 저장하고, 쓰기가 실패하면 확인 창으로 묻는다.
-   * 이 전환에서 이미 `이동`을 골랐으면 다시 묻지 않는다. 그사이 뒤에 다른 전환 요청이 왔으면 false.
+   * 이 전환에서 이미 `이동`을 골랐고 그 뒤 입력이 없으면 다시 묻지 않는다. 그사이 뒤에 다른 전환 요청이 왔으면 false.
    */
   const mayLeave = useCallback(
     async (turn: number) => {
       if (await saver.flush()) return turn === navigation.current;
       if (turn !== navigation.current) return false;
-      if (discardApproved.current !== turn) {
+      const approved = discardApproved.current;
+      if (approved?.turn !== turn || approved.version !== saver.version) {
+        const version = saver.version;
         if (!(await ask("move"))) return false;
-        discardApproved.current = turn;
+        discardApproved.current = { turn, version };
       }
       return turn === navigation.current;
     },
