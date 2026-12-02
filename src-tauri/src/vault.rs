@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
@@ -117,24 +117,88 @@ pub fn read_note(root: &Path, rel: &str) -> io::Result<NoteFile> {
         Some(rest) => (true, rest),
         None => (false, text.as_str()),
     };
-    let crlf = text.contains("\r\n");
-    let content = if crlf { text.replace("\r\n", "\n") } else { text.to_string() };
-    Ok(NoteFile { content, format: FileFormat { crlf, bom } })
+    // 섞인 파일은 더 많은 쪽을 새 줄의 줄바꿈으로 쓴다(write_note가 기존 줄은 그대로 되돌린다).
+    let crlf_count = text.matches("\r\n").count();
+    let crlf = crlf_count > 0 && crlf_count >= text.matches('\n').count() - crlf_count;
+    Ok(NoteFile { content: text.replace("\r\n", "\n"), format: FileFormat { crlf, bom } })
 }
 
-/// 입력한 글자 그대로 쓰고 줄바꿈·BOM만 열 때의 형식으로 되돌린다.
+/// 입력한 글자 그대로 쓰고 BOM과 줄바꿈만 원래대로 되돌린다.
+/// 줄바꿈은 디스크에 있는 지금 파일과 줄을 맞춰, 편집하지 않은 줄은 그 줄의 줄바꿈(LF/CRLF)을 그대로 둔다.
+/// 새 내용을 같은 폴더의 임시 파일에 다 쓴 뒤 바꿔 넣어, 쓰다가 실패해도 이전 파일이 남는다.
 pub fn write_note(root: &Path, rel: &str, content: &str, format: FileFormat) -> io::Result<()> {
     let path = resolve_note(root, rel)?;
-    let mut text = String::with_capacity(content.len() + BOM.len());
+    let existing = fs::metadata(&path).ok();
+    if existing.as_ref().is_some_and(|m| m.permissions().readonly()) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "읽기 전용 파일"));
+    }
+    let on_disk = fs::read(&path).ok().and_then(|b| String::from_utf8(b).ok());
+    let old_body = on_disk.as_deref().map(|t| t.strip_prefix(BOM).unwrap_or(t));
+    let mut text = String::with_capacity(content.len() * 2 + BOM.len());
     if format.bom {
         text.push_str(BOM);
     }
-    if format.crlf {
-        text.push_str(&content.replace('\n', "\r\n"));
-    } else {
-        text.push_str(content);
+    text.push_str(&restore_line_endings(content, old_body, if format.crlf { "\r\n" } else { "\n" }));
+    replace_file(&path, text.as_bytes(), existing.map(|m| m.permissions()))
+}
+
+/// LF 본문의 줄마다 줄바꿈을 정한다. 앞뒤로 같은 줄은 이전 파일의 같은 줄의 줄바꿈,
+/// 사이에서 바뀐 줄은 같은 자리의 이전 줄의 줄바꿈, 새로 늘어난 줄은 `default`.
+fn restore_line_endings(content: &str, old: Option<&str>, default: &str) -> String {
+    let new_lines: Vec<&str> = content.split('\n').collect();
+    let old_lines: Vec<(&str, &str)> = old.map(split_with_endings).unwrap_or_default();
+    let (n, o) = (new_lines.len(), old_lines.len());
+    let prefix = new_lines.iter().zip(&old_lines).take_while(|(a, b)| **a == b.0).count();
+    let suffix = new_lines[prefix..]
+        .iter()
+        .rev()
+        .zip(old_lines[prefix.min(o)..].iter().rev())
+        .take_while(|(a, b)| **a == b.0)
+        .count();
+    let old_ending = |j: usize| old_lines.get(j).map(|l| l.1).filter(|e| !e.is_empty()).unwrap_or(default);
+    let mut out = String::with_capacity(content.len() * 2);
+    for (i, line) in new_lines.iter().enumerate() {
+        out.push_str(line);
+        if i + 1 < n {
+            out.push_str(if i >= n - suffix { old_ending(i + o - n) } else { old_ending(i) });
+        }
     }
-    fs::write(path, text)
+    out
+}
+
+/// 줄과 그 뒤 줄바꿈(`\r\n`, `\n`, 마지막 줄은 빈 문자열).
+fn split_with_endings(text: &str) -> Vec<(&str, &str)> {
+    let mut lines = Vec::new();
+    let mut rest = text;
+    while let Some(i) = rest.find('\n') {
+        let (line, ending) = match rest[..i].strip_suffix('\r') {
+            Some(line) => (line, &rest[i - 1..=i]),
+            None => (&rest[..i], &rest[i..=i]),
+        };
+        lines.push((line, ending));
+        rest = &rest[i + 1..];
+    }
+    lines.push((rest, ""));
+    lines
+}
+
+/// 같은 폴더의 숨김 임시 파일에 다 쓰고 디스크에 내린 뒤 이름을 바꿔 넣는다. 기존 파일 권한을 이어받는다.
+fn replace_file(path: &Path, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<()> {
+    let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(invalid_path)?;
+    let tmp = path.with_file_name(format!(".{name}.c2kim-saving"));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        if let Some(permissions) = permissions {
+            fs::set_permissions(&tmp, permissions)?;
+        }
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 
 /// `dir`(보관 폴더 기준, 최상위는 빈 문자열)에 빈 노트를 만들고 그 경로를 돌려준다.
@@ -164,7 +228,7 @@ fn resolve_note(root: &Path, rel: &str) -> io::Result<PathBuf> {
 }
 
 /// 화면이 준 상대 경로를 보관 폴더 안의 실제 경로로 바꾼다.
-/// `..`·절대 경로·숨김 항목·보관 폴더 밖으로 이어지는 링크는 거절한다.
+/// `..`·절대 경로·숨김 항목·보관 폴더 밖으로 이어지는 링크·링크인 노트 파일은 거절한다.
 fn resolve(root: &Path, rel: &str, is_file: bool) -> io::Result<PathBuf> {
     let mut path = root.to_path_buf();
     if !rel.is_empty() {
@@ -179,6 +243,10 @@ fn resolve(root: &Path, rel: &str, is_file: bool) -> io::Result<PathBuf> {
     }
     let dir = if is_file { path.parent().unwrap_or(root) } else { &path };
     if !fs::canonicalize(dir)?.starts_with(fs::canonicalize(root)?) {
+        return Err(invalid_path());
+    }
+    // 노트 파일 자체가 링크면 보관 폴더 밖을 읽고 쓸 수 있다. 목록에도 보이지 않는 항목이다.
+    if is_file && fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(invalid_path());
     }
     Ok(path)
@@ -342,6 +410,48 @@ mod file_tests {
     }
 
     #[test]
+    fn mixed_line_endings_keep_each_unedited_line() {
+        let t = TempDir::new();
+        let file = t.file("섞임.md", b"a\r\nb\nc\r\nd\n");
+        let note = read_note(t.path(), "섞임.md").unwrap();
+        assert_eq!(note.content, "a\nb\nc\nd\n");
+
+        // 한 줄 안에서 고침: 그 줄의 줄바꿈도 그대로.
+        write_note(t.path(), "섞임.md", "a\nb\ncc\nd\n", note.format).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"a\r\nb\ncc\r\nd\n");
+
+        // 맨 앞에 줄을 더함: 기존 줄은 그대로, 새 줄은 더 많은 쪽(CRLF).
+        write_note(t.path(), "섞임.md", "z\na\nb\ncc\nd\n", note.format).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"z\r\na\r\nb\ncc\r\nd\n");
+
+        // 가운데 줄을 지움: 남은 줄은 그대로.
+        write_note(t.path(), "섞임.md", "z\na\ncc\nd\n", note.format).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"z\r\na\r\ncc\r\nd\n");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn write_replaces_whole_file_keeps_permissions_and_leaves_no_temp_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = TempDir::new();
+        let file = t.file("권한.md", b"old");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+
+        write_note(t.path(), "권한.md", "new", LF).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"new");
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        let names: Vec<_> = fs::read_dir(t.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, ["권한.md"]);
+    }
+
+    #[test]
+    fn write_into_missing_folder_fails_without_leftovers() {
+        let t = TempDir::new();
+        assert!(write_note(t.path(), "없는 폴더/a.md", "x", LF).is_err());
+        assert!(fs::read_dir(t.path()).unwrap().next().is_none());
+    }
+
+    #[test]
     fn writes_exactly_what_was_typed() {
         let t = TempDir::new();
         let file = t.file("a.md", b"");
@@ -361,8 +471,19 @@ mod file_tests {
         t.file("vault/.git/x.md", b"");
         t.file("vault/메모.txt", b"");
         std::os::unix::fs::symlink(t.path(), root.join("링크")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("밖.md"), root.join("개발/링크 노트.md")).unwrap();
 
-        for rel in ["../밖.md", "개발/../../밖.md", "/밖.md", ".git/x.md", "메모.txt", "", "개발//a.md", "링크/밖.md"] {
+        for rel in [
+            "../밖.md",
+            "개발/../../밖.md",
+            "/밖.md",
+            ".git/x.md",
+            "메모.txt",
+            "",
+            "개발//a.md",
+            "링크/밖.md",
+            "개발/링크 노트.md",
+        ] {
             let err = read_note(&root, rel).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "read {rel}");
             let err = write_note(&root, rel, "x", LF).unwrap_err();

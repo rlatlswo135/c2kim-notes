@@ -49,23 +49,38 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
   );
 
   /**
-   * 지금 노트를 떠나도 되는지: 저장에 실패하면 확인 창으로 묻는다.
-   * 뒤에 다른 전환 요청이 오면 false(그 요청에 맡긴다).
+   * 지금 노트를 떠나도 되는지: 저장하고, 실패하면 확인 창으로 묻는다(`이동`이면 저장하지 못한 내용을 버린다).
+   * 그사이 뒤에 다른 전환 요청이 왔으면 false(그 요청에 맡긴다).
    */
+  const mayLeave = useCallback(
+    async (turn: number) => {
+      if (await saver.flush()) return turn === navigation.current;
+      if (turn !== navigation.current || !(await ask("move"))) return false;
+      saver.discard();
+      return turn === navigation.current;
+    },
+    [saver, ask],
+  );
+
+  /** 전환을 시작한다. 떠나도 되면 이 전환의 차례 번호, 아니면 null. */
   const leaveCurrent = useCallback(async () => {
     const turn = ++navigation.current;
-    const ok = (await saver.flush()) || (turn === navigation.current && (await ask("move")));
-    return ok && turn === navigation.current;
-  }, [saver, ask]);
+    return (await mayLeave(turn)) ? turn : null;
+  }, [mayLeave]);
 
-  /** 읽은 노트를 편집 영역에 연다. */
-  const show = useCallback(
-    (node: TreeNode, file: NoteFile, autoFocus: boolean) => {
+  /**
+   * 차례가 아직 이 전환이면 노트를 편집 영역에 연다. 읽기·만들기를 기다리는 동안 이전 노트에
+   * 입력한 것이 있으면 바꾸기 직전에 한 번 더 저장한다(실패하면 다시 묻는다).
+   */
+  const switchTo = useCallback(
+    async (turn: number, node: TreeNode, file: NoteFile, autoFocus: boolean) => {
+      if (!(await mayLeave(turn))) return false;
       saver.open(node.path, file);
       setDoc({ node, content: file.content, key: ++openCount.current, autoFocus });
       onOpenedRef.current(node);
+      return true;
     },
-    [saver],
+    [saver, mayLeave],
   );
 
   /** 노트를 연다. 읽지 못하면 지금 노트와 선택을 그대로 두고 토스트로 알린다. */
@@ -75,8 +90,8 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
         onOpenedRef.current(node);
         return;
       }
-      if (!(await leaveCurrent())) return;
-      const turn = navigation.current;
+      const turn = await leaveCurrent();
+      if (turn === null) return;
       let file: NoteFile;
       try {
         file = await store.readNote(node.path);
@@ -84,9 +99,9 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
         if (turn === navigation.current) showToast("open");
         return;
       }
-      if (turn === navigation.current) show(node, file, false);
+      await switchTo(turn, node, file, false);
     },
-    [saver, leaveCurrent, show, showToast],
+    [saver, leaveCurrent, switchTo, showToast],
   );
 
   // 창을 닫을 때(빨간 버튼·⌘Q): 저장한 뒤 닫고, 실패하면 묻는다.
@@ -99,7 +114,10 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
       const off = await win.onCloseRequested(async (event) => {
         if (await saver.flush()) return;
         event.preventDefault();
-        if (await ask("close")) await win.destroy();
+        if (await ask("close")) {
+          saver.discard();
+          await win.destroy();
+        }
       });
       if (disposed) off();
       else unlisten = off;
@@ -120,7 +138,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     edit: saver.edit,
     requestOpen,
     leaveCurrent,
-    show,
+    switchTo,
     showToast,
   };
 }

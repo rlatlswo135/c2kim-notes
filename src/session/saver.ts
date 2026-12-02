@@ -78,6 +78,13 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
       }, delayMs);
     },
 
+    /** 저장하지 못한 내용을 버린다(사용자가 확인 창에서 이동·닫기를 골랐을 때). */
+    discard() {
+      clearTimeout(timer);
+      timer = undefined;
+      latest = saved;
+    },
+
     /** 기다리던 저장을 지금 한다. 화면 내용이 모두 저장됐으면 true. */
     async flush(): Promise<boolean> {
       clearTimeout(timer);

@@ -20,3 +20,6 @@
 @media (prefers-reduced-motion: reduce) {
   .toast-close { transition-duration: 0.01ms; }
 }
+
+/* 확인 창은 마우스로 열려도 처음 포커스(`취소`)를 보여 준다. Enter가 무엇을 누르는지 알 수 있게 */
+.dialog .btn:focus { outline: 2px solid var(--color-focus); outline-offset: 2px; }

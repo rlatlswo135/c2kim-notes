@@ -49,7 +49,7 @@ export default function App() {
     });
   }, []);
 
-  const { requestOpen, leaveCurrent, show, showToast } = session;
+  const { requestOpen, leaveCurrent, switchTo, showToast } = session;
   const confirmOpen = session.confirm !== null;
 
   /**
@@ -59,7 +59,8 @@ export default function App() {
   const createNote = useCallback(async () => {
     const selectedNode = selected && tree.status === "ready" ? findNode(tree.nodes, selected) : null;
     const dir = !selectedNode ? "" : selectedNode.kind === "folder" ? selectedNode.path : parentDir(selectedNode.path);
-    if (!(await leaveCurrent())) return;
+    const turn = await leaveCurrent();
+    if (turn === null) return;
     let path: string;
     try {
       path = await store.createNote(dir);
@@ -79,8 +80,9 @@ export default function App() {
       for (let d = dir; d; d = parentDir(d)) next.add(d);
       return next;
     });
-    show(node, { content: "", format: { crlf: false, bom: false } }, true);
-  }, [selected, tree, leaveCurrent, show, showToast]);
+    // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
+    await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, true);
+  }, [selected, tree, leaveCurrent, switchTo, showToast]);
 
   const activate = useCallback(
     (node: TreeNode) => {
@@ -134,7 +136,7 @@ export default function App() {
       <main className="page">
         {doc && (
           <Editor
-            docKey={String(doc.key)}
+            key={doc.key}
             initialContent={doc.content}
             autoFocus={doc.autoFocus}
             label={`${doc.node.name} 본문`}

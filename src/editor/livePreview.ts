@@ -13,6 +13,8 @@ const LINK_TITLE = isMac ? "⌘ 클릭으로 열기" : "Ctrl 클릭으로 열기
  */
 
 const hidden = Decoration.replace({});
+/** 줄 하나를 통째로 가린다(코드블록의 여닫는 줄). 옆 줄과 합쳐지지 않아 그 줄의 꾸밈이 남는다. */
+const hiddenLine = Decoration.replace({ block: true });
 const markVisible = Decoration.mark({ class: "cm-md-mark" });
 const listNumber = Decoration.mark({ class: "cm-li-num" });
 const INLINE_STYLE: Record<string, Decoration> = {
@@ -203,11 +205,11 @@ function buildDecorations(state: EditorState): DecorationSet {
     let bottom = last;
     if (hideFences) {
       const open = doc.line(first);
-      deco.push(hidden.range(open.from, Math.min(open.to + 1, doc.length)));
+      deco.push(hiddenLine.range(open.from, open.to));
       top++;
       if (closed) {
         const close = doc.line(last);
-        deco.push(hidden.range(close.from - 1, close.to));
+        deco.push(hiddenLine.range(close.from, close.to));
         bottom--;
       }
     } else {
