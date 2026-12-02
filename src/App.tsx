@@ -7,6 +7,7 @@ import { Editor } from "./editor/Editor";
 import { hasModKey, shortcutLabel } from "./platform";
 import { useNoteSession } from "./session/useNoteSession";
 import { store, type TreeNode } from "./store";
+import { noteStem, parentDir } from "./store/rules";
 
 /** 좁은 창(48rem 미만)에서는 목록과 편집 영역을 한 번에 하나만 보여 준다. */
 const narrowWindow = window.matchMedia("(max-width: 48rem)");
@@ -48,7 +49,39 @@ export default function App() {
     });
   }, []);
 
-  const { requestOpen } = session;
+  const { requestOpen, leaveCurrent, show, showToast } = session;
+  const confirmOpen = session.confirm !== null;
+
+  /**
+   * 새 노트: 폴더가 선택돼 있으면 그 폴더, 노트가 선택돼 있으면 그 노트의 폴더, 아무것도 없으면 최상위에 만든다.
+   * 대상 폴더를 펼치고, 만든 노트를 선택해 열어 본문에 커서를 둔다. 목록이 접혀 있으면 접힌 채 둔다.
+   */
+  const createNote = useCallback(async () => {
+    const selectedNode = selected && tree.status === "ready" ? findNode(tree.nodes, selected) : null;
+    const dir = !selectedNode ? "" : selectedNode.kind === "folder" ? selectedNode.path : parentDir(selectedNode.path);
+    if (!(await leaveCurrent())) return;
+    let path: string;
+    try {
+      path = await store.createNote(dir);
+    } catch {
+      showToast("create");
+      return;
+    }
+    const fileName = path.slice(path.lastIndexOf("/") + 1);
+    const node: TreeNode = { kind: "note", name: noteStem(fileName) ?? fileName, path };
+    try {
+      setTree({ status: "ready", nodes: await store.listTree() });
+    } catch {
+      // 노트는 만들어졌다. 목록은 다음에 읽을 때 맞춰진다.
+    }
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      for (let d = dir; d; d = parentDir(d)) next.add(d);
+      return next;
+    });
+    show(node, { content: "", format: { crlf: false, bom: false } }, true);
+  }, [selected, tree, leaveCurrent, show, showToast]);
+
   const activate = useCallback(
     (node: TreeNode) => {
       if (node.kind === "folder") {
@@ -65,21 +98,26 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // 한글 입력 중에는 e.key가 ₩로 오므로 물리 키(e.code)도 본다.
-      if (hasModKey(e) && !e.shiftKey && !e.altKey && (e.key === "\\" || e.code === "Backslash")) {
+      // 확인 창이 열려 있는 동안에는 단축키를 받지 않는다(창의 답을 먼저 받는다).
+      if (confirmOpen || !hasModKey(e) || e.shiftKey || e.altKey) return;
+      if (e.key === "\\" || e.code === "Backslash") {
         e.preventDefault();
         toggleSide();
+      } else if (e.key.toLowerCase() === "n" || e.code === "KeyN") {
+        e.preventDefault();
+        void createNote();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleSide]);
+  }, [toggleSide, createNote, confirmOpen]);
 
   return (
     <div className="app" data-side={sideOpen ? "open" : "closed"}>
       <h1 className="visually-hidden">C2Kim Notes</h1>
       <aside className="side">
         <div className="side-head">
-          <button type="button" className="btn btn--primary btn--block">
+          <button type="button" className="btn btn--primary btn--block" onClick={() => void createNote()}>
             <span>새 노트</span>
             <kbd>{shortcutLabel("N")}</kbd>
           </button>
@@ -121,4 +159,12 @@ export default function App() {
       {session.confirm && <ConfirmDialog kind={session.confirm} onResult={session.answerConfirm} />}
     </div>
   );
+}
+
+function findNode(nodes: TreeNode[], path: string): TreeNode | null {
+  for (const node of nodes) {
+    if (node.path === path) return node;
+    if (node.kind === "folder" && path.startsWith(`${node.path}/`)) return findNode(node.children, path);
+  }
+  return null;
 }
