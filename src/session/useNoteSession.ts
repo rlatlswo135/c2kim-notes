@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SaveStatus } from "../components/StatusBar";
-import { store, type NoteFile, type TreeNode } from "../store";
+import { store, StoreError, type NoteFile, type TreeNode } from "../store";
+import { baseName, noteStem, remapPath } from "../store/rules";
 import { createSaver, type Saver } from "./saver";
 
-export type ToastKind = "save" | "open" | "create";
+export type ToastKind = "save" | "open" | "create" | "createFolder" | "rename" | "move" | "moveExists";
 export type ConfirmKind = "move" | "close";
 
 export interface OpenDoc {
@@ -117,6 +118,29 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     [saver, leaveCurrent, switchTo, showToast],
   );
 
+  /**
+   * 노트·폴더(`entry`)의 경로를 바꾸는 일을 하고 새 경로를 돌려준다.
+   * 열린 노트가 그 안에 있으면 먼저 저장하고(실패하면 바꾸지 않고 `other` 오류), 바꾼 뒤 편집 영역은 그대로 둔 채
+   * 열린 노트의 경로와 이름만 바꾼다. 열린 노트와 무관하면 저장을 건드리지 않는다.
+   */
+  const changePath = useCallback(
+    async (entry: string, change: () => Promise<string>) => {
+      const open = saver.path;
+      if (open === null || remapPath(open, entry, entry) === null) return change();
+      const result = await saver.relocate(entry, change);
+      if (result.kind === "saveFailed") throw new StoreError("other", "저장하지 못해 경로를 바꾸지 않았다");
+      const { to } = result;
+      setDoc((d) => {
+        const path = d && remapPath(d.node.path, entry, to);
+        if (!d || !path || path !== saver.path) return d;
+        const fileName = baseName(path);
+        return { ...d, node: { kind: "note", name: noteStem(fileName) ?? fileName, path } };
+      });
+      return to;
+    },
+    [saver],
+  );
+
   // 창을 닫을 때(빨간 버튼·⌘Q): 저장한 뒤 닫고, 실패하면 묻는다.
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
@@ -149,6 +173,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     requestOpen,
     leaveCurrent,
     switchTo,
+    changePath,
     showToast,
   };
 }

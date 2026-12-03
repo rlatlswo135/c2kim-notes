@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, keymap } from "@codemirror/view";
 import { useEffect, useRef } from "react";
 import { linkClick } from "./links";
@@ -23,6 +23,8 @@ export function Editor({ initialContent, autoFocus, label, onChange }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const viewRef = useRef<EditorView | null>(null);
+  const labelRef = useRef(new Compartment());
 
   useEffect(() => {
     const view = new EditorView({
@@ -39,13 +41,14 @@ export function Editor({ initialContent, autoFocus, label, onChange }: Props) {
           livePreview,
           linkClick,
           EditorView.lineWrapping,
-          EditorView.contentAttributes.of({ "aria-label": label }),
+          labelRef.current.of(EditorView.contentAttributes.of({ "aria-label": label })),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) onChangeRef.current(update.state.doc.toString());
           }),
         ],
       }),
     });
+    viewRef.current = view;
     if (autoFocus) view.focus();
     // 줄 높이는 그려진 뒤와 글꼴을 다 읽은 뒤에 다시 잰다.
     const remeasure = () => view.requestMeasure();
@@ -54,10 +57,18 @@ export function Editor({ initialContent, autoFocus, label, onChange }: Props) {
     return () => {
       cancelAnimationFrame(frame);
       document.fonts?.removeEventListener("loadingdone", remeasure);
+      viewRef.current = null;
       view.destroy();
     };
     // 편집기는 노트를 열 때 한 번 만든다. 내용 변화는 편집기 안에 있다.
   }, []);
+
+  // 열린 노트의 이름이 바뀌어도 편집기는 그대로 두고 접근성 이름만 바꾼다.
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: labelRef.current.reconfigure(EditorView.contentAttributes.of({ "aria-label": label })),
+    });
+  }, [label]);
 
   return <div className="editor-host" ref={hostRef} />;
 }

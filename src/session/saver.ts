@@ -1,5 +1,6 @@
 import type { SaveStatus } from "../components/StatusBar";
 import type { NoteFile, NoteStore } from "../store";
+import { remapPath } from "../store/rules";
 
 /** 입력이 멈추고 이만큼 지나면 저장한다. */
 export const SAVE_DELAY_MS = 1000;
@@ -26,31 +27,35 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** 입력할 때마다 하나씩 는다. 확인 창의 승인이 어느 내용에 대한 것인지 가리는 데 쓴다. */
   let version = 0;
+  /** 노트를 열 때마다 하나씩 는다. 경로는 이름 바꾸기로 바뀔 수 있으므로 같은 노트인지는 이 값으로 본다. */
+  let opened = 0;
+  /** 저장과 경로 바꾸기의 차례. 앞의 일이 실패해도 다음 일은 한다. */
   let queue: Promise<unknown> = Promise.resolve();
 
   function save(): Promise<boolean> {
     const run = queue.then(async () => {
       const target = path;
+      const note = opened;
       const content = latest;
       if (target === null || content === saved) return true;
       try {
         await store.writeNote(target, content, format);
       } catch {
-        if (path === target) {
+        if (opened === note) {
           events.onStatus("failed");
           events.onSaveFailed();
         }
         return false;
       }
-      if (path === target) saved = content;
+      if (opened === note) saved = content;
       return true;
     });
     queue = run;
     return run;
   }
 
-  function markSavedIfClean(target: string) {
-    if (path === target && timer === undefined && latest === saved) events.onStatus("saved");
+  function markSavedIfClean(note: number) {
+    if (opened === note && timer === undefined && latest === saved) events.onStatus("saved");
   }
 
   return {
@@ -58,6 +63,7 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
     open(notePath: string, file: NoteFile) {
       clearTimeout(timer);
       timer = undefined;
+      opened++;
       path = notePath;
       format = file.format;
       saved = latest = file.content;
@@ -74,15 +80,50 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
 
     edit(content: string) {
       if (path === null) return;
-      const target = path;
+      const note = opened;
       latest = content;
       version++;
       events.onStatus("saving");
       clearTimeout(timer);
       timer = setTimeout(() => {
         timer = undefined;
-        void save().then((ok) => ok && markSavedIfClean(target));
+        void save().then((ok) => ok && markSavedIfClean(note));
       }, delayMs);
+    },
+
+    /**
+     * 열린 노트나 그 노트가 든 폴더(`entry`)의 경로를 `change`로 바꾼다. 저장 차례 안에서 하므로 그동안 저장은 기다린다.
+     * 먼저 저장하지 않은 내용을 지금 경로에 쓰고, 쓰지 못하면 바꾸지 않고 `saveFailed`.
+     * 바꾼 뒤 열린 노트가 여전히 그 노트일 때만 저장 경로를 새 경로로 바꾼다. 바꾸는 동안 입력한 내용은
+     * 다음 차례에 새 경로(바꾸기가 실패했으면 원래 경로)로 저장된다. `change`의 오류는 그대로 던진다.
+     */
+    relocate(entry: string, change: () => Promise<string>): Promise<{ kind: "moved"; to: string } | { kind: "saveFailed" }> {
+      const run = queue.then(async () => {
+        const target = path;
+        const note = opened;
+        if (target !== null && latest !== saved) {
+          const content = latest;
+          try {
+            await store.writeNote(target, content, format);
+          } catch {
+            if (opened === note) {
+              events.onStatus("failed");
+              events.onSaveFailed();
+            }
+            return { kind: "saveFailed" } as const;
+          }
+          if (opened === note) saved = content;
+        }
+        const to = await change();
+        const moved = target === null ? null : remapPath(target, entry, to);
+        if (moved !== null && opened === note) {
+          path = moved;
+          markSavedIfClean(note);
+        }
+        return { kind: "moved", to } as const;
+      });
+      queue = run.catch(() => undefined);
+      return run;
     },
 
     /**
@@ -90,14 +131,14 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
      * 쓰기가 실패했을 때만 false.
      */
     async flush(): Promise<boolean> {
-      const target = path;
+      const note = opened;
       let ok = true;
       do {
         clearTimeout(timer);
         timer = undefined;
         ok = await save();
-      } while (ok && path === target && latest !== saved);
-      if (target !== null) markSavedIfClean(target);
+      } while (ok && opened === note && latest !== saved);
+      if (path !== null) markSavedIfClean(note);
       return ok;
     },
   };
