@@ -11,6 +11,7 @@ import {
 import type { TreeNode } from "../store";
 import { compareNames, dropDir } from "../store/rules";
 import { AlertIcon, ChevronIcon, MoreIcon } from "./Icons";
+import { NameTip } from "./NameTip";
 import { RENAME_ERROR_TEXT, RenameField, type RenameError, type RenameResult } from "./RenameField";
 import { RowMenu, type MenuAnchor, type MenuItem } from "./RowMenu";
 
@@ -55,6 +56,9 @@ interface Row {
   depth: number;
   parent: string | null;
 }
+
+/** 잘린 이름에 마우스를 올리거나 키보드 포커스가 온 지 이만큼 뒤에 전체 이름을 띄운다. */
+const TIP_DELAY_MS = 500;
 
 /** 읽는 데 이만큼 넘게 걸릴 때만 읽는 중 표시를 보인다. */
 const LOADING_DELAY_MS = 200;
@@ -103,9 +107,30 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   const [drag, setDrag] = useState<{ node: TreeNode; dir: string | null } | null>(null);
   /** 끄는 동안 마지막 포인터 자리. 자리 표시 줄이 끼어들어 줄이 밀려도 포인터가 그대로면 놓일 폴더를 다시 정하지 않는다. */
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  const [tip, setTip] = useState<{ text: string; row: DOMRect; nameLeft: number } | null>(null);
+  const tipTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const placeholder = useMemo(() => drag && placeholderAt(rows, nodes, expanded, drag), [rows, nodes, expanded, drag]);
 
   useEffect(() => setRenameError(null), [renaming]);
+
+  /** 0.5초 뒤 이름이 실제로 말줄임으로 잘려 있으면(⋯ 버튼 때문에 잘린 것도) 전체 이름을 띄운다. */
+  function scheduleTip(row: HTMLElement, text: string) {
+    clearTimeout(tipTimer.current);
+    tipTimer.current = setTimeout(() => {
+      const name = row.querySelector<HTMLElement>(":scope > .name");
+      if (!name || !row.isConnected || name.scrollWidth <= name.clientWidth) return;
+      setTip({ text, row: row.getBoundingClientRect(), nameLeft: name.getBoundingClientRect().left });
+    }, TIP_DELAY_MS);
+  }
+
+  function hideTip() {
+    clearTimeout(tipTimer.current);
+    setTip(null);
+  }
+
+  // 메뉴·이름 입력·끌기가 시작되면 사라진다.
+  useEffect(hideTip, [menu, renaming, drag?.node]);
+  useEffect(() => () => clearTimeout(tipTimer.current), []);
 
   useEffect(() => {
     if (focusRequest) focusRow(focusRequest.path);
@@ -251,6 +276,7 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
       className={drag?.dir === "" ? "tree is-drop-root" : "tree"}
       aria-label="노트 목록"
       ref={navRef}
+      onScroll={hideTip}
       onDragOver={(e) => {
         // 줄 위는 줄이 받는다. 줄이 아닌 곳(오류 줄·빈 폴더 표시)에는 놓지 않는다.
         if ((e.target as Element).closest('[role="treeitem"]')) return;
@@ -302,13 +328,22 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
               aria-expanded={isFolder ? isOpen : undefined}
               aria-selected={node.path === selected}
               aria-current={node.path === openNote ? "page" : undefined}
-              title={node.name}
               onClick={() => {
                 if (isRenaming) return;
                 setFocused(node.path);
                 onActivate(node);
               }}
-              onFocus={() => setFocused(node.path)}
+              onFocus={(e) => {
+                setFocused(node.path);
+                if (e.target === e.currentTarget && e.currentTarget.matches(":focus-visible")) {
+                  scheduleTip(e.currentTarget, node.name);
+                }
+              }}
+              onBlur={hideTip}
+              onMouseEnter={(e) => {
+                if (!drag && !menu) scheduleTip(e.currentTarget, node.name);
+              }}
+              onMouseLeave={hideTip}
               onKeyDown={(e) => onKeyDown(e, index)}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -375,6 +410,7 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
         })}
         {placeholder?.index === rows.length && placeholderRow(placeholder)}
       </ul>
+      {tip && <NameTip {...tip} />}
       {menu && (
         <RowMenu
           label={menu.node?.name ?? "노트 목록"}

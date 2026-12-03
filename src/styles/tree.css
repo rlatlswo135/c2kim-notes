@@ -38,6 +38,9 @@
 /* 포인터 옆에 따라오는 이름 조각(끌기 이미지로 한 번 찍고 지운다) */
 .drag-ghost { position: fixed; z-index: 800; max-width: 280px; height: 28px; padding: 0 var(--space-2); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); box-shadow: var(--shadow-2); color: var(--color-text); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 
+/* 잘린 이름의 전체 이름: 토스트와 같은 반전 색, 그림자·꼬리 없음, 움직임 없이 바로 나타나고 사라진다 */
+.tip { position: fixed; z-index: 700; width: max-content; max-width: 320px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--color-toast-bg); color: var(--color-toast-text); font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: var(--leading-tight); overflow-wrap: anywhere; pointer-events: none; }
+
 /* 이름 입력 칸: 이름이 있던 자리에서 글자가 움직이지 않게 테두리와 안쪽 여백만큼 당긴다. 바꾸는 중인 줄에는 hover 바탕이 없다 */
 .row.is-renaming { cursor: default; }
 .row.is-renaming:not(.is-selected), .row.is-renaming:not(.is-selected):hover, .row.is-renaming:not(.is-selected):active { background: none; }
