@@ -102,6 +102,9 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
         const target = path;
         const note = opened;
         if (target !== null && latest !== saved) {
+          // 기다리던 저장은 여기서 한다. 실패해도 그 타이머가 뒤에 다시 실패해 이 결과의 알림을 덮지 않게 한다.
+          clearTimeout(timer);
+          timer = undefined;
           const content = latest;
           try {
             await store.writeNote(target, content, format);

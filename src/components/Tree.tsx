@@ -60,6 +60,9 @@ interface Row {
 /** 잘린 이름에 마우스를 올리거나 키보드 포커스가 온 지 이만큼 뒤에 전체 이름을 띄운다. */
 const TIP_DELAY_MS = 500;
 
+/** 끄는 동안 넘기는 데이터의 종류. 목록 안에서만 받는다. */
+const DRAG_TYPE = "application/x-c2kim-note-path";
+
 /** 읽는 데 이만큼 넘게 걸릴 때만 읽는 중 표시를 보인다. */
 const LOADING_DELAY_MS = 200;
 
@@ -195,7 +198,8 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
     setDrag({ node, dir: null });
     lastPointer.current = null;
     e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", node.name);
+    // 글자(text/plain)로 넘기지 않는다: 편집 영역에 놓으면 이름이 본문에 들어간다. 목록 밖에 놓으면 아무 일도 없어야 한다.
+    e.dataTransfer.setData(DRAG_TYPE, node.path);
     // 포인터 옆에는 줄 전체가 아니라 이름만 있는 작은 조각이 따라온다.
     const ghost = document.createElement("div");
     ghost.className = "drag-ghost";
@@ -283,7 +287,10 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
         dragOver(e, isEmptyArea(e.target) ? null : undefined);
       }}
       onDragLeave={(e) => {
-        if (drag && !navRef.current!.contains(e.relatedTarget as Node | null)) setDrag({ ...drag, dir: null });
+        // WebKit은 relatedTarget을 비워 보낼 때가 있어 포인터가 목록 칸을 벗어났는지로 본다.
+        const r = navRef.current!.getBoundingClientRect();
+        const outside = e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom;
+        if (drag && outside) setDrag({ ...drag, dir: null });
       }}
       onDrop={(e) => {
         e.preventDefault();
