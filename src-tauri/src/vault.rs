@@ -384,28 +384,27 @@ pub fn move_entry(root: &Path, rel: &str, dest_dir: &str) -> io::Result<String> 
 /// `src`를 `dst`로 옮기되 `dst`에 무엇이 있으면 덮어쓰지 않고 `AlreadyExists`다. 이름을 미리 비교한 뒤에
 /// 앱 밖에서 같은 이름이 생겨도 덮어쓰지 않게, 마지막 파일 작업 자체가 운영체제의 '덮어쓰지 않는 이름 바꾸기'다
 /// (macOS `renamex_np(RENAME_EXCL)`, Linux `renameat2(RENAME_NOREPLACE)`, Windows `MoveFileExW` 덮어쓰기 없음).
-/// 이 기능이 없는 플랫폼·파일 시스템이면 아무것도 건드리지 않고 실패한다.
-/// 자기 자신의 대소문자·정규화만 바꾸는 경우(대소문자를 가리지 않는 파일 시스템에서 `dst`가 실제로 `src`와 같은 항목)만
-/// 일반 rename을 쓴다. 같은 항목인지는 이름이 아니라 장치·inode로 본다.
+/// 이 기능이 없는 플랫폼·파일 시스템이면 아무것도 건드리지 않고 실패한다. 일반 rename(덮어쓰는 것)은 쓰지 않는다.
+/// 자기 이름의 대소문자·정규화만 바꾸는 경우(대소문자를 가리지 않는 파일 시스템에서는 `dst`가 `src` 자신으로 보인다)는
+/// 같은 폴더의 숨은 임시 이름을 거쳐 두 번 모두 덮어쓰지 않게 옮긴다. 두 번째가 실패하면 원래 이름으로 되돌린다.
 fn rename_no_replace(src: &Path, dst: &Path) -> io::Result<()> {
-    if let (Ok(a), Ok(b)) = (fs::symlink_metadata(src), fs::symlink_metadata(dst)) {
-        if same_entry(&a, &b) {
-            return fs::rename(src, dst);
-        }
+    let name = |p: &Path| p.file_name().map(|n| same_name_key(&n.to_string_lossy()));
+    if src.parent() != dst.parent() || name(src) != name(dst) {
+        return sys::rename_exclusive(src, dst);
     }
-    sys::rename_exclusive(src, dst)
-}
-
-#[cfg(unix)]
-fn same_entry(a: &fs::Metadata, b: &fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    a.dev() == b.dev() && a.ino() == b.ino()
-}
-
-/// Windows는 장치·파일 번호를 안정된 API로 얻을 수 없어 같은 항목으로 보지 않는다(대소문자만 바꾸기는 실패한다).
-#[cfg(not(unix))]
-fn same_entry(_: &fs::Metadata, _: &fs::Metadata) -> bool {
-    false
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let tmp = loop {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp = src.with_file_name(format!(".c2kim-renaming-{}-{n}", std::process::id()));
+        match sys::rename_exclusive(src, &tmp) {
+            Ok(()) => break tmp,
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    };
+    sys::rename_exclusive(&tmp, dst).inspect_err(|_| {
+        let _ = sys::rename_exclusive(&tmp, src);
+    })
 }
 
 /// 운영체제의 덮어쓰지 않는 이름 바꾸기. 시스템 라이브러리 함수를 직접 선언해 쓴다(새 의존성 없음).
@@ -1053,6 +1052,20 @@ mod file_tests {
         rename_no_replace(&t.path().join("폴더"), &t.path().join("새 이름")).unwrap();
         assert_eq!(fs::read(t.path().join("새 이름/안.md")).unwrap(), b"in");
         assert!(!t.path().join("폴더").exists());
+    }
+
+    #[test]
+    fn case_only_rename_goes_through_a_hidden_name_and_leaves_nothing_behind() {
+        let t = TempDir::new();
+        t.file("abc.md", b"note");
+        t.file("memo/안.md", b"in");
+        assert_eq!(rename_entry(t.path(), "abc.md", "ABC").unwrap(), "ABC.md");
+        assert_eq!(rename_entry(t.path(), "memo", "Memo").unwrap(), "Memo");
+        let mut names: Vec<_> = fs::read_dir(t.path()).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["ABC.md", "Memo"]);
+        assert_eq!(fs::read(t.path().join("ABC.md")).unwrap(), b"note");
+        assert_eq!(fs::read(t.path().join("Memo/안.md")).unwrap(), b"in");
     }
 
     #[test]

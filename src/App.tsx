@@ -83,12 +83,6 @@ export default function App() {
   );
   const { doc } = session;
 
-  useEffect(() => {
-    store.listTree().then(
-      (nodes) => setTree({ status: "ready", nodes }),
-      () => setTree({ status: "error" }),
-    );
-  }, []);
 
   const setFolderExpanded = useCallback((path: string, open: boolean) => {
     setExpanded((prev) => {
@@ -108,15 +102,21 @@ export default function App() {
    */
   const reloadTree = useCallback(async () => {
     const seq = ++reloadSeq.current;
+    let next: TreeLoad;
     try {
-      const nodes = await store.listTree();
-      if (seq === reloadSeq.current) setTree({ status: "ready", nodes });
-      return true;
+      next = { status: "ready", nodes: await store.listTree() };
     } catch {
-      if (seq === reloadSeq.current) setTree({ status: "error" });
-      return false;
+      next = { status: "error" };
     }
+    // 뒤에 시작한 조회가 있으면 이 결과는 버린다. 이어지는 선택·펼침·이름 입력도 하지 않는다(뒤의 조회를 부른 일이 맞춘다).
+    if (seq !== reloadSeq.current) return false;
+    setTree(next);
+    return next.status === "ready";
   }, []);
+
+  useEffect(() => {
+    void reloadTree();
+  }, [reloadTree]);
 
   /** 처리 구간을 끝낸다. 그동안 고른 노트가 있으면 이번 처리로 바뀐 경로(`change`)를 따라 연다. */
   const endBusy = useCallback(
@@ -233,6 +233,7 @@ export default function App() {
    * 목록이 접혀 있으면 접힌 채 둔다.
    */
   const createNoteIn = useCallback(async (dir: string) => {
+    deferredOpen.current = null;
     const turn = await leaveCurrent();
     if (turn === null) return;
     let path: string;
@@ -282,11 +283,13 @@ export default function App() {
   const activate = useCallback(
     (node: TreeNode) => {
       if (node.kind === "folder") {
-        // 폴더 클릭은 저장과 무관하게 선택과 펼침/접힘만 바꾼다.
+        // 폴더 클릭은 저장과 무관하게 선택과 펼침/접힘만 바꾼다. 처리 중에 미뤄 둔 노트 열기는 취소한다.
+        deferredOpen.current = null;
         setSelected(node.path);
         setFolderExpanded(node.path, !expanded.has(node.path));
       } else if (busy.current) {
         // 이름 바꾸기·이동을 처리하는 동안 고른 노트는 끝난 뒤 바뀐 경로로 연다(목록이 아직 옛 경로를 보일 수 있다).
+        // 그 전에 폴더를 고르거나 선택을 풀거나 새 노트를 만들면 이 보류는 취소된다.
         deferredOpen.current = node;
       } else {
         void requestOpen(node);
@@ -349,7 +352,10 @@ export default function App() {
           focusRequest={focusRequest}
           onNewNote={(dir) => void createNoteIn(dir)}
           onNewFolder={(dir) => void createFolderIn(dir)}
-          onClearSelection={() => setSelected(null)}
+          onClearSelection={() => {
+            deferredOpen.current = null;
+            setSelected(null);
+          }}
           onMove={(node, dir) => void moveEntry(node, dir)}
         />
       </aside>

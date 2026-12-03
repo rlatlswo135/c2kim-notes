@@ -132,16 +132,29 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
       }
       const turn = await leaveCurrent();
       if (turn === null) return;
+      let target = node;
       let file: NoteFile;
-      try {
-        file = await store.readNote(node.path);
-      } catch {
-        if (turn === navigation.current) showToast("open");
-        return;
+      for (;;) {
+        try {
+          file = await store.readNote(target.path);
+          break;
+        } catch {
+          if (turn !== navigation.current) return;
+          // 읽는 사이 이 노트(또는 든 폴더)의 이름이 바뀌거나 옮겨져 옛 경로를 읽지 못했으면, 바꾸기가 끝난 뒤 새 경로로 다시 읽는다.
+          const pending = pendingChange.current;
+          if (pending && remapPath(target.path, pending.entry, pending.entry) !== null) await pending.done;
+          const moved = relocated(turn, node);
+          if (turn !== navigation.current) return;
+          if (moved.path === target.path) {
+            showToast("open");
+            return;
+          }
+          target = moved;
+        }
       }
-      await switchTo(turn, node, file, false);
+      await switchTo(turn, target, file, false);
     },
-    [saver, leaveCurrent, switchTo, showToast],
+    [saver, leaveCurrent, switchTo, showToast, relocated],
   );
 
   /**
