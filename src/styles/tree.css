@@ -16,6 +16,18 @@
 .row:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .row.is-selected, .row.is-selected:hover { background: var(--color-select-bg); color: var(--color-select-text); font-weight: var(--weight-medium); }
 
+/* 이름 입력 칸: 이름이 있던 자리에서 글자가 움직이지 않게 테두리와 안쪽 여백만큼 당긴다. 바꾸는 중인 줄에는 hover 바탕이 없다 */
+.row.is-renaming { cursor: default; }
+.row.is-renaming:not(.is-selected), .row.is-renaming:not(.is-selected):hover, .row.is-renaming:not(.is-selected):active { background: none; }
+.rename { flex: 1; min-width: 0; height: var(--space-5); margin-inline-start: calc((var(--space-1) + var(--border-width)) * -1); padding: 0 var(--space-1); border: var(--border-width) solid var(--color-focus); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--text-sm); -webkit-user-select: text; user-select: text; }
+.rename:focus { outline: none; }
+.rename:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 0; }
+.rename[aria-invalid="true"] { border-color: var(--color-danger); }
+.rename[aria-invalid="true"]:focus-visible { outline-color: var(--color-danger); }
+/* 오류 줄: 목록의 줄이 아니다(화살표 이동에서 건너뛴다). 이름과 같은 자리에서 시작한다 */
+.row-error { --d: 0; display: flex; align-items: center; gap: var(--space-1); min-height: var(--space-5); margin: 0; padding-block: var(--space-1); padding-inline: calc(var(--space-2) + var(--space-4) * var(--d) + 20px) var(--space-2); color: var(--color-danger); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: var(--leading-tight); }
+.row-error .ico { flex: none; width: 12px; height: 12px; }
+
 /* 읽는 중, 읽기 실패 */
 .tree--loading { display: grid; align-content: start; gap: var(--space-5); padding: var(--space-3) var(--space-4); }
 .skel { display: block; height: var(--space-2); border-radius: var(--radius-sm); background: var(--color-border); }

@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import type { RenameResult } from "./components/RenameField";
 import { StatusBar } from "./components/StatusBar";
 import { Toast } from "./components/Toast";
 import { Tree, type TreeLoad } from "./components/Tree";
 import { Editor } from "./editor/Editor";
 import { hasModKey, shortcutLabel } from "./platform";
 import { useNoteSession } from "./session/useNoteSession";
-import { store, type TreeNode } from "./store";
-import { noteStem, parentDir } from "./store/rules";
+import { errorKind, store, type TreeNode } from "./store";
+import { noteStem, parentDir, remapPath } from "./store/rules";
 
 /** 좁은 창(48rem 미만)에서는 목록과 편집 영역을 한 번에 하나만 보여 준다. */
 const narrowWindow = window.matchMedia("(max-width: 48rem)");
@@ -21,6 +22,11 @@ export default function App() {
   // 처음에는 최상위만 보이고 폴더는 모두 접혀 있다. 펼침 상태는 기억하지 않는다.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [focusRequest, setFocusRequest] = useState<{ path: string; seq: number } | null>(null);
+  const requestFocus = useCallback((path: string) => setFocusRequest((r) => ({ path, seq: (r?.seq ?? 0) + 1 })), []);
+  /** 이름 바꾸기·이동·새 폴더는 한 번에 하나만 처리한다. 처리하는 동안 들어온 다른 요청은 무시한다. */
+  const busy = useRef(false);
 
   // 노트는 열기에 성공했을 때만 선택된다(읽지 못하면 선택을 그대로 둔다).
   const session = useNoteSession(
@@ -49,7 +55,61 @@ export default function App() {
     });
   }, []);
 
-  const { requestOpen, leaveCurrent, switchTo, showToast } = session;
+  const { requestOpen, leaveCurrent, switchTo, changePath, showToast } = session;
+
+  /** 목록을 다시 읽는다. 실패하면 지금 목록을 두고 다음에 읽을 때 맞춘다. */
+  const reloadTree = useCallback(async () => {
+    try {
+      setTree({ status: "ready", nodes: await store.listTree() });
+    } catch {
+      // 파일 쪽 일은 이미 끝났다.
+    }
+  }, []);
+
+  /** 경로가 `from`에서 `to`로 바뀐 항목: 펼침 상태를 따라 옮기고 그 항목을 선택한다. */
+  const followPath = useCallback((from: string, to: string) => {
+    setExpanded((prev) => new Set([...prev].map((p) => remapPath(p, from, to) ?? p)));
+    setSelected(to);
+  }, []);
+
+  const startRename = useCallback((node: TreeNode) => {
+    if (!busy.current) setRenaming(node.path);
+  }, []);
+
+  const cancelRename = useCallback(
+    (node: TreeNode) => {
+      setRenaming(null);
+      requestFocus(node.path);
+    },
+    [requestFocus],
+  );
+
+  /**
+   * 이름 바꾸기. 같은 이름이면 입력 칸을 그대로 두고(`exists`), 그 밖의 실패(열린 노트를 저장하지 못한 경우 포함)는
+   * 토스트를 띄우고 원래 이름으로 둔다. 바꾸면 새 정렬 자리의 그 줄을 선택하고 포커스를 준다.
+   */
+  const renameEntry = useCallback(
+    async (node: TreeNode, name: string): Promise<RenameResult> => {
+      if (busy.current) return "busy";
+      busy.current = true;
+      try {
+        const to = await changePath(node.path, () => store.rename(node.path, name));
+        await reloadTree();
+        followPath(node.path, to);
+        setRenaming(null);
+        requestFocus(to);
+      } catch (e) {
+        if (errorKind(e) === "exists") return "exists";
+        showToast("rename");
+        setRenaming(null);
+        requestFocus(node.path);
+      } finally {
+        busy.current = false;
+      }
+      return "done";
+    },
+    [changePath, reloadTree, followPath, requestFocus, showToast],
+  );
   const confirmOpen = session.confirm !== null;
 
   /**
@@ -131,6 +191,11 @@ export default function App() {
           openNote={doc?.node.path ?? null}
           onActivate={activate}
           onSetExpanded={setFolderExpanded}
+          renaming={renaming}
+          onRenameStart={startRename}
+          onRenameSubmit={renameEntry}
+          onRenameCancel={cancelRename}
+          focusRequest={focusRequest}
         />
       </aside>
       <main className="page">

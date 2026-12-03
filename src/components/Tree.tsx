@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { TreeNode } from "../store";
-import { ChevronIcon } from "./Icons";
+import { AlertIcon, ChevronIcon } from "./Icons";
+import { RENAME_ERROR_TEXT, RenameField, type RenameError, type RenameResult } from "./RenameField";
 
 export type TreeLoad = { status: "loading" } | { status: "error" } | { status: "ready"; nodes: TreeNode[] };
 
@@ -14,6 +15,14 @@ interface Props {
   /** 클릭·Enter·Space: 폴더는 선택과 펼침/접힘, 노트는 열기. */
   onActivate: (node: TreeNode) => void;
   onSetExpanded: (path: string, expanded: boolean) => void;
+  /** 이름 입력 칸으로 바뀐 줄. */
+  renaming: string | null;
+  /** F2. */
+  onRenameStart: (node: TreeNode) => void;
+  onRenameSubmit: (node: TreeNode, name: string) => Promise<RenameResult>;
+  onRenameCancel: (node: TreeNode) => void;
+  /** 이 줄로 키보드 포커스를 옮긴다(`seq`가 바뀔 때마다). 이름을 바꾸거나 옮겨 경로가 바뀐 줄에 쓴다. */
+  focusRequest: { path: string; seq: number } | null;
 }
 
 interface Row {
@@ -56,10 +65,20 @@ export function Tree(props: Props) {
   return <TreeRows {...props} nodes={load.nodes} />;
 }
 
-function TreeRows({ nodes, expanded, selected, openNote, onActivate, onSetExpanded }: Props & { nodes: TreeNode[] }) {
+function TreeRows(props: Props & { nodes: TreeNode[] }) {
+  const { nodes, expanded, selected, openNote, onActivate, onSetExpanded, renaming, focusRequest } = props;
   const rows = useMemo(() => visibleRows(nodes, expanded), [nodes, expanded]);
   const [focused, setFocused] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const [renameError, setRenameError] = useState<RenameError | null>(null);
+  const renameErrorId = useId();
+
+  useEffect(() => setRenameError(null), [renaming]);
+
+  useEffect(() => {
+    if (focusRequest) focusRow(focusRequest.path);
+    // 요청마다 한 번만 옮긴다.
+  }, [focusRequest]);
 
   // 목록의 탭 정지는 하나다: 포커스를 받았던 줄, 없으면 선택된 줄, 없으면 첫 줄.
   const tabStop =
@@ -98,6 +117,9 @@ function TreeRows({ nodes, expanded, selected, openNote, onActivate, onSetExpand
       case " ":
         onActivate(node);
         break;
+      case "F2":
+        props.onRenameStart(node);
+        break;
       default:
         return;
     }
@@ -111,8 +133,10 @@ function TreeRows({ nodes, expanded, selected, openNote, onActivate, onSetExpand
           const { node, depth } = row;
           const isFolder = node.kind === "folder";
           const isOpen = isFolder && expanded.has(node.path);
+          const isRenaming = node.path === renaming;
           const classes = ["row", isFolder ? "row--folder" : "row--note"];
           if (node.path === selected) classes.push("is-selected");
+          if (isRenaming) classes.push("is-renaming");
           const item = (
             <li
               key={node.path}
@@ -127,6 +151,7 @@ function TreeRows({ nodes, expanded, selected, openNote, onActivate, onSetExpand
               aria-current={node.path === openNote ? "page" : undefined}
               title={node.name}
               onClick={() => {
+                if (isRenaming) return;
                 setFocused(node.path);
                 onActivate(node);
               }}
@@ -134,18 +159,39 @@ function TreeRows({ nodes, expanded, selected, openNote, onActivate, onSetExpand
               onKeyDown={(e) => onKeyDown(e, index)}
             >
               {isFolder && <ChevronIcon />}
-              <span className="name">{node.name}</span>
+              {isRenaming ? (
+                <RenameField
+                  name={node.name}
+                  errorId={renameErrorId}
+                  error={renameError}
+                  onError={setRenameError}
+                  onSubmit={(name) => props.onRenameSubmit(node, name)}
+                  onCancel={() => props.onRenameCancel(node)}
+                />
+              ) : (
+                <span className="name">{node.name}</span>
+              )}
             </li>
           );
+          const after =
+            isRenaming && renameError ? (
+              <li key={`${node.path}/:error`} role="none" className="row-error" style={{ "--d": depth } as CSSProperties}>
+                <AlertIcon />
+                <span id={renameErrorId} role="alert">
+                  {RENAME_ERROR_TEXT[renameError]}
+                </span>
+              </li>
+            ) : null;
           if (isOpen && node.children.length === 0) {
             return [
               item,
+              after,
               <li key={`${node.path}/:empty`} role="none" className="row row--empty" style={{ "--d": depth + 1 } as CSSProperties}>
                 비어 있음
               </li>,
             ];
           }
-          return item;
+          return [item, after];
         })}
       </ul>
     </nav>
