@@ -1,5 +1,15 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type KeyboardEvent,
+} from "react";
 import type { TreeNode } from "../store";
+import { dropDir } from "../store/rules";
 import { AlertIcon, ChevronIcon, MoreIcon } from "./Icons";
 import { RENAME_ERROR_TEXT, RenameField, type RenameError, type RenameResult } from "./RenameField";
 import { RowMenu, type MenuAnchor, type MenuItem } from "./RowMenu";
@@ -29,6 +39,8 @@ interface Props {
   onNewFolder: (dir: string) => void;
   /** 목록의 빈 곳을 클릭했다. */
   onClearSelection: () => void;
+  /** 끌어서 놓았다: `node`를 `dir`(최상위는 "")로 옮긴다. */
+  onMove: (node: TreeNode, dir: string) => void;
 }
 
 /** 열린 메뉴: 줄(`node`) 또는 빈 곳(`node` 없음). */
@@ -87,6 +99,8 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   const renameErrorId = useId();
   const navRef = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
+  /** 끌고 있는 항목과, 지금 놓으면 들어갈 폴더(최상위는 "", 놓을 수 없으면 null). */
+  const [drag, setDrag] = useState<{ node: TreeNode; dir: string | null } | null>(null);
 
   useEffect(() => setRenameError(null), [renaming]);
 
@@ -133,6 +147,35 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   /** 목록의 빈 곳: 줄이 아닌 목록 칸 자체. */
   const isEmptyArea = (target: EventTarget) => target === navRef.current || target === listRef.current;
 
+  /** 끄는 동안 포인터 아래가 바뀌었다(`over`: 줄, 빈 곳이면 null, 놓을 곳이 아니면 undefined). 놓을 수 있으면 받는다. */
+  function dragOver(e: DragEvent, over: TreeNode | null | undefined) {
+    if (!drag) return;
+    const dir = over === undefined ? null : dropDir(drag.node, over);
+    if (dir !== null) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+    } else {
+      e.dataTransfer.dropEffect = "none";
+    }
+    if (dir !== drag.dir) setDrag({ ...drag, dir });
+  }
+
+  function startDrag(e: DragEvent, node: TreeNode) {
+    setMenu(null);
+    setDrag({ node, dir: null });
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", node.name);
+    // 포인터 옆에는 줄 전체가 아니라 이름만 있는 작은 조각이 따라온다.
+    const ghost = document.createElement("div");
+    ghost.className = "drag-ghost";
+    ghost.textContent = node.name;
+    ghost.style.left = `${e.clientX}px`;
+    ghost.style.top = `${e.clientY}px`;
+    navRef.current!.appendChild(ghost);
+    e.dataTransfer.setDragImage(ghost, -12, -8);
+    setTimeout(() => ghost.remove());
+  }
+
   function onKeyDown(e: KeyboardEvent, index: number) {
     const { node, parent } = rows[index];
     if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
@@ -177,9 +220,22 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
 
   return (
     <nav
-      className="tree"
+      className={drag?.dir === "" ? "tree is-drop-root" : "tree"}
       aria-label="노트 목록"
       ref={navRef}
+      onDragOver={(e) => {
+        // 줄 위는 줄이 받는다. 줄이 아닌 곳(오류 줄·빈 폴더 표시)에는 놓지 않는다.
+        if ((e.target as Element).closest('[role="treeitem"]')) return;
+        dragOver(e, isEmptyArea(e.target) ? null : undefined);
+      }}
+      onDragLeave={(e) => {
+        if (drag && !navRef.current!.contains(e.relatedTarget as Node | null)) setDrag({ ...drag, dir: null });
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (drag && drag.dir !== null) props.onMove(drag.node, drag.dir);
+        setDrag(null);
+      }}
       onClick={(e) => {
         if (isEmptyArea(e.target)) props.onClearSelection();
       }}
@@ -204,6 +260,8 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
           if (node.path === selected) classes.push("is-selected");
           if (isRenaming) classes.push("is-renaming");
           if (menuHere) classes.push("is-menu");
+          if (drag?.node.path === node.path) classes.push("is-dragging");
+          if (drag?.dir === node.path) classes.push("is-drop");
           const item = (
             <li
               key={node.path}
@@ -228,6 +286,10 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
                 e.preventDefault();
                 if (!isRenaming) openRowMenu(node, false);
               }}
+              draggable={!isRenaming}
+              onDragStart={(e) => startDrag(e, node)}
+              onDragOver={(e) => dragOver(e, node)}
+              onDragEnd={() => setDrag(null)}
             >
               {isFolder && <ChevronIcon />}
               {isRenaming ? (

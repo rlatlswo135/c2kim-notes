@@ -67,11 +67,42 @@ export default function App() {
     }
   }, []);
 
+  /** `dir`과 그 위 폴더를 모두 펼친다. */
+  const expandTo = useCallback((dir: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      for (let d = dir; d; d = parentDir(d)) next.add(d);
+      return next;
+    });
+  }, []);
+
   /** 경로가 `from`에서 `to`로 바뀐 항목: 펼침 상태를 따라 옮기고 그 항목을 선택한다. */
   const followPath = useCallback((from: string, to: string) => {
     setExpanded((prev) => new Set([...prev].map((p) => remapPath(p, from, to) ?? p)));
     setSelected(to);
   }, []);
+
+  /**
+   * 끌어서 옮기기. 대상 폴더를 펼치고 옮긴 항목을 선택한다(옮긴 폴더의 펼침 상태는 그대로).
+   * 같은 이름이 있거나 다른 이유로 실패하면 옮기지 않고 토스트로 알린다. 열린 노트를 먼저 저장하지 못해도 옮기지 않는다.
+   */
+  const moveEntry = useCallback(
+    async (node: TreeNode, dir: string) => {
+      if (busy.current) return;
+      busy.current = true;
+      try {
+        const to = await changePath(node.path, () => store.move(node.path, dir));
+        await reloadTree();
+        followPath(node.path, to);
+        expandTo(dir);
+      } catch (e) {
+        showToast(errorKind(e) === "exists" ? "moveExists" : "move");
+      } finally {
+        busy.current = false;
+      }
+    },
+    [changePath, reloadTree, followPath, expandTo, showToast],
+  );
 
   const startRename = useCallback((node: TreeNode) => {
     if (!busy.current) setRenaming(node.path);
@@ -118,14 +149,6 @@ export default function App() {
     const selectedNode = selected && tree.status === "ready" ? findNode(tree.nodes, selected) : null;
     return !selectedNode ? "" : selectedNode.kind === "folder" ? selectedNode.path : parentDir(selectedNode.path);
   }, [selected, tree]);
-
-  const expandTo = useCallback((dir: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      for (let d = dir; d; d = parentDir(d)) next.add(d);
-      return next;
-    });
-  }, []);
 
   /**
    * 새 노트를 `dir`에 만든다. 대상 폴더를 펼치고, 만든 노트를 선택해 열어 본문에 커서를 둔다.
@@ -240,6 +263,7 @@ export default function App() {
           onNewNote={(dir) => void createNoteIn(dir)}
           onNewFolder={(dir) => void createFolderIn(dir)}
           onClearSelection={() => setSelected(null)}
+          onMove={(node, dir) => void moveEntry(node, dir)}
         />
       </aside>
       <main className="page">

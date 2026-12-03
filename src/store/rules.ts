@@ -78,6 +78,17 @@ export function remapPath(path: string, entry: string, to: string): string | nul
   return path.startsWith(`${entry}/`) ? to + path.slice(entry.length) : null;
 }
 
+/**
+ * 끌던 항목을 놓으면 들어갈 폴더(최상위는 ""), 놓을 수 없으면 null.
+ * 폴더 줄 위 → 그 폴더, 노트 줄 위 → 그 노트가 든 폴더, 빈 곳(`over` 없음) → 최상위.
+ * 지금 든 폴더(옮길 것이 없다)와, 폴더를 끌 때 그 폴더 자신과 그 아래로는 놓을 수 없다.
+ */
+export function dropDir(dragged: { path: string }, over: { kind: "folder" | "note"; path: string } | null): string | null {
+  const dir = !over ? "" : over.kind === "folder" ? over.path : parentDir(over.path);
+  if (dir === parentDir(dragged.path) || remapPath(dir, dragged.path, "") !== null) return null;
+  return dir;
+}
+
 export function parentDir(path: string): string {
   const slash = path.lastIndexOf("/");
   return slash < 0 ? "" : path.slice(0, slash);
