@@ -9,7 +9,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import type { TreeNode } from "../store";
-import { dropDir } from "../store/rules";
+import { compareNames, dropDir } from "../store/rules";
 import { AlertIcon, ChevronIcon, MoreIcon } from "./Icons";
 import { RENAME_ERROR_TEXT, RenameField, type RenameError, type RenameResult } from "./RenameField";
 import { RowMenu, type MenuAnchor, type MenuItem } from "./RowMenu";
@@ -101,6 +101,9 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   /** 끌고 있는 항목과, 지금 놓으면 들어갈 폴더(최상위는 "", 놓을 수 없으면 null). */
   const [drag, setDrag] = useState<{ node: TreeNode; dir: string | null } | null>(null);
+  /** 끄는 동안 마지막 포인터 자리. 자리 표시 줄이 끼어들어 줄이 밀려도 포인터가 그대로면 놓일 폴더를 다시 정하지 않는다. */
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  const placeholder = useMemo(() => drag && placeholderAt(rows, nodes, expanded, drag), [rows, nodes, expanded, drag]);
 
   useEffect(() => setRenameError(null), [renaming]);
 
@@ -150,7 +153,9 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   /** 끄는 동안 포인터 아래가 바뀌었다(`over`: 줄, 빈 곳이면 null, 놓을 곳이 아니면 undefined). 놓을 수 있으면 받는다. */
   function dragOver(e: DragEvent, over: TreeNode | null | undefined) {
     if (!drag) return;
-    const dir = over === undefined ? null : dropDir(drag.node, over);
+    const still = lastPointer.current?.x === e.clientX && lastPointer.current?.y === e.clientY;
+    lastPointer.current = { x: e.clientX, y: e.clientY };
+    const dir = still ? drag.dir : over === undefined ? null : dropDir(drag.node, over);
     if (dir !== null) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
@@ -163,6 +168,7 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   function startDrag(e: DragEvent, node: TreeNode) {
     setMenu(null);
     setDrag({ node, dir: null });
+    lastPointer.current = null;
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", node.name);
     // 포인터 옆에는 줄 전체가 아니라 이름만 있는 작은 조각이 따라온다.
@@ -216,6 +222,28 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
         return;
     }
     e.preventDefault();
+  }
+
+  /** 놓았을 때 들어갈 자리에 끼우는 줄. 그 위에 놓으면 같은 폴더(또는 최상위)로 간다. 화면 낭독기에는 읽히지 않는다. */
+  function placeholderRow({ node, depth }: Placeholder) {
+    return (
+      <li
+        key=":placeholder"
+        role="none"
+        aria-hidden="true"
+        className={`row row--placeholder ${node.kind === "folder" ? "row--folder" : "row--note"}`}
+        style={{ "--d": depth } as CSSProperties}
+        onDragOver={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          lastPointer.current = { x: e.clientX, y: e.clientY };
+        }}
+      >
+        {node.kind === "folder" && <ChevronIcon />}
+        <span className="name">{node.name}</span>
+      </li>
+    );
   }
 
   return (
@@ -332,8 +360,10 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
                 </span>
               </li>
             ) : null;
+          const before = placeholder?.index === index ? placeholderRow(placeholder) : null;
           if (isOpen && node.children.length === 0) {
             return [
+              before,
               item,
               after,
               <li key={`${node.path}/:empty`} role="none" className="row row--empty" style={{ "--d": depth + 1 } as CSSProperties}>
@@ -341,8 +371,9 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
               </li>,
             ];
           }
-          return [item, after];
+          return [before, item, after];
         })}
+        {placeholder?.index === rows.length && placeholderRow(placeholder)}
       </ul>
       {menu && (
         <RowMenu
@@ -355,6 +386,51 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
       )}
     </nav>
   );
+}
+
+interface Placeholder {
+  node: TreeNode;
+  depth: number;
+  /** 이 번호의 줄 앞에 끼운다(`rows.length`면 맨 끝). */
+  index: number;
+}
+
+/**
+ * 자리 표시 줄의 자리: 놓일 폴더가 펼쳐져 있거나 최상위일 때, 끌던 항목이 들어갈 정렬 자리(폴더 먼저, 이름 순).
+ * 놓일 폴더가 접혀 있거나 놓을 수 없으면 null.
+ */
+function placeholderAt(
+  rows: Row[],
+  nodes: TreeNode[],
+  expanded: ReadonlySet<string>,
+  drag: { node: TreeNode; dir: string | null },
+): Placeholder | null {
+  const { node, dir } = drag;
+  if (dir === null || (dir !== "" && !expanded.has(dir))) return null;
+  const siblings = dir === "" ? nodes : findChildren(nodes, dir);
+  if (!siblings) return null;
+  const isBefore = (a: TreeNode) =>
+    a.kind !== node.kind ? a.kind === "folder" : compareNames(a.name, node.name) <= 0;
+  const next = siblings.find((s) => !isBefore(s));
+  const parentIndex = dir === "" ? -1 : rows.findIndex((r) => r.node.path === dir);
+  const depth = parentIndex < 0 ? 0 : rows[parentIndex].depth + 1;
+  if (next) {
+    const index = rows.findIndex((r) => r.node.path === next.path);
+    return { node, depth, index };
+  }
+  // 마지막 자리: 놓일 폴더의 펼쳐진 줄이 모두 끝난 다음.
+  let index = parentIndex + 1;
+  while (index < rows.length && rows[index].depth >= depth) index++;
+  return { node, depth, index };
+}
+
+function findChildren(nodes: TreeNode[], path: string): TreeNode[] | null {
+  for (const node of nodes) {
+    if (node.kind !== "folder") continue;
+    if (node.path === path) return node.children;
+    if (path.startsWith(`${node.path}/`)) return findChildren(node.children, path);
+  }
+  return null;
 }
 
 function visibleRows(nodes: TreeNode[], expanded: ReadonlySet<string>, depth = 0, parent: string | null = null): Row[] {
