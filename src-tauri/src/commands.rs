@@ -1,27 +1,43 @@
 //! 화면이 부르는 Tauri 명령. 보관 폴더 위치만 정하고 일은 `vault`가 한다.
 
 use crate::vault::{self, FileFormat, NoteFile, TreeNode};
+use serde::Serialize;
+use std::io;
 use std::path::PathBuf;
 use tauri::State;
 
 pub struct VaultRoot(pub PathBuf);
 
-type CommandResult<T> = Result<T, String>;
-
-fn to_message(e: std::io::Error) -> String {
-    e.to_string()
+/// 화면이 받는 오류. 화면은 `kind`로 '같은 이름'과 그 밖의 실패를 가른다(`src/store/types.ts`의 `StoreErrorKind`).
+#[derive(Debug, Serialize)]
+pub struct CommandError {
+    kind: &'static str,
+    message: String,
 }
+
+impl From<io::Error> for CommandError {
+    fn from(e: io::Error) -> Self {
+        let kind = match e.kind() {
+            io::ErrorKind::AlreadyExists => "exists",
+            io::ErrorKind::InvalidInput => "invalid",
+            _ => "other",
+        };
+        CommandError { kind, message: e.to_string() }
+    }
+}
+
+type CommandResult<T> = Result<T, CommandError>;
 
 /// 보관 폴더가 없으면 만든 뒤 트리를 읽는다.
 #[tauri::command]
 pub async fn list_tree(root: State<'_, VaultRoot>) -> CommandResult<Vec<TreeNode>> {
-    vault::ensure_root(&root.0).map_err(to_message)?;
-    vault::list_tree(&root.0).map_err(to_message)
+    vault::ensure_root(&root.0)?;
+    vault::list_tree(&root.0).map_err(CommandError::from)
 }
 
 #[tauri::command]
 pub async fn read_note(root: State<'_, VaultRoot>, path: String) -> CommandResult<NoteFile> {
-    vault::read_note(&root.0, &path).map_err(to_message)
+    vault::read_note(&root.0, &path).map_err(CommandError::from)
 }
 
 #[tauri::command]
@@ -31,10 +47,25 @@ pub async fn write_note(
     content: String,
     format: FileFormat,
 ) -> CommandResult<()> {
-    vault::write_note(&root.0, &path, &content, format).map_err(to_message)
+    vault::write_note(&root.0, &path, &content, format).map_err(CommandError::from)
 }
 
 #[tauri::command]
 pub async fn create_note(root: State<'_, VaultRoot>, dir: String) -> CommandResult<String> {
-    vault::create_note(&root.0, &dir).map_err(to_message)
+    vault::create_note(&root.0, &dir).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn create_folder(root: State<'_, VaultRoot>, dir: String) -> CommandResult<String> {
+    vault::create_folder(&root.0, &dir).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn rename_entry(root: State<'_, VaultRoot>, path: String, name: String) -> CommandResult<String> {
+    vault::rename_entry(&root.0, &path, &name).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn move_entry(root: State<'_, VaultRoot>, path: String, dir: String) -> CommandResult<String> {
+    vault::move_entry(&root.0, &path, &dir).map_err(CommandError::from)
 }

@@ -317,6 +317,127 @@ pub fn create_note(root: &Path, dir: &str) -> io::Result<String> {
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "새 노트 이름이 모두 쓰였다"))
 }
 
+const NEW_FOLDER_NAME: &str = "새 폴더";
+
+/// `dir`에 빈 폴더를 만들고 그 경로를 돌려준다. 이미 있는 이름은 건너뛴다(`새 폴더 2` …).
+pub fn create_folder(root: &Path, dir: &str) -> io::Result<String> {
+    let dir_path = resolve(root, dir, false)?;
+    for n in 1..=9999 {
+        let name = if n == 1 { NEW_FOLDER_NAME.to_string() } else { format!("{NEW_FOLDER_NAME} {n}") };
+        if name_taken(&dir_path, &name, None)? {
+            continue;
+        }
+        match fs::create_dir(dir_path.join(&name)) {
+            Ok(()) => return Ok(join_rel(dir, &name)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "새 폴더 이름이 모두 쓰였다"))
+}
+
+/// 노트·폴더의 이름을 바꾸고 새 경로를 돌려준다. 노트는 `new_name`에 원래 확장자를 붙인다.
+/// 같은 폴더에 같은 이름(NFC·대소문자 무시, 자기 자신 제외)이 있으면 `AlreadyExists`이고 아무것도 바꾸지 않는다.
+pub fn rename_entry(root: &Path, rel: &str, new_name: &str) -> io::Result<String> {
+    let (src, file_name) = resolve_entry(root, rel)?;
+    if !valid_name(new_name) {
+        return Err(invalid_name());
+    }
+    let new_file_name = if src.is_dir() {
+        new_name.to_string()
+    } else {
+        // resolve_entry가 노트만 통과시키므로 확장자가 있다.
+        let ext = file_name.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("md");
+        format!("{new_name}.{ext}")
+    };
+    let parent = parent_rel(rel);
+    if new_file_name == file_name {
+        return Ok(rel.to_string());
+    }
+    let dir_path = src.parent().unwrap_or(root);
+    if name_taken(dir_path, &new_file_name, Some(&file_name))? {
+        return Err(already_exists());
+    }
+    fs::rename(&src, dir_path.join(&new_file_name))?;
+    Ok(join_rel(parent, &new_file_name))
+}
+
+/// 노트·폴더를 `dest_dir`(최상위는 빈 문자열)로 옮기고 새 경로를 돌려준다.
+/// 대상에 같은 이름이 있으면 `AlreadyExists`, 지금 든 폴더나 폴더 자신·그 아래로는 `InvalidInput`이다. 덮어쓰지 않는다.
+pub fn move_entry(root: &Path, rel: &str, dest_dir: &str) -> io::Result<String> {
+    let (src, file_name) = resolve_entry(root, rel)?;
+    let dest = resolve(root, dest_dir, false)?;
+    let dest_real = fs::canonicalize(&dest)?;
+    if !dest_real.is_dir()
+        || dest_real == fs::canonicalize(src.parent().unwrap_or(root))?
+        || dest_real.starts_with(fs::canonicalize(&src)?)
+    {
+        return Err(invalid_path());
+    }
+    if name_taken(&dest, &file_name, None)? {
+        return Err(already_exists());
+    }
+    fs::rename(&src, dest.join(&file_name))?;
+    Ok(join_rel(dest_dir, &file_name))
+}
+
+/// 이름 바꾸기·이동의 대상: 목록에 보이는 폴더나 노트(링크가 아닌 것). 실제 경로와 파일 이름.
+fn resolve_entry(root: &Path, rel: &str) -> io::Result<(PathBuf, String)> {
+    if rel.is_empty() {
+        return Err(invalid_path());
+    }
+    let path = resolve(root, rel, true)?;
+    let meta = fs::symlink_metadata(&path)?;
+    let file_name = rel.rsplit('/').next().unwrap_or(rel).to_string();
+    if !(meta.is_dir() || (meta.is_file() && note_stem(&file_name).is_some())) {
+        return Err(invalid_path());
+    }
+    Ok((path, file_name))
+}
+
+/// 쓸 수 있는 이름: 비어 있지 않고, `/ \ : * ? " < > |`가 없고, `.`으로 시작하거나 끝나지 않는다.
+/// 숨김 항목이 되거나 Windows·GitHub에서 문제가 되는 이름을 막는다. 화면의 `rules.ts`와 같은 규칙이다.
+pub(crate) fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+}
+
+/// 이름 비교 키: NFC·소문자(macOS 파일 시스템처럼 대소문자와 정규화 차이를 같은 이름으로 본다).
+fn same_name_key(name: &str) -> String {
+    name.nfc().collect::<String>().to_lowercase()
+}
+
+/// `dir`에 `name`과 같은 이름의 항목(숨김·`.md`가 아닌 파일 포함)이 있는지. `except`는 자기 자신의 이름이다.
+fn name_taken(dir: &Path, name: &str, except: Option<&str>) -> io::Result<bool> {
+    let key = same_name_key(name);
+    for entry in fs::read_dir(dir)? {
+        let entry_name = entry?.file_name();
+        let entry_name = entry_name.to_string_lossy();
+        if Some(entry_name.as_ref()) != except && same_name_key(&entry_name) == key {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn parent_rel(rel: &str) -> &str {
+    rel.rsplit_once('/').map(|(dir, _)| dir).unwrap_or("")
+}
+
+fn join_rel(dir: &str, name: &str) -> String {
+    if dir.is_empty() { name.to_string() } else { format!("{dir}/{name}") }
+}
+
+fn already_exists() -> io::Error {
+    io::Error::new(io::ErrorKind::AlreadyExists, "같은 이름이 이미 있다")
+}
+
+fn invalid_name() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "쓸 수 없는 이름")
+}
+
 fn resolve_note(root: &Path, rel: &str) -> io::Result<PathBuf> {
     if note_stem(rel.rsplit('/').next().unwrap_or("")).is_none() {
         return Err(invalid_path());
@@ -686,6 +807,142 @@ mod file_tests {
         assert_eq!(create_note(t.path(), "").unwrap(), "제목 없음 2.md");
         assert_eq!(fs::read(t.path().join("제목 없음.md")).unwrap(), b"keep");
         assert_eq!(fs::read(t.path().join("제목 없음 2.md")).unwrap(), b"");
+    }
+
+    #[test]
+    fn rename_never_overwrites_an_existing_name() {
+        let t = TempDir::new();
+        let a = t.file("a.md", b"aaa");
+        let b = t.file("b.md", b"bbb");
+        assert_eq!(rename_entry(t.path(), "a.md", "b").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&a).unwrap(), b"aaa");
+        assert_eq!(fs::read(&b).unwrap(), b"bbb");
+    }
+
+    #[test]
+    fn new_folder_numbers_names_and_skips_files_with_the_name() {
+        let t = TempDir::new();
+        t.dir("일상");
+        assert_eq!(create_folder(t.path(), "").unwrap(), "새 폴더");
+        assert_eq!(create_folder(t.path(), "").unwrap(), "새 폴더 2");
+        t.file("일상/새 폴더", b"file");
+        assert_eq!(create_folder(t.path(), "일상").unwrap(), "일상/새 폴더 2");
+        assert!(t.path().join("일상/새 폴더 2").is_dir());
+        assert!(create_folder(t.path(), "없는 폴더").is_err());
+    }
+
+    #[test]
+    fn rename_note_keeps_extension_and_bytes_and_leaves_no_old_file() {
+        let t = TempDir::new();
+        t.file("개발/읽을 것.MD", b"abc\r\n");
+        assert_eq!(rename_entry(t.path(), "개발/읽을 것.MD", "독서 목록").unwrap(), "개발/독서 목록.MD");
+        assert_eq!(fs::read(t.path().join("개발/독서 목록.MD")).unwrap(), b"abc\r\n");
+        let names: Vec<_> = fs::read_dir(t.path().join("개발")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, ["독서 목록.MD"]);
+    }
+
+    #[test]
+    fn rename_folder_moves_its_contents() {
+        let t = TempDir::new();
+        t.file("개발/rust/소유권.md", b"own");
+        assert_eq!(rename_entry(t.path(), "개발", "공부").unwrap(), "공부");
+        assert_eq!(fs::read(t.path().join("공부/rust/소유권.md")).unwrap(), b"own");
+        assert!(!t.path().join("개발").exists());
+    }
+
+    #[test]
+    fn rename_same_name_rules() {
+        let t = TempDir::new();
+        t.file("abc.md", b"x");
+        t.file("메모.txt", b"hidden from list");
+        t.dir("메모");
+        t.dir("폴더");
+        t.file("Note.md", b"n");
+
+        // 대소문자만 바꾸기는 된다(자기 자신은 빼고 본다).
+        assert_eq!(rename_entry(t.path(), "abc.md", "ABC").unwrap(), "ABC.md");
+        assert_eq!(fs::read(t.path().join("ABC.md")).unwrap(), b"x");
+        // 대소문자만 다른 다른 항목은 같은 이름이다.
+        assert_eq!(rename_entry(t.path(), "ABC.md", "note").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        // NFD로 적어도 같은 이름이다.
+        assert_eq!(
+            rename_entry(t.path(), "폴더", "\u{1106}\u{1166}\u{1106}\u{1169}").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        // 목록에 보이지 않는 항목과 겹쳐도 같은 이름이다.
+        assert_eq!(rename_entry(t.path(), "폴더", "메모.txt").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        // 폴더 `메모`와 노트 `메모`(메모.md)는 다른 이름이다.
+        assert_eq!(rename_entry(t.path(), "Note.md", "메모").unwrap(), "메모.md");
+        // 원래 이름 그대로면 아무것도 하지 않는다.
+        assert_eq!(rename_entry(t.path(), "메모.md", "메모").unwrap(), "메모.md");
+        assert!(t.path().join("폴더").is_dir());
+    }
+
+    #[test]
+    fn rename_rejects_unusable_names_and_paths() {
+        let t = TempDir::new();
+        t.file("a.md", b"a");
+        for name in ["", "a/b", "a\\b", "a:b", "a*b", "a?b", "a\"b", "a<b", "a>b", "a|b", ".숨김", "끝.", ".."] {
+            assert_eq!(rename_entry(t.path(), "a.md", name).unwrap_err().kind(), io::ErrorKind::InvalidInput, "{name}");
+        }
+        for rel in ["", "../a.md", "/a.md", "없음.md"] {
+            assert!(rename_entry(t.path(), rel, "b").is_err(), "{rel}");
+        }
+        assert_eq!(fs::read(t.path().join("a.md")).unwrap(), b"a");
+    }
+
+    #[test]
+    fn move_note_and_folder_keep_contents() {
+        let t = TempDir::new();
+        t.file("시작하기.md", b"welcome");
+        t.file("개발/rust/소유권.md", b"own");
+        t.dir("일상");
+
+        assert_eq!(move_entry(t.path(), "시작하기.md", "일상").unwrap(), "일상/시작하기.md");
+        assert_eq!(fs::read(t.path().join("일상/시작하기.md")).unwrap(), b"welcome");
+        assert!(!t.path().join("시작하기.md").exists());
+
+        assert_eq!(move_entry(t.path(), "개발/rust", "일상").unwrap(), "일상/rust");
+        assert_eq!(fs::read(t.path().join("일상/rust/소유권.md")).unwrap(), b"own");
+        assert!(!t.path().join("개발/rust").exists());
+
+        assert_eq!(move_entry(t.path(), "일상/시작하기.md", "").unwrap(), "시작하기.md");
+    }
+
+    #[test]
+    fn move_never_overwrites_and_refuses_own_folder_or_below() {
+        let t = TempDir::new();
+        t.file("제목 없음.md", b"top");
+        t.file("일상/제목 없음.md", b"inner");
+        t.file("개발/rust/소유권.md", b"own");
+
+        assert_eq!(move_entry(t.path(), "제목 없음.md", "일상").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(t.path().join("제목 없음.md")).unwrap(), b"top");
+        assert_eq!(fs::read(t.path().join("일상/제목 없음.md")).unwrap(), b"inner");
+
+        for (rel, dest) in [("개발", "개발"), ("개발", "개발/rust"), ("개발/rust", "개발"), ("제목 없음.md", "")] {
+            assert_eq!(move_entry(t.path(), rel, dest).unwrap_err().kind(), io::ErrorKind::InvalidInput, "{rel} → {dest}");
+        }
+        for (rel, dest) in [("../x.md", ""), ("제목 없음.md", ".."), ("제목 없음.md", "없는 폴더"), ("없음.md", "일상")] {
+            assert!(move_entry(t.path(), rel, dest).is_err(), "{rel} → {dest}");
+        }
+        assert_eq!(fs::read(t.path().join("개발/rust/소유권.md")).unwrap(), b"own");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn rename_and_move_refuse_links() {
+        let t = TempDir::new();
+        let root = t.path().join("vault");
+        fs::create_dir_all(root.join("일상")).unwrap();
+        t.file("밖.md", b"secret");
+        std::os::unix::fs::symlink(t.path().join("밖.md"), root.join("링크.md")).unwrap();
+        std::os::unix::fs::symlink(t.path(), root.join("링크 폴더")).unwrap();
+
+        assert_eq!(rename_entry(&root, "링크.md", "a").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(move_entry(&root, "링크 폴더", "일상").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(move_entry(&root, "링크.md", "일상").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(fs::read(t.path().join("밖.md")).unwrap(), b"secret");
     }
 
     #[test]
