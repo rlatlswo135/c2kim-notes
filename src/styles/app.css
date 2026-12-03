@@ -39,6 +39,13 @@ body { overflow: hidden; }
   .side-head .btn--block { justify-content: center; }
 }
 
+/* 목록 너비 조절: 경계 위 8px 손잡이. 평소에는 경계선만 보이고, 올리거나 끄는 동안 2px 강조선, 키보드 포커스면 2px 포커스 선 */
+.side-resizer { position: absolute; z-index: 300; inset-block: 0 var(--statusbar-h); inset-inline-start: calc(var(--side-w) - var(--space-1) - var(--border-width)); width: var(--space-2); cursor: col-resize; touch-action: none; }
+.side-resizer::after { content: ""; position: absolute; inset-block: 0; inset-inline-start: 3px; width: 2px; background: none; transition: background-color var(--dur-micro) var(--ease-out); }
+.side-resizer:hover::after, .side-resizer.is-active::after { background: var(--color-accent); }
+.side-resizer:focus { outline: none; }
+.side-resizer:focus-visible::after { background: var(--color-focus); }
+
 /* 편집 영역 */
 .page { min-width: 0; min-height: 0; overflow-y: auto; background: var(--color-surface); color: var(--color-text); scrollbar-color: var(--color-text-3) var(--color-surface); }
 
@@ -59,9 +66,9 @@ body { overflow: hidden; }
 @media (max-width: 48rem) {
   .app { --editor-pad-x: var(--space-4); grid-template-columns: minmax(0, 1fr); }
   .side { border-inline-end: 0; }
-  .app[data-side="open"] .page { display: none; }
+  .app[data-side="open"] .page, .side-resizer { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn { transition-duration: 0.01ms; }
+  .btn, .side-resizer::after { transition-duration: 0.01ms; }
 }

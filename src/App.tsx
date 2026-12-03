@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { FolderPlusIcon } from "./components/Icons";
 import type { RenameResult } from "./components/RenameField";
+import { SideResizer } from "./components/SideResizer";
 import { StatusBar } from "./components/StatusBar";
 import { Toast } from "./components/Toast";
 import { Tree, type TreeLoad } from "./components/Tree";
@@ -14,10 +15,49 @@ import { noteStem, parentDir, remapPath } from "./store/rules";
 /** 좁은 창(48rem 미만)에서는 목록과 편집 영역을 한 번에 하나만 보여 준다. */
 const narrowWindow = window.matchMedia("(max-width: 48rem)");
 
+/** 목록 너비(px): 기본 248, 최소 176, 최대 480이고 창 너비의 절반을 넘지 않는다. */
+const SIDE_WIDTH = { default: 248, min: 176, max: 480 };
+const SIDE_WIDTH_KEY = "c2kim-notes.sideWidth";
+
+/** 조절해 둔 목록 너비. 앱을 다시 열어도(브라우저 모드는 새로고침해도) 남는다. 읽지 못하면 기본 너비. */
+function loadSideWidth(): number {
+  try {
+    const value = Number(localStorage.getItem(SIDE_WIDTH_KEY));
+    return Number.isFinite(value) && value > 0 ? value : SIDE_WIDTH.default;
+  } catch {
+    return SIDE_WIDTH.default;
+  }
+}
+
+function saveSideWidth(width: number) {
+  try {
+    localStorage.setItem(SIDE_WIDTH_KEY, String(width));
+  } catch {
+    // 기억하지 못해도 지금 너비는 그대로 쓴다.
+  }
+}
+
+function useWindowWidth(): number {
+  const [width, setWidth] = useState(window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return width;
+}
+
 export default function App() {
   // 앱을 열면 늘 펴진 상태로 시작하고, 접힘 여부는 기억하지 않는다(story.md).
   const [sideOpen, setSideOpen] = useState(true);
   const toggleSide = useCallback(() => setSideOpen((open) => !open), []);
+  const [sideWidth, setSideWidth] = useState(loadSideWidth);
+  const sideMax = Math.min(SIDE_WIDTH.max, Math.floor(useWindowWidth() / 2));
+  const sideWidthNow = Math.min(sideMax, Math.max(SIDE_WIDTH.min, sideWidth));
+  const changeSideWidth = useCallback((width: number) => {
+    setSideWidth(width);
+    saveSideWidth(width);
+  }, []);
 
   const [tree, setTree] = useState<TreeLoad>({ status: "loading" });
   // 처음에는 최상위만 보이고 폴더는 모두 접혀 있다. 펼침 상태는 기억하지 않는다.
@@ -230,7 +270,11 @@ export default function App() {
   }, [toggleSide, createNote, confirmOpen]);
 
   return (
-    <div className="app" data-side={sideOpen ? "open" : "closed"}>
+    <div
+      className="app"
+      data-side={sideOpen ? "open" : "closed"}
+      style={{ "--side-w": `${sideWidthNow}px` } as CSSProperties}
+    >
       <h1 className="visually-hidden">C2Kim Notes</h1>
       <aside className="side">
         <div className="side-head">
@@ -266,6 +310,16 @@ export default function App() {
           onMove={(node, dir) => void moveEntry(node, dir)}
         />
       </aside>
+      {/* 좁은 창에서는 CSS가 숨긴다. 목록을 접은 동안에는 없다 */}
+      {sideOpen && (
+        <SideResizer
+          width={sideWidthNow}
+          min={SIDE_WIDTH.min}
+          max={sideMax}
+          onChange={changeSideWidth}
+          onReset={() => changeSideWidth(SIDE_WIDTH.default)}
+        />
+      )}
       <main className="page">
         {doc && (
           <Editor
