@@ -2,7 +2,8 @@ import { createMemoryStore } from "./memoryStore";
 import { tauriStore } from "./tauriStore";
 import type { NoteStore } from "./types";
 
-export type { FileFormat, NoteFile, NoteStore, TreeNode } from "./types";
+export { errorKind, StoreError } from "./types";
+export type { FileFormat, NoteFile, NoteStore, StoreErrorKind, TreeNode } from "./types";
 
 const inTauri = "__TAURI_INTERNALS__" in window;
 

@@ -1,6 +1,7 @@
 // 브라우저 모드가 Rust `vault`와 같게 따르는 규칙. 바꾸면 두 곳을 함께 바꾼다.
 
 export const NEW_NOTE_NAME = "제목 없음";
+export const NEW_FOLDER_NAME = "새 폴더";
 
 export function isHidden(name: string): boolean {
   return name.startsWith(".");
@@ -16,6 +17,16 @@ export function noteStem(fileName: string): string | null {
 /** NFC·소문자 이름의 코드포인트 순. 같으면 원래 이름 순. */
 export function compareNames(a: string, b: string): number {
   return compareCodePoints(sortKey(a), sortKey(b)) || compareCodePoints(a, b);
+}
+
+/** 쓸 수 없는 이름: 비었거나, `/ \\ : * ? " < > |`가 있거나, `.`으로 시작하거나 끝난다(숨김 항목·Windows·GitHub 문제). */
+export function isInvalidName(name: string): boolean {
+  return name === "" || name.startsWith(".") || name.endsWith(".") || /[/\\:*?"<>|]/.test(name);
+}
+
+/** 같은 이름인지: NFC로 맞추고 대소문자를 가리지 않는다(macOS 파일 시스템과 같게). */
+export function isSameName(a: string, b: string): boolean {
+  return sortKey(a) === sortKey(b);
 }
 
 function sortKey(name: string): string {
@@ -40,8 +51,31 @@ export function newNoteFileName(exists: (fileName: string) => boolean): string {
   }
 }
 
+/** `새 폴더`, `새 폴더 2` … 가운데 아직 없는 첫 이름. */
+export function newFolderName(exists: (name: string) => boolean): string {
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? NEW_FOLDER_NAME : `${NEW_FOLDER_NAME} ${n}`;
+    if (!exists(name)) return name;
+  }
+}
+
+/** 노트의 새 파일 이름: 원래 파일의 확장자(`.md`·`.MD` …)를 그대로 붙인다. */
+export function noteFileName(name: string, oldFileName: string): string {
+  return `${name}${oldFileName.slice(oldFileName.lastIndexOf("."))}`;
+}
+
 export function joinPath(dir: string, name: string): string {
   return dir ? `${dir}/${name}` : name;
+}
+
+export function baseName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** `path`가 `entry` 자신이거나 그 아래면 `entry`를 `to`로 바꾼 경로, 아니면 null. */
+export function remapPath(path: string, entry: string, to: string): string | null {
+  if (path === entry) return to;
+  return path.startsWith(`${entry}/`) ? to + path.slice(entry.length) : null;
 }
 
 export function parentDir(path: string): string {

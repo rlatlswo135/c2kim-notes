@@ -14,6 +14,23 @@ export interface NoteFile {
   format: FileFormat;
 }
 
+/** `exists`: 같은 이름이 이미 있다. `invalid`: 쓸 수 없는 이름·경로. 그 밖은 `other`. Rust `commands::CommandError`와 같다. */
+export type StoreErrorKind = "exists" | "invalid" | "other";
+
+export class StoreError extends Error {
+  constructor(
+    readonly kind: StoreErrorKind,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** 실패한 저장소 호출의 오류 종류. */
+export function errorKind(e: unknown): StoreErrorKind {
+  return e instanceof StoreError ? e.kind : "other";
+}
+
 /** 노트 파일을 읽고 쓰는 곳. 실제 앱은 Rust, 브라우저 모드는 메모리. */
 export interface NoteStore {
   listTree(): Promise<TreeNode[]>;
@@ -21,4 +38,10 @@ export interface NoteStore {
   writeNote(path: string, content: string, format: FileFormat): Promise<void>;
   /** `dir`(최상위는 "")에 빈 노트를 만들고 그 경로를 돌려준다. */
   createNote(dir: string): Promise<string>;
+  /** `dir`에 `새 폴더`(이미 있으면 `새 폴더 2` …)를 만들고 그 경로를 돌려준다. */
+  createFolder(dir: string): Promise<string>;
+  /** 노트·폴더의 이름을 바꾸고 새 경로를 돌려준다. 노트는 `name`에 원래 확장자를 붙인다. */
+  rename(path: string, name: string): Promise<string>;
+  /** 노트·폴더를 `dir`로 옮기고 새 경로를 돌려준다. 같은 이름이 있으면 덮어쓰지 않고 `exists`. */
+  move(path: string, dir: string): Promise<string>;
 }

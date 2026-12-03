@@ -1,10 +1,23 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { FileFormat, NoteFile, NoteStore, TreeNode } from "./types";
+import { StoreError, type FileFormat, type NoteFile, type NoteStore, type StoreErrorKind, type TreeNode } from "./types";
+
+/** Rust 명령의 오류(`{kind, message}`)를 `StoreError`로 바꿔 던진다. */
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (e) {
+    const { kind, message } = (e ?? {}) as { kind?: StoreErrorKind; message?: string };
+    throw new StoreError(kind ?? "other", message ?? String(e));
+  }
+}
 
 export const tauriStore: NoteStore = {
-  listTree: () => invoke<TreeNode[]>("list_tree"),
-  readNote: (path) => invoke<NoteFile>("read_note", { path }),
+  listTree: () => call<TreeNode[]>("list_tree"),
+  readNote: (path) => call<NoteFile>("read_note", { path }),
   writeNote: (path: string, content: string, format: FileFormat) =>
-    invoke<void>("write_note", { path, content, format }),
-  createNote: (dir) => invoke<string>("create_note", { dir }),
+    call<void>("write_note", { path, content, format }),
+  createNote: (dir) => call<string>("create_note", { dir }),
+  createFolder: (dir) => call<string>("create_folder", { dir }),
+  rename: (path, name) => call<string>("rename_entry", { path, name }),
+  move: (path, dir) => call<string>("move_entry", { path, dir }),
 };
