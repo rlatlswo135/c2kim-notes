@@ -53,6 +53,11 @@ export function createMemoryStore({ failSave = false } = {}): NoteStore {
     return path;
   }
 
+  /** 만들기·옮기기의 목적지로 쓸 수 있는 폴더: 최상위("")나 숨김이 아닌 폴더(Rust `resolve`와 같은 규칙). */
+  function isVisibleDir(dir: string): boolean {
+    return dir === "" || (dirs.has(dir) && !dir.split("/").some(isHidden));
+  }
+
   /** 이름 바꾸기·이동의 대상: 숨김이 아닌 폴더나 노트. */
   function entry(path: string): "folder" | "note" {
     if (path && !path.split("/").some(isHidden)) {
@@ -99,14 +104,14 @@ export function createMemoryStore({ failSave = false } = {}): NoteStore {
       files.set(path, content);
     },
     async createNote(dir) {
-      if (dir && !dirs.has(dir)) throw new Error(`없는 폴더: ${dir}`);
+      if (!isVisibleDir(dir)) throw new StoreError("invalid", `없거나 숨긴 폴더: ${dir}`);
       const name = newNoteFileName((n) => files.has(joinPath(dir, n)));
       const path = joinPath(dir, name);
       files.set(path, "");
       return path;
     },
     async createFolder(dir) {
-      if (dir && !dirs.has(dir)) throw new Error(`없는 폴더: ${dir}`);
+      if (!isVisibleDir(dir)) throw new StoreError("invalid", `없거나 숨긴 폴더: ${dir}`);
       const path = joinPath(dir, newFolderName((n) => nameTaken(dir, n)));
       dirs.add(path);
       return path;
@@ -125,7 +130,7 @@ export function createMemoryStore({ failSave = false } = {}): NoteStore {
     },
     async move(path, dir) {
       entry(path);
-      if ((dir && !dirs.has(dir)) || dir === parentDir(path) || remapPath(dir, path, "") !== null) {
+      if (!isVisibleDir(dir) || dir === parentDir(path) || remapPath(dir, path, "") !== null) {
         throw new StoreError("invalid", `옮길 수 없는 곳: ${path} → ${dir}`);
       }
       await new Promise((r) => setTimeout(r, MOVE_DELAY_MS));

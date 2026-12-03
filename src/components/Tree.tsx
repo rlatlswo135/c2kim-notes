@@ -152,7 +152,10 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   /** 줄의 메뉴를 연다. 줄을 선택하거나 열지 않는다. */
   function openRowMenu(node: TreeNode, keyboard: boolean) {
     const row = listRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(node.path)}"]`);
-    if (row) setMenu({ node, anchor: { kind: "row", rect: row.getBoundingClientRect() }, keyboard });
+    if (row) {
+      const anchor = { kind: "row", rect: row.getBoundingClientRect(), listRect: navRef.current!.getBoundingClientRect() } as const;
+      setMenu({ node, anchor, keyboard });
+    }
   }
 
   function closeMenu(restoreFocus: boolean) {

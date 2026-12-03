@@ -98,12 +98,17 @@ export default function App() {
 
   const { requestOpen, leaveCurrent, switchTo, changePath, showToast } = session;
 
-  /** 목록을 다시 읽는다. 실패하면 지금 목록을 두고 다음에 읽을 때 맞춘다. */
+  /**
+   * 파일 쪽 일을 한 뒤 목록을 다시 읽는다. 읽지 못하면 목록을 읽기 실패 상태로 두고 false다:
+   * 그때는 바뀐 경로를 목록에 있는 것처럼 선택하거나 이름 입력 칸을 열지 않는다(파일 쪽 일은 이미 끝났다).
+   */
   const reloadTree = useCallback(async () => {
     try {
       setTree({ status: "ready", nodes: await store.listTree() });
+      return true;
     } catch {
-      // 파일 쪽 일은 이미 끝났다.
+      setTree({ status: "error" });
+      return false;
     }
   }, []);
 
@@ -131,12 +136,16 @@ export default function App() {
       if (busy.current) return;
       busy.current = true;
       try {
-        const to = await changePath(node.path, () => store.move(node.path, dir));
-        await reloadTree();
+        let to: string;
+        try {
+          to = await changePath(node.path, () => store.move(node.path, dir));
+        } catch (e) {
+          showToast(errorKind(e) === "exists" ? "moveExists" : "move");
+          return;
+        }
+        if (!(await reloadTree())) return;
         followPath(node.path, to);
         expandTo(dir);
-      } catch (e) {
-        showToast(errorKind(e) === "exists" ? "moveExists" : "move");
       } finally {
         busy.current = false;
       }
@@ -165,20 +174,25 @@ export default function App() {
       if (busy.current) return "busy";
       busy.current = true;
       try {
-        const to = await changePath(node.path, () => store.rename(node.path, name));
-        await reloadTree();
-        followPath(node.path, to);
+        let to: string;
+        try {
+          to = await changePath(node.path, () => store.rename(node.path, name));
+        } catch (e) {
+          if (errorKind(e) === "exists") return "exists";
+          showToast("rename");
+          setRenaming(null);
+          requestFocus(node.path);
+          return "done";
+        }
         setRenaming(null);
-        requestFocus(to);
-      } catch (e) {
-        if (errorKind(e) === "exists") return "exists";
-        showToast("rename");
-        setRenaming(null);
-        requestFocus(node.path);
+        if (await reloadTree()) {
+          followPath(node.path, to);
+          requestFocus(to);
+        }
+        return "done";
       } finally {
         busy.current = false;
       }
-      return "done";
     },
     [changePath, reloadTree, followPath, requestFocus, showToast],
   );
@@ -206,8 +220,7 @@ export default function App() {
     }
     const fileName = path.slice(path.lastIndexOf("/") + 1);
     const node: TreeNode = { kind: "note", name: noteStem(fileName) ?? fileName, path };
-    await reloadTree();
-    expandTo(dir);
+    if (await reloadTree()) expandTo(dir);
     // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
     await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, true);
   }, [leaveCurrent, switchTo, showToast, reloadTree, expandTo]);
@@ -222,19 +235,22 @@ export default function App() {
     async (dir: string) => {
       if (busy.current) return;
       busy.current = true;
-      let path: string;
+      // 만들기부터 목록 반영·선택·이름 입력까지 한 처리 구간이다. 그동안 다른 요청은 무시한다.
       try {
-        path = await store.createFolder(dir);
-      } catch {
-        showToast("createFolder");
-        return;
+        let path: string;
+        try {
+          path = await store.createFolder(dir);
+        } catch {
+          showToast("createFolder");
+          return;
+        }
+        if (!(await reloadTree())) return;
+        expandTo(dir);
+        setSelected(path);
+        setRenaming(path);
       } finally {
         busy.current = false;
       }
-      await reloadTree();
-      expandTo(dir);
-      setSelected(path);
-      setRenaming(path);
     },
     [showToast, reloadTree, expandTo],
   );

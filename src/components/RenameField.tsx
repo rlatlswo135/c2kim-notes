@@ -33,11 +33,18 @@ export function RenameField({ name, errorId, error, onError, onSubmit, onCancel 
   const pending = useRef(false);
   /** 칸이 닫혔다(확정·취소). 닫히며 생기는 blur는 무시한다. */
   const closed = useRef(false);
+  /** 칸 밖을 눌렀다. 이때 생기는 blur만 '칸 밖 클릭'으로 본다(Tab 같은 포커스 이동과 가른다). */
+  const pointerOutside = useRef(false);
 
   useEffect(() => {
     const input = inputRef.current!;
     input.focus();
     input.select();
+    const onPointerDown = (e: PointerEvent) => {
+      pointerOutside.current = e.target !== input;
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, []);
 
   async function submit(fromBlur: boolean) {
@@ -99,9 +106,11 @@ export function RenameField({ name, errorId, error, onError, onSubmit, onCancel 
       onBlur={() => {
         // 다른 앱으로 옮겨 간 것(창이 포커스를 잃음)은 칸 밖 클릭이 아니다.
         if (!document.hasFocus()) return;
-        // 오류 문구가 보이는 채로 칸 밖을 누르면 취소로 본다.
-        if (error) close(onCancel);
-        else void submit(true);
+        const clickedOutside = pointerOutside.current;
+        pointerOutside.current = false;
+        // 칸 밖 클릭만 확정한다. Tab 같은 포커스 이동이나, 오류 문구가 보이는 채로 칸 밖을 누른 것은 취소로 본다.
+        if (clickedOutside && !error) void submit(true);
+        else close(onCancel);
       }}
     />
   );

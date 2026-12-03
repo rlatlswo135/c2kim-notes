@@ -358,7 +358,8 @@ pub fn rename_entry(root: &Path, rel: &str, new_name: &str) -> io::Result<String
     if name_taken(dir_path, &new_file_name, Some(&file_name))? {
         return Err(already_exists());
     }
-    fs::rename(&src, dir_path.join(&new_file_name))?;
+    let same_entry = same_name_key(&new_file_name) == same_name_key(&file_name);
+    rename_no_replace(&src, &dir_path.join(&new_file_name), same_entry)?;
     Ok(join_rel(parent, &new_file_name))
 }
 
@@ -377,8 +378,39 @@ pub fn move_entry(root: &Path, rel: &str, dest_dir: &str) -> io::Result<String> 
     if name_taken(&dest, &file_name, None)? {
         return Err(already_exists());
     }
-    fs::rename(&src, dest.join(&file_name))?;
+    rename_no_replace(&src, &dest.join(&file_name), false)?;
     Ok(join_rel(dest_dir, &file_name))
+}
+
+/// `src`를 `dst`로 옮기되 `dst`에 무엇이 있으면 덮어쓰지 않고 `AlreadyExists`다. 이름을 미리 비교한 뒤에
+/// 앱 밖에서 같은 이름이 생겨도 덮어쓰지 않게, 마지막 파일 작업 자체가 이미 있는 이름을 거절한다(새 의존성 없이).
+/// - 파일: `dst`에 하드 링크를 만들고(있으면 실패) 원래 이름을 지운다. 하드 링크를 못 쓰는 파일 시스템이면
+///   빈 자리 파일을 배타적으로 만든 뒤 그 위로 옮긴다.
+/// - 폴더: 빈 자리 폴더를 만들고(있으면 실패) 그 위로 옮긴다. 빈 폴더 위로의 rename은 그 빈 폴더만 바꾼다.
+/// `same_entry`는 자기 자신의 대소문자·정규화만 바꾸는 경우다: 대소문자를 가리지 않는 파일 시스템에서는
+/// `dst`가 곧 `src`로 보이므로 그대로 rename한다(다른 항목은 앞의 이름 비교가 이미 걸렀다).
+fn rename_no_replace(src: &Path, dst: &Path, same_entry: bool) -> io::Result<()> {
+    if same_entry {
+        return fs::rename(src, dst);
+    }
+    if fs::symlink_metadata(src)?.is_dir() {
+        fs::create_dir(dst)?;
+        return fs::rename(src, dst).inspect_err(|_| {
+            let _ = fs::remove_dir(dst);
+        });
+    }
+    match fs::hard_link(src, dst) {
+        Ok(()) => fs::remove_file(src).inspect_err(|_| {
+            let _ = fs::remove_file(dst);
+        }),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
+        Err(_) => {
+            fs::OpenOptions::new().write(true).create_new(true).open(dst)?;
+            fs::rename(src, dst).inspect_err(|_| {
+                let _ = fs::remove_file(dst);
+            })
+        }
+    }
 }
 
 /// 이름 바꾸기·이동의 대상: 목록에 보이는 폴더나 노트(링크가 아닌 것). 실제 경로와 파일 이름.
@@ -927,6 +959,38 @@ mod file_tests {
             assert!(move_entry(t.path(), rel, dest).is_err(), "{rel} → {dest}");
         }
         assert_eq!(fs::read(t.path().join("개발/rust/소유권.md")).unwrap(), b"own");
+    }
+
+    #[test]
+    fn final_rename_refuses_a_name_that_appeared_after_the_check() {
+        // 이름 비교 뒤에 앱 밖에서 같은 이름이 생긴 경우: 마지막 파일 작업이 덮어쓰지 않는다.
+        let t = TempDir::new();
+        let a = t.file("a.md", b"aaa");
+        let b = t.file("b.md", b"bbb");
+        assert_eq!(rename_no_replace(&a, &b, false).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&a).unwrap(), b"aaa");
+        assert_eq!(fs::read(&b).unwrap(), b"bbb");
+
+        t.file("폴더/안.md", b"in");
+        t.file("다른 폴더/남.md", b"other");
+        let err = rename_no_replace(&t.path().join("폴더"), &t.path().join("다른 폴더"), false).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(t.path().join("폴더/안.md")).unwrap(), b"in");
+        assert_eq!(fs::read(t.path().join("다른 폴더/남.md")).unwrap(), b"other");
+
+        // 빈 폴더 자리도 덮어쓰지 않는다.
+        t.dir("빈 폴더");
+        let err = rename_no_replace(&t.path().join("폴더"), &t.path().join("빈 폴더"), false).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert!(t.path().join("폴더/안.md").is_file());
+
+        // 덮어쓰지 않는 길로 옮겨도 바이트와 남는 항목은 같다.
+        rename_no_replace(&a, &t.path().join("c.md"), false).unwrap();
+        assert_eq!(fs::read(t.path().join("c.md")).unwrap(), b"aaa");
+        assert!(!a.exists());
+        rename_no_replace(&t.path().join("폴더"), &t.path().join("새 이름"), false).unwrap();
+        assert_eq!(fs::read(t.path().join("새 이름/안.md")).unwrap(), b"in");
+        assert!(!t.path().join("폴더").exists());
     }
 
     #[test]

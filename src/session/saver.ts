@@ -117,7 +117,14 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
           }
           if (opened === note) saved = content;
         }
-        const to = await change();
+        let to: string;
+        try {
+          to = await change();
+        } catch (e) {
+          // 먼저 한 저장은 됐을 수 있다. 바꾸기만 실패했으면 저장 상태는 실제 저장 결과를 따른다.
+          markSavedIfClean(note);
+          throw e;
+        }
         const moved = target === null ? null : remapPath(target, entry, to);
         if (moved !== null && opened === note) {
           path = moved;

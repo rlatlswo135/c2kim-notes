@@ -74,25 +74,48 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     [saver, ask],
   );
 
+  /** 끝난 경로 바꾸기의 기록(순서대로). 노트를 읽거나 만드는 사이에 바뀐 경로를 맞추는 데 쓴다. */
+  const relocations = useRef<{ entry: string; to: string }[]>([]);
+  /** 진행 중인 경로 바꾸기. */
+  const pendingChange = useRef<{ entry: string; done: Promise<void> } | null>(null);
+  /** 지금 전환이 시작될 때까지 끝난 경로 바꾸기 수. */
+  const turnStart = useRef({ turn: 0, relocations: 0 });
+
   /** 전환을 시작한다. 앞서 기다리던 전환은 무효가 된다. 떠나도 되면 이 전환의 차례 번호, 아니면 null. */
   const leaveCurrent = useCallback(async () => {
     const turn = ++navigation.current;
+    turnStart.current = { turn, relocations: relocations.current.length };
     return (await mayLeave(turn)) ? turn : null;
   }, [mayLeave]);
+
+  /**
+   * 전환을 시작한 뒤 이 노트(또는 그 노트가 든 폴더)의 이름이 바뀌거나 옮겨졌으면 바뀐 경로의 노트.
+   * 진행 중인 바꾸기가 이 노트에 닿으면 끝날 때까지 기다린다. 옛 경로로 열어 옛 경로에 저장하지 않게 한다.
+   */
+  const followRelocations = useCallback(async (turn: number, node: TreeNode): Promise<TreeNode> => {
+    const pending = pendingChange.current;
+    if (pending && remapPath(node.path, pending.entry, pending.entry) !== null) await pending.done;
+    const since = turnStart.current.turn === turn ? turnStart.current.relocations : relocations.current.length;
+    let path = node.path;
+    for (const { entry, to } of relocations.current.slice(since)) path = remapPath(path, entry, to) ?? path;
+    return path === node.path ? node : noteNode(path);
+  }, []);
 
   /**
    * 차례가 아직 이 전환이면 노트를 편집 영역에 연다. 읽기·만들기를 기다리는 동안 이전 노트에
    * 입력한 것이 있으면 바꾸기 직전에 한 번 더 저장한다. 저장하지 못한 내용은 여기서 노트를 바꿀 때 버려진다.
    */
   const switchTo = useCallback(
-    async (turn: number, node: TreeNode, file: NoteFile, autoFocus: boolean) => {
+    async (turn: number, target: TreeNode, file: NoteFile, autoFocus: boolean) => {
       if (!(await mayLeave(turn))) return false;
+      const node = await followRelocations(turn, target);
+      if (turn !== navigation.current) return false;
       saver.open(node.path, file);
       setDoc({ node, content: file.content, key: ++openCount.current, autoFocus });
       onOpenedRef.current(node);
       return true;
     },
-    [saver, mayLeave],
+    [saver, mayLeave, followRelocations],
   );
 
   /** 노트를 연다. 읽지 못하면 지금 노트와 선택을 그대로 두고 토스트로 알린다. */
@@ -125,18 +148,30 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
    */
   const changePath = useCallback(
     async (entry: string, change: () => Promise<string>) => {
-      const open = saver.path;
-      if (open === null || remapPath(open, entry, entry) === null) return change();
-      const result = await saver.relocate(entry, change);
-      if (result.kind === "saveFailed") throw new StoreError("other", "저장하지 못해 경로를 바꾸지 않았다");
-      const { to } = result;
-      setDoc((d) => {
-        const path = d && remapPath(d.node.path, entry, to);
-        if (!d || !path || path !== saver.path) return d;
-        const fileName = baseName(path);
-        return { ...d, node: { kind: "note", name: noteStem(fileName) ?? fileName, path } };
-      });
-      return to;
+      const run = (async () => {
+        const open = saver.path;
+        let to: string;
+        if (open === null || remapPath(open, entry, entry) === null) {
+          to = await change();
+        } else {
+          const result = await saver.relocate(entry, change);
+          if (result.kind === "saveFailed") throw new StoreError("other", "저장하지 못해 경로를 바꾸지 않았다");
+          to = result.to;
+          setDoc((d) => {
+            const path = d && remapPath(d.node.path, entry, to);
+            return !d || !path || path !== saver.path ? d : { ...d, node: noteNode(path) };
+          });
+        }
+        relocations.current.push({ entry, to });
+        return to;
+      })();
+      const pending = { entry, done: run.then(() => undefined, () => undefined) };
+      pendingChange.current = pending;
+      try {
+        return await run;
+      } finally {
+        if (pendingChange.current === pending) pendingChange.current = null;
+      }
     },
     [saver],
   );
@@ -176,4 +211,9 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     changePath,
     showToast,
   };
+}
+
+function noteNode(path: string): TreeNode {
+  const fileName = baseName(path);
+  return { kind: "note", name: noteStem(fileName) ?? fileName, path };
 }

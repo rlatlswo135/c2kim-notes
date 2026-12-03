@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 export interface MenuItem {
   label: string;
@@ -6,8 +6,11 @@ export interface MenuItem {
   run: () => void;
 }
 
-/** 메뉴를 띄울 자리: 줄 바로 아래(줄 끝에 맞춤), 또는 목록 빈 곳의 포인터 높이(목록 왼쪽 안쪽 여백에 맞춤). */
-export type MenuAnchor = { kind: "row"; rect: DOMRect } | { kind: "point"; y: number; listRect: DOMRect };
+/**
+ * 메뉴를 띄울 자리: 줄 바로 아래(줄 끝에 맞춤), 또는 목록 빈 곳의 포인터 높이(목록 왼쪽 안쪽 여백에 맞춤).
+ * `listRect`는 목록 칸이다. 그 아래 끝까지 자리가 없으면 위로 연다.
+ */
+export type MenuAnchor = { kind: "row"; rect: DOMRect; listRect: DOMRect } | { kind: "point"; y: number; listRect: DOMRect };
 
 interface Props {
   label: string;
@@ -35,7 +38,8 @@ export function RowMenu({ label, items, anchor, keyboard, onClose }: Props) {
   useLayoutEffect(() => {
     const menu = menuRef.current!;
     const height = menu.offsetHeight;
-    const bottomLimit = window.innerHeight - GAP;
+    // 목록 칸 안에 띄운다: 아래 끝(상태 막대 위)을 넘으면 위로 연다.
+    const bottomLimit = Math.min(window.innerHeight, anchor.listRect.bottom) - GAP;
     let top: number;
     let left: number;
     let width: number;
@@ -54,10 +58,17 @@ export function RowMenu({ label, items, anchor, keyboard, onClose }: Props) {
       if (top + height > bottomLimit) top = y - height;
     }
     setPos({ top: Math.max(GAP, top), left: Math.max(GAP, left), width });
-    const first = menu.querySelector<HTMLElement>('[role="menuitem"]');
-    (keyboard ? first : menu)?.focus();
     // 메뉴는 열 때 한 번 자리를 잡는다.
   }, []);
+
+  // 자리를 잡아 보이게 된 뒤에 포커스를 준다(숨겨진 동안에는 포커스를 받지 못한다).
+  useEffect(() => {
+    if (!pos) return;
+    const menu = menuRef.current!;
+    const first = menu.querySelector<HTMLElement>('[role="menuitem"]');
+    (keyboard ? first : menu)?.focus();
+    // 열 때 한 번만 준다.
+  }, [pos !== null]);
 
   function onKeyDown(e: KeyboardEvent) {
     const buttons = [...menuRef.current!.querySelectorAll<HTMLElement>('[role="menuitem"]')];
