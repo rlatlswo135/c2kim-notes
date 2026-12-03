@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { FolderPlusIcon } from "./components/Icons";
 import type { RenameResult } from "./components/RenameField";
 import { StatusBar } from "./components/StatusBar";
 import { Toast } from "./components/Toast";
@@ -112,13 +113,25 @@ export default function App() {
   );
   const confirmOpen = session.confirm !== null;
 
-  /**
-   * 새 노트: 폴더가 선택돼 있으면 그 폴더, 노트가 선택돼 있으면 그 노트의 폴더, 아무것도 없으면 최상위에 만든다.
-   * 대상 폴더를 펼치고, 만든 노트를 선택해 열어 본문에 커서를 둔다. 목록이 접혀 있으면 접힌 채 둔다.
-   */
-  const createNote = useCallback(async () => {
+  /** 새 노트·새 폴더를 만들 곳: 폴더가 선택돼 있으면 그 폴더, 노트가 선택돼 있으면 그 노트의 폴더, 아무것도 없으면 최상위. */
+  const targetDir = useCallback(() => {
     const selectedNode = selected && tree.status === "ready" ? findNode(tree.nodes, selected) : null;
-    const dir = !selectedNode ? "" : selectedNode.kind === "folder" ? selectedNode.path : parentDir(selectedNode.path);
+    return !selectedNode ? "" : selectedNode.kind === "folder" ? selectedNode.path : parentDir(selectedNode.path);
+  }, [selected, tree]);
+
+  const expandTo = useCallback((dir: string) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      for (let d = dir; d; d = parentDir(d)) next.add(d);
+      return next;
+    });
+  }, []);
+
+  /**
+   * 새 노트를 `dir`에 만든다. 대상 폴더를 펼치고, 만든 노트를 선택해 열어 본문에 커서를 둔다.
+   * 목록이 접혀 있으면 접힌 채 둔다.
+   */
+  const createNoteIn = useCallback(async (dir: string) => {
     const turn = await leaveCurrent();
     if (turn === null) return;
     let path: string;
@@ -130,19 +143,38 @@ export default function App() {
     }
     const fileName = path.slice(path.lastIndexOf("/") + 1);
     const node: TreeNode = { kind: "note", name: noteStem(fileName) ?? fileName, path };
-    try {
-      setTree({ status: "ready", nodes: await store.listTree() });
-    } catch {
-      // 노트는 만들어졌다. 목록은 다음에 읽을 때 맞춰진다.
-    }
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      for (let d = dir; d; d = parentDir(d)) next.add(d);
-      return next;
-    });
+    await reloadTree();
+    expandTo(dir);
     // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
     await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, true);
-  }, [selected, tree, leaveCurrent, switchTo, showToast]);
+  }, [leaveCurrent, switchTo, showToast, reloadTree, expandTo]);
+
+  const createNote = useCallback(() => createNoteIn(targetDir()), [createNoteIn, targetDir]);
+
+  /**
+   * 새 폴더를 `dir`에 만든다(`새 폴더`, 있으면 `새 폴더 2` …). 대상 폴더를 펼치고 새 폴더를 선택한 뒤
+   * 바로 이름 바꾸기 상태로 들어간다. 열린 노트와 저장에는 영향이 없다.
+   */
+  const createFolderIn = useCallback(
+    async (dir: string) => {
+      if (busy.current) return;
+      busy.current = true;
+      let path: string;
+      try {
+        path = await store.createFolder(dir);
+      } catch {
+        showToast("createFolder");
+        return;
+      } finally {
+        busy.current = false;
+      }
+      await reloadTree();
+      expandTo(dir);
+      setSelected(path);
+      setRenaming(path);
+    },
+    [showToast, reloadTree, expandTo],
+  );
 
   const activate = useCallback(
     (node: TreeNode) => {
@@ -182,6 +214,15 @@ export default function App() {
           <button type="button" className="btn btn--primary btn--block" onClick={() => void createNote()}>
             <span>새 노트</span>
             <kbd>{shortcutLabel("N")}</kbd>
+          </button>
+          <button
+            type="button"
+            className="btn btn--square"
+            aria-label="새 폴더"
+            title="새 폴더"
+            onClick={() => void createFolderIn(targetDir())}
+          >
+            <FolderPlusIcon />
           </button>
         </div>
         <Tree
