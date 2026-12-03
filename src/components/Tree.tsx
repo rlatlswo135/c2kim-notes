@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { TreeNode } from "../store";
-import { AlertIcon, ChevronIcon } from "./Icons";
+import { AlertIcon, ChevronIcon, MoreIcon } from "./Icons";
 import { RENAME_ERROR_TEXT, RenameField, type RenameError, type RenameResult } from "./RenameField";
+import { RowMenu, type MenuAnchor, type MenuItem } from "./RowMenu";
 
 export type TreeLoad = { status: "loading" } | { status: "error" } | { status: "ready"; nodes: TreeNode[] };
 
@@ -23,6 +24,18 @@ interface Props {
   onRenameCancel: (node: TreeNode) => void;
   /** 이 줄로 키보드 포커스를 옮긴다(`seq`가 바뀔 때마다). 이름을 바꾸거나 옮겨 경로가 바뀐 줄에 쓴다. */
   focusRequest: { path: string; seq: number } | null;
+  /** 메뉴의 `새 노트`·`새 폴더`: 폴더 줄이면 그 폴더, 빈 곳이면 최상위("")에 만든다. */
+  onNewNote: (dir: string) => void;
+  onNewFolder: (dir: string) => void;
+  /** 목록의 빈 곳을 클릭했다. */
+  onClearSelection: () => void;
+}
+
+/** 열린 메뉴: 줄(`node`) 또는 빈 곳(`node` 없음). */
+interface OpenMenu {
+  node: TreeNode | null;
+  anchor: MenuAnchor;
+  keyboard: boolean;
 }
 
 interface Row {
@@ -72,6 +85,8 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   const listRef = useRef<HTMLUListElement>(null);
   const [renameError, setRenameError] = useState<RenameError | null>(null);
   const renameErrorId = useId();
+  const navRef = useRef<HTMLElement>(null);
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
 
   useEffect(() => setRenameError(null), [renaming]);
 
@@ -89,8 +104,42 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
     listRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.focus();
   }
 
+  /** 줄의 메뉴를 연다. 줄을 선택하거나 열지 않는다. */
+  function openRowMenu(node: TreeNode, keyboard: boolean) {
+    const row = listRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(node.path)}"]`);
+    if (row) setMenu({ node, anchor: { kind: "row", rect: row.getBoundingClientRect() }, keyboard });
+  }
+
+  function closeMenu(restoreFocus: boolean) {
+    const node = menu?.node;
+    setMenu(null);
+    if (!restoreFocus) return;
+    // 빈 곳에서 연 메뉴는 목록의 탭 정지 줄로 돌아간다.
+    const path = node?.path ?? tabStop;
+    if (path !== null) focusRow(path);
+  }
+
+  function menuItems(node: TreeNode | null): MenuItem[] {
+    const dir = node ? node.path : "";
+    const create: MenuItem[] = [
+      { label: "새 노트", run: () => props.onNewNote(dir) },
+      { label: "새 폴더", run: () => props.onNewFolder(dir) },
+    ];
+    if (!node) return create;
+    const rename: MenuItem = { label: "이름 바꾸기", shortcut: "F2", run: () => props.onRenameStart(node) };
+    return node.kind === "folder" ? [...create, rename] : [rename];
+  }
+
+  /** 목록의 빈 곳: 줄이 아닌 목록 칸 자체. */
+  const isEmptyArea = (target: EventTarget) => target === navRef.current || target === listRef.current;
+
   function onKeyDown(e: KeyboardEvent, index: number) {
     const { node, parent } = rows[index];
+    if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
+      e.preventDefault();
+      openRowMenu(node, true);
+      return;
+    }
     const isOpenFolder = node.kind === "folder" && expanded.has(node.path);
     switch (e.key) {
       case "ArrowDown":
@@ -127,7 +176,23 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   }
 
   return (
-    <nav className="tree" aria-label="노트 목록">
+    <nav
+      className="tree"
+      aria-label="노트 목록"
+      ref={navRef}
+      onClick={(e) => {
+        if (isEmptyArea(e.target)) props.onClearSelection();
+      }}
+      onContextMenu={(e) => {
+        if (!isEmptyArea(e.target)) return;
+        e.preventDefault();
+        setMenu({
+          node: null,
+          anchor: { kind: "point", y: e.clientY, listRect: navRef.current!.getBoundingClientRect() },
+          keyboard: false,
+        });
+      }}
+    >
       <ul role="tree" aria-label="노트 목록" ref={listRef}>
         {rows.map((row, index) => {
           const { node, depth } = row;
@@ -135,8 +200,10 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
           const isOpen = isFolder && expanded.has(node.path);
           const isRenaming = node.path === renaming;
           const classes = ["row", isFolder ? "row--folder" : "row--note"];
+          const menuHere = menu?.node?.path === node.path;
           if (node.path === selected) classes.push("is-selected");
           if (isRenaming) classes.push("is-renaming");
+          if (menuHere) classes.push("is-menu");
           const item = (
             <li
               key={node.path}
@@ -157,6 +224,10 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
               }}
               onFocus={() => setFocused(node.path)}
               onKeyDown={(e) => onKeyDown(e, index)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                if (!isRenaming) openRowMenu(node, false);
+              }}
             >
               {isFolder && <ChevronIcon />}
               {isRenaming ? (
@@ -169,7 +240,24 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
                   onCancel={() => props.onRenameCancel(node)}
                 />
               ) : (
-                <span className="name">{node.name}</span>
+                <>
+                  <span className="name">{node.name}</span>
+                  <button
+                    type="button"
+                    className="row-more"
+                    tabIndex={-1}
+                    aria-label={`${node.name} 더 보기`}
+                    aria-haspopup="menu"
+                    aria-expanded={menuHere}
+                    onClick={(e) => {
+                      // 줄의 클릭(열기·펼치기)이 함께 일어나지 않게 한다.
+                      e.stopPropagation();
+                      openRowMenu(node, e.detail === 0);
+                    }}
+                  >
+                    <MoreIcon />
+                  </button>
+                </>
               )}
             </li>
           );
@@ -194,6 +282,15 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
           return [item, after];
         })}
       </ul>
+      {menu && (
+        <RowMenu
+          label={menu.node?.name ?? "노트 목록"}
+          items={menuItems(menu.node)}
+          anchor={menu.anchor}
+          keyboard={menu.keyboard}
+          onClose={closeMenu}
+        />
+      )}
     </nav>
   );
 }

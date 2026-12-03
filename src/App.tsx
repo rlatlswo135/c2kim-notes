@@ -237,6 +237,9 @@ export default function App() {
           onRenameSubmit={renameEntry}
           onRenameCancel={cancelRename}
           focusRequest={focusRequest}
+          onNewNote={(dir) => void createNoteIn(dir)}
+          onNewFolder={(dir) => void createFolderIn(dir)}
+          onClearSelection={() => setSelected(null)}
         />
       </aside>
       <main className="page">

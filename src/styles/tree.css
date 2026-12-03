@@ -1,9 +1,10 @@
 /* 목록(트리): 줄 32px, 깊이마다 16px 들여쓰기(DESIGN.md 반복 패턴) */
 
-.tree { min-height: 0; padding: 0 var(--space-2) var(--space-3); overflow-y: auto; }
+/* 맨 아래에는 줄이 많아도 늘 한 줄 높이 이상의 빈 곳이 있다(클릭하면 선택 풀기, 우클릭하면 최상위 메뉴) */
+.tree { min-height: 0; padding: 0 var(--space-2) var(--space-6); overflow-y: auto; }
 .tree ul { margin: 0; padding: 0; list-style: none; }
 .row { --d: 0; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--row-h); padding-block: 0; padding-inline: calc(var(--space-2) + var(--space-4) * var(--d)) var(--space-2); border-radius: var(--radius-sm); color: var(--color-text); font-size: var(--text-sm); font-weight: var(--weight-normal); cursor: pointer; user-select: none; transition: background-color var(--dur-micro) var(--ease-out); }
-.row .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row--folder { font-weight: var(--weight-medium); }
 .row--note::before, .row--empty::before { content: ""; flex: none; width: 12px; }
 .row--empty { min-height: var(--space-5); color: var(--color-text-2); font-size: var(--text-xs); cursor: default; }
@@ -15,6 +16,18 @@
 .row:focus { outline: none; }
 .row:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .row.is-selected, .row.is-selected:hover { background: var(--color-select-bg); color: var(--color-select-text); font-weight: var(--weight-medium); }
+
+/* 줄 끝의 ⋯ 버튼: 마우스를 올린 줄, 키보드 포커스가 있는 줄, 선택된 줄, 메뉴가 열린 줄에만 보인다. 24px로 보이고 눌리는 영역은 줄 높이 */
+.row-more { position: relative; display: none; place-items: center; flex: none; width: var(--space-5); height: var(--space-5); margin-inline-end: calc(var(--space-1) * -1); padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-2); cursor: pointer; }
+.row-more::before { content: ""; position: absolute; inset: calc(var(--space-1) * -1); }
+.row-more .ico { width: 16px; height: 16px; }
+.row:hover .row-more, .row:focus-visible .row-more, .row.is-selected .row-more, .row.is-menu .row-more { display: grid; }
+@media (hover: none) { .row-more { display: grid; } }
+@media (hover: hover) { .row-more:hover { background: var(--color-border); color: var(--color-text); } }
+.row-more:active, .row-more[aria-expanded="true"] { background: var(--color-border); color: var(--color-text); }
+.row-more:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+/* 메뉴가 열린 줄은 열려 있는 동안 눌린 모양(선택 표시와 다른 색) */
+.row.is-menu:not(.is-selected) { background: var(--color-bg-2); }
 
 /* 이름 입력 칸: 이름이 있던 자리에서 글자가 움직이지 않게 테두리와 안쪽 여백만큼 당긴다. 바꾸는 중인 줄에는 hover 바탕이 없다 */
 .row.is-renaming { cursor: default; }
