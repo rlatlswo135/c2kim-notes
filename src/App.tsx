@@ -10,7 +10,7 @@ import { Editor } from "./editor/Editor";
 import { hasModKey, shortcutLabel } from "./platform";
 import { useNoteSession } from "./session/useNoteSession";
 import { errorKind, store, type TreeNode } from "./store";
-import { noteStem, parentDir, remapPath } from "./store/rules";
+import { baseName, noteStem, parentDir, remapPath } from "./store/rules";
 
 /** 좁은 창(48rem 미만)에서는 목록과 편집 영역을 한 번에 하나만 보여 준다. */
 const narrowWindow = window.matchMedia("(max-width: 48rem)");
@@ -68,6 +68,10 @@ export default function App() {
   const requestFocus = useCallback((path: string) => setFocusRequest((r) => ({ path, seq: (r?.seq ?? 0) + 1 })), []);
   /** 이름 바꾸기·이동·새 폴더는 한 번에 하나만 처리한다. 처리하는 동안 들어온 다른 요청은 무시한다. */
   const busy = useRef(false);
+  /** 처리하는 동안 고른 노트. 처리가 끝나면(경로가 바뀌었으면 바뀐 경로로) 연다. */
+  const deferredOpen = useRef<TreeNode | null>(null);
+  /** 목록 다시 읽기의 차례. 늦게 끝난 앞의 조회가 새 목록을 덮지 않게 마지막 조회만 반영한다. */
+  const reloadSeq = useRef(0);
 
   // 노트는 열기에 성공했을 때만 선택된다(읽지 못하면 선택을 그대로 둔다).
   const session = useNoteSession(
@@ -103,14 +107,30 @@ export default function App() {
    * 그때는 바뀐 경로를 목록에 있는 것처럼 선택하거나 이름 입력 칸을 열지 않는다(파일 쪽 일은 이미 끝났다).
    */
   const reloadTree = useCallback(async () => {
+    const seq = ++reloadSeq.current;
     try {
-      setTree({ status: "ready", nodes: await store.listTree() });
+      const nodes = await store.listTree();
+      if (seq === reloadSeq.current) setTree({ status: "ready", nodes });
       return true;
     } catch {
-      setTree({ status: "error" });
+      if (seq === reloadSeq.current) setTree({ status: "error" });
       return false;
     }
   }, []);
+
+  /** 처리 구간을 끝낸다. 그동안 고른 노트가 있으면 이번 처리로 바뀐 경로(`change`)를 따라 연다. */
+  const endBusy = useCallback(
+    (change?: { from: string; to: string }) => {
+      busy.current = false;
+      const node = deferredOpen.current;
+      deferredOpen.current = null;
+      if (!node) return;
+      const path = (change && remapPath(node.path, change.from, change.to)) ?? node.path;
+      const fileName = baseName(path);
+      void requestOpen(path === node.path ? node : { kind: "note", name: noteStem(fileName) ?? fileName, path });
+    },
+    [requestOpen],
+  );
 
   /** `dir`과 그 위 폴더를 모두 펼친다. */
   const expandTo = useCallback((dir: string) => {
@@ -135,6 +155,7 @@ export default function App() {
     async (node: TreeNode, dir: string) => {
       if (busy.current) return;
       busy.current = true;
+      let change: { from: string; to: string } | undefined;
       try {
         let to: string;
         try {
@@ -143,14 +164,15 @@ export default function App() {
           showToast(errorKind(e) === "exists" ? "moveExists" : "move");
           return;
         }
+        change = { from: node.path, to };
         if (!(await reloadTree())) return;
         followPath(node.path, to);
         expandTo(dir);
       } finally {
-        busy.current = false;
+        endBusy(change);
       }
     },
-    [changePath, reloadTree, followPath, expandTo, showToast],
+    [changePath, reloadTree, followPath, expandTo, showToast, endBusy],
   );
 
   const startRename = useCallback((node: TreeNode) => {
@@ -173,6 +195,7 @@ export default function App() {
     async (node: TreeNode, name: string): Promise<RenameResult> => {
       if (busy.current) return "busy";
       busy.current = true;
+      let change: { from: string; to: string } | undefined;
       try {
         let to: string;
         try {
@@ -184,6 +207,7 @@ export default function App() {
           requestFocus(node.path);
           return "done";
         }
+        change = { from: node.path, to };
         setRenaming(null);
         if (await reloadTree()) {
           followPath(node.path, to);
@@ -191,10 +215,10 @@ export default function App() {
         }
         return "done";
       } finally {
-        busy.current = false;
+        endBusy(change);
       }
     },
-    [changePath, reloadTree, followPath, requestFocus, showToast],
+    [changePath, reloadTree, followPath, requestFocus, showToast, endBusy],
   );
   const confirmOpen = session.confirm !== null;
 
@@ -249,10 +273,10 @@ export default function App() {
         setSelected(path);
         setRenaming(path);
       } finally {
-        busy.current = false;
+        endBusy();
       }
     },
-    [showToast, reloadTree, expandTo],
+    [showToast, reloadTree, expandTo, endBusy],
   );
 
   const activate = useCallback(
@@ -261,6 +285,9 @@ export default function App() {
         // 폴더 클릭은 저장과 무관하게 선택과 펼침/접힘만 바꾼다.
         setSelected(node.path);
         setFolderExpanded(node.path, !expanded.has(node.path));
+      } else if (busy.current) {
+        // 이름 바꾸기·이동을 처리하는 동안 고른 노트는 끝난 뒤 바뀐 경로로 연다(목록이 아직 옛 경로를 보일 수 있다).
+        deferredOpen.current = node;
       } else {
         void requestOpen(node);
       }

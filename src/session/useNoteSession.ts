@@ -88,13 +88,8 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     return (await mayLeave(turn)) ? turn : null;
   }, [mayLeave]);
 
-  /**
-   * 전환을 시작한 뒤 이 노트(또는 그 노트가 든 폴더)의 이름이 바뀌거나 옮겨졌으면 바뀐 경로의 노트.
-   * 진행 중인 바꾸기가 이 노트에 닿으면 끝날 때까지 기다린다. 옛 경로로 열어 옛 경로에 저장하지 않게 한다.
-   */
-  const followRelocations = useCallback(async (turn: number, node: TreeNode): Promise<TreeNode> => {
-    const pending = pendingChange.current;
-    if (pending && remapPath(node.path, pending.entry, pending.entry) !== null) await pending.done;
+  /** 전환을 시작한 뒤 이 노트(또는 그 노트가 든 폴더)의 이름이 바뀌거나 옮겨졌으면 바뀐 경로의 노트. */
+  const relocated = useCallback((turn: number, node: TreeNode): TreeNode => {
     const since = turnStart.current.turn === turn ? turnStart.current.relocations : relocations.current.length;
     let path = node.path;
     for (const { entry, to } of relocations.current.slice(since)) path = remapPath(path, entry, to) ?? path;
@@ -107,15 +102,23 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
    */
   const switchTo = useCallback(
     async (turn: number, target: TreeNode, file: NoteFile, autoFocus: boolean) => {
-      if (!(await mayLeave(turn))) return false;
-      const node = await followRelocations(turn, target);
-      if (turn !== navigation.current) return false;
+      let node: TreeNode;
+      for (;;) {
+        if (!(await mayLeave(turn))) return false;
+        // 읽거나 만드는 사이 이 노트의 경로가 바뀌었으면 바뀐 경로로 연다(옛 경로로 열어 옛 경로에 저장하지 않게).
+        node = relocated(turn, target);
+        const pending = pendingChange.current;
+        if (!pending || remapPath(node.path, pending.entry, pending.entry) === null) break;
+        // 진행 중인 바꾸기를 기다린 뒤에는 그사이 이전 노트에 입력했을 수 있으므로 다시 저장부터 한다.
+        await pending.done;
+      }
+      // 마지막 저장 확인과 문서 교체 사이에는 기다림이 없다: 그 사이 입력이 들어와 버려지는 일이 없다.
       saver.open(node.path, file);
       setDoc({ node, content: file.content, key: ++openCount.current, autoFocus });
       onOpenedRef.current(node);
       return true;
     },
-    [saver, mayLeave, followRelocations],
+    [saver, mayLeave, relocated],
   );
 
   /** 노트를 연다. 읽지 못하면 지금 노트와 선택을 그대로 두고 토스트로 알린다. */

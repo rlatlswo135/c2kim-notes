@@ -33,7 +33,10 @@ export function RenameField({ name, errorId, error, onError, onSubmit, onCancel 
   const pending = useRef(false);
   /** 칸이 닫혔다(확정·취소). 닫히며 생기는 blur는 무시한다. */
   const closed = useRef(false);
-  /** 칸 밖을 눌렀다. 이때 생기는 blur만 '칸 밖 클릭'으로 본다(Tab 같은 포커스 이동과 가른다). */
+  /**
+   * 칸 밖을 누르는 중이다(누른 순간부터 뗀 직후까지). 이 사이의 blur만 '칸 밖 클릭'으로 보고, Tab 같은 포커스 이동과 가른다.
+   * 포커스를 옮기지 않는 곳(너비 손잡이 등)을 눌러 blur가 없었으면 표시는 뗀 뒤 사라진다.
+   */
   const pointerOutside = useRef(false);
 
   useEffect(() => {
@@ -43,8 +46,15 @@ export function RenameField({ name, errorId, error, onError, onSubmit, onCancel 
     const onPointerDown = (e: PointerEvent) => {
       pointerOutside.current = e.target !== input;
     };
+    const onPointerUp = () => setTimeout(() => (pointerOutside.current = false));
     document.addEventListener("pointerdown", onPointerDown, true);
-    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerup", onPointerUp, true);
+    document.addEventListener("pointercancel", onPointerUp, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerup", onPointerUp, true);
+      document.removeEventListener("pointercancel", onPointerUp, true);
+    };
   }, []);
 
   async function submit(fromBlur: boolean) {
@@ -62,6 +72,7 @@ export function RenameField({ name, errorId, error, onError, onSubmit, onCancel 
     if (result === "exists") {
       if (fromBlur) return close(onCancel);
       onError("exists");
+      inputRef.current?.focus();
     } else if (result === "done") {
       closed.current = true;
     }
@@ -106,6 +117,8 @@ export function RenameField({ name, errorId, error, onError, onSubmit, onCancel 
       onBlur={() => {
         // 다른 앱으로 옮겨 간 것(창이 포커스를 잃음)은 칸 밖 클릭이 아니다.
         if (!document.hasFocus()) return;
+        // 확정 요청을 기다리는 중이면 그 결과가 칸을 닫는다(취소처럼 보이게 먼저 닫지 않는다).
+        if (pending.current) return;
         const clickedOutside = pointerOutside.current;
         pointerOutside.current = false;
         // 칸 밖 클릭만 확정한다. Tab 같은 포커스 이동이나, 오류 문구가 보이는 채로 칸 밖을 누른 것은 취소로 본다.

@@ -358,8 +358,7 @@ pub fn rename_entry(root: &Path, rel: &str, new_name: &str) -> io::Result<String
     if name_taken(dir_path, &new_file_name, Some(&file_name))? {
         return Err(already_exists());
     }
-    let same_entry = same_name_key(&new_file_name) == same_name_key(&file_name);
-    rename_no_replace(&src, &dir_path.join(&new_file_name), same_entry)?;
+    rename_no_replace(&src, &dir_path.join(&new_file_name))?;
     Ok(join_rel(parent, &new_file_name))
 }
 
@@ -378,38 +377,101 @@ pub fn move_entry(root: &Path, rel: &str, dest_dir: &str) -> io::Result<String> 
     if name_taken(&dest, &file_name, None)? {
         return Err(already_exists());
     }
-    rename_no_replace(&src, &dest.join(&file_name), false)?;
+    rename_no_replace(&src, &dest.join(&file_name))?;
     Ok(join_rel(dest_dir, &file_name))
 }
 
 /// `src`를 `dst`로 옮기되 `dst`에 무엇이 있으면 덮어쓰지 않고 `AlreadyExists`다. 이름을 미리 비교한 뒤에
-/// 앱 밖에서 같은 이름이 생겨도 덮어쓰지 않게, 마지막 파일 작업 자체가 이미 있는 이름을 거절한다(새 의존성 없이).
-/// - 파일: `dst`에 하드 링크를 만들고(있으면 실패) 원래 이름을 지운다. 하드 링크를 못 쓰는 파일 시스템이면
-///   빈 자리 파일을 배타적으로 만든 뒤 그 위로 옮긴다.
-/// - 폴더: 빈 자리 폴더를 만들고(있으면 실패) 그 위로 옮긴다. 빈 폴더 위로의 rename은 그 빈 폴더만 바꾼다.
-/// `same_entry`는 자기 자신의 대소문자·정규화만 바꾸는 경우다: 대소문자를 가리지 않는 파일 시스템에서는
-/// `dst`가 곧 `src`로 보이므로 그대로 rename한다(다른 항목은 앞의 이름 비교가 이미 걸렀다).
-fn rename_no_replace(src: &Path, dst: &Path, same_entry: bool) -> io::Result<()> {
-    if same_entry {
-        return fs::rename(src, dst);
-    }
-    if fs::symlink_metadata(src)?.is_dir() {
-        fs::create_dir(dst)?;
-        return fs::rename(src, dst).inspect_err(|_| {
-            let _ = fs::remove_dir(dst);
-        });
-    }
-    match fs::hard_link(src, dst) {
-        Ok(()) => fs::remove_file(src).inspect_err(|_| {
-            let _ = fs::remove_file(dst);
-        }),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Err(e),
-        Err(_) => {
-            fs::OpenOptions::new().write(true).create_new(true).open(dst)?;
-            fs::rename(src, dst).inspect_err(|_| {
-                let _ = fs::remove_file(dst);
-            })
+/// 앱 밖에서 같은 이름이 생겨도 덮어쓰지 않게, 마지막 파일 작업 자체가 운영체제의 '덮어쓰지 않는 이름 바꾸기'다
+/// (macOS `renamex_np(RENAME_EXCL)`, Linux `renameat2(RENAME_NOREPLACE)`, Windows `MoveFileExW` 덮어쓰기 없음).
+/// 이 기능이 없는 플랫폼·파일 시스템이면 아무것도 건드리지 않고 실패한다.
+/// 자기 자신의 대소문자·정규화만 바꾸는 경우(대소문자를 가리지 않는 파일 시스템에서 `dst`가 실제로 `src`와 같은 항목)만
+/// 일반 rename을 쓴다. 같은 항목인지는 이름이 아니라 장치·inode로 본다.
+fn rename_no_replace(src: &Path, dst: &Path) -> io::Result<()> {
+    if let (Ok(a), Ok(b)) = (fs::symlink_metadata(src), fs::symlink_metadata(dst)) {
+        if same_entry(&a, &b) {
+            return fs::rename(src, dst);
         }
+    }
+    sys::rename_exclusive(src, dst)
+}
+
+#[cfg(unix)]
+fn same_entry(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+/// Windows는 장치·파일 번호를 안정된 API로 얻을 수 없어 같은 항목으로 보지 않는다(대소문자만 바꾸기는 실패한다).
+#[cfg(not(unix))]
+fn same_entry(_: &fs::Metadata, _: &fs::Metadata) -> bool {
+    false
+}
+
+/// 운영체제의 덮어쓰지 않는 이름 바꾸기. 시스템 라이브러리 함수를 직접 선언해 쓴다(새 의존성 없음).
+mod sys {
+    use std::io;
+    use std::path::Path;
+
+    #[cfg(unix)]
+    fn c_path(path: &Path) -> io::Result<std::ffi::CString> {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn rename_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
+        use std::ffi::{c_char, c_int, c_uint};
+        const RENAME_EXCL: c_uint = 0x0000_0004;
+        unsafe extern "C" {
+            fn renamex_np(from: *const c_char, to: *const c_char, flags: c_uint) -> c_int;
+        }
+        let (from, to) = (c_path(src)?, c_path(dst)?);
+        // SAFETY: 두 인자는 이 호출 동안 살아 있는 NUL로 끝나는 경로다.
+        if unsafe { renamex_np(from.as_ptr(), to.as_ptr(), RENAME_EXCL) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn rename_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
+        use std::ffi::{c_char, c_int, c_uint};
+        const AT_FDCWD: c_int = -100;
+        const RENAME_NOREPLACE: c_uint = 1;
+        unsafe extern "C" {
+            fn renameat2(olddirfd: c_int, oldpath: *const c_char, newdirfd: c_int, newpath: *const c_char, flags: c_uint) -> c_int;
+        }
+        let (from, to) = (c_path(src)?, c_path(dst)?);
+        // SAFETY: 두 인자는 이 호출 동안 살아 있는 NUL로 끝나는 경로다.
+        if unsafe { renameat2(AT_FDCWD, from.as_ptr(), AT_FDCWD, to.as_ptr(), RENAME_NOREPLACE) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn rename_exclusive(src: &Path, dst: &Path) -> io::Result<()> {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+        }
+        let wide = |p: &Path| p.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<u16>>();
+        let (from, to) = (wide(src), wide(dst));
+        // SAFETY: 두 인자는 이 호출 동안 살아 있는 NUL로 끝나는 경로다. 플래그 0은 대상이 있으면 실패한다.
+        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } != 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    pub fn rename_exclusive(_: &Path, _: &Path) -> io::Result<()> {
+        Err(io::Error::new(io::ErrorKind::Unsupported, "덮어쓰지 않는 이름 바꾸기를 지원하지 않는 플랫폼"))
     }
 }
 
@@ -967,28 +1029,28 @@ mod file_tests {
         let t = TempDir::new();
         let a = t.file("a.md", b"aaa");
         let b = t.file("b.md", b"bbb");
-        assert_eq!(rename_no_replace(&a, &b, false).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(rename_no_replace(&a, &b).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(&a).unwrap(), b"aaa");
         assert_eq!(fs::read(&b).unwrap(), b"bbb");
 
         t.file("폴더/안.md", b"in");
         t.file("다른 폴더/남.md", b"other");
-        let err = rename_no_replace(&t.path().join("폴더"), &t.path().join("다른 폴더"), false).unwrap_err();
+        let err = rename_no_replace(&t.path().join("폴더"), &t.path().join("다른 폴더")).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(fs::read(t.path().join("폴더/안.md")).unwrap(), b"in");
         assert_eq!(fs::read(t.path().join("다른 폴더/남.md")).unwrap(), b"other");
 
         // 빈 폴더 자리도 덮어쓰지 않는다.
         t.dir("빈 폴더");
-        let err = rename_no_replace(&t.path().join("폴더"), &t.path().join("빈 폴더"), false).unwrap_err();
+        let err = rename_no_replace(&t.path().join("폴더"), &t.path().join("빈 폴더")).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
         assert!(t.path().join("폴더/안.md").is_file());
 
         // 덮어쓰지 않는 길로 옮겨도 바이트와 남는 항목은 같다.
-        rename_no_replace(&a, &t.path().join("c.md"), false).unwrap();
+        rename_no_replace(&a, &t.path().join("c.md")).unwrap();
         assert_eq!(fs::read(t.path().join("c.md")).unwrap(), b"aaa");
         assert!(!a.exists());
-        rename_no_replace(&t.path().join("폴더"), &t.path().join("새 이름"), false).unwrap();
+        rename_no_replace(&t.path().join("폴더"), &t.path().join("새 이름")).unwrap();
         assert_eq!(fs::read(t.path().join("새 이름/안.md")).unwrap(), b"in");
         assert!(!t.path().join("폴더").exists());
     }
