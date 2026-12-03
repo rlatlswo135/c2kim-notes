@@ -243,11 +243,14 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
       case "End":
         if (rows.length) focusRow(rows[rows.length - 1].node.path);
         break;
-      case "Enter":
+      // VS Code 탐색기처럼: Space는 열기(폴더는 펼침/접힘), Enter·F2는 이름 바꾸기(사용자 요청).
       case " ":
         onActivate(node);
         break;
+      case "Enter":
       case "F2":
+        // 한글 조합을 끝내는 Enter는 이름 바꾸기를 시작하지 않는다.
+        if (e.nativeEvent.isComposing) return;
         props.onRenameStart(node);
         break;
       default:
