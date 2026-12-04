@@ -4,6 +4,7 @@ use crate::connection::{self, Dirs, Root, Saved, keychain};
 use crate::github::{self, GithubError, PollOutcome, REPO_NAME};
 use crate::repo;
 use crate::vault::{self, FileFormat, NoteFile, TreeNode};
+use crate::window;
 use serde::Serialize;
 use std::io;
 use std::path::PathBuf;
@@ -318,17 +319,24 @@ pub async fn prepare_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, 
     Ok(())
 }
 
-/// 연결 해제: 키체인의 토큰(지우지 못해도 계속)과 연결 정보를 지우고 노트 폴더를 정해지지 않은 상태로 둔다.
-/// 노트 폴더와 GitHub 쪽 승인은 그대로 둔다. 열린 노트 저장은 화면이 먼저 한다.
+/// `시작하기`: 안내를 끝내고 창을 노트 창 크기로 키운다(연결돼 있으면 `연결 해제…`를 켠다).
 #[tauri::command]
-pub fn disconnect(connect: State<'_, Connect>, vault: State<'_, Vault>) -> CommandResult<()> {
+pub fn start_notes(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<()> {
+    let root = vault.root()?;
+    window::apply(&app, window::Mode::Notes { connected: root.login.is_some() }).map_err(|e| CommandError::other(e.to_string()))
+}
+
+/// 연결 해제: 키체인의 토큰(지우지 못해도 계속)과 연결 정보를 지우고 노트 폴더를 정해지지 않은 상태로 둔다.
+/// 창은 안내 창 크기로 돌아가고 `연결 해제…`는 흐려진다. 노트 폴더와 GitHub 쪽 승인은 그대로 둔다. 열린 노트 저장은 화면이 먼저 한다.
+#[tauri::command]
+pub fn disconnect(app: AppHandle, connect: State<'_, Connect>, vault: State<'_, Vault>) -> CommandResult<()> {
     if let Some(Root { login: Some(login), .. }) = vault.current() {
         let _ = keychain::delete(&login);
     }
     connection::clear(&connect.dirs.config)?;
     connect.reset();
     vault.set(None);
-    Ok(())
+    window::apply(&app, window::Mode::Onboarding).map_err(|e| CommandError::other(e.to_string()))
 }
 
 #[cfg(test)]

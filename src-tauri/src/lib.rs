@@ -3,8 +3,9 @@ mod connection;
 mod github;
 mod repo;
 mod vault;
+mod window;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -19,10 +20,23 @@ pub fn run() {
                 notes: app.path().document_dir()?.join("C2Kim Notes"),
             };
             let root = connection::resolve(&dirs, |login| connection::keychain::read(login).is_ok());
+            let mode = match &root {
+                None => window::Mode::Onboarding,
+                Some(root) => window::Mode::Notes { connected: root.login.is_some() },
+            };
             app.manage(commands::Vault::new(root));
             app.manage(commands::Connect::new(dirs));
             #[cfg(target_os = "macos")]
-            app.set_menu(menu::build(app.handle())?)?;
+            {
+                let (menu, disconnect) = menu::build(app.handle())?;
+                app.set_menu(menu)?;
+                app.manage(window::DisconnectMenu(disconnect));
+            }
+            // 창은 숨긴 채 만들어진다(tauri.conf.json). 안내 창 또는 노트 창 크기로 맞춘 뒤 보인다.
+            window::apply(app.handle(), mode)?;
+            if let Some(main) = app.get_webview_window("main") {
+                main.show()?;
+            }
             Ok(())
         })
         .on_menu_event(|app, event| {
@@ -31,6 +45,10 @@ pub fn run() {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.close();
                 }
+            }
+            // 연결 해제도 화면이 먼저 묻고 저장한 뒤 해제 명령을 부른다(종료와 같은 방향).
+            if event.id() == menu::DISCONNECT {
+                let _ = app.emit(menu::DISCONNECT_REQUESTED, ());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -54,6 +72,7 @@ pub fn run() {
             commands::auth_cancel,
             commands::prepare_repo,
             commands::disconnect,
+            commands::start_notes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -61,12 +80,20 @@ pub fn run() {
 
 mod menu {
     pub const QUIT: &str = "quit";
+    pub const DISCONNECT: &str = "disconnect";
+    /// 화면에 보내는 이벤트: 앱 메뉴의 `연결 해제…`를 눌렀다.
+    pub const DISCONNECT_REQUESTED: &str = "disconnect-requested";
 
-    /// macOS 앱 메뉴. 기본 메뉴의 종료는 저장을 기다리지 않고 끝내므로 종료만 직접 만든다.
+    /// macOS 앱 메뉴와 그 안의 `연결 해제…` 항목(처음에는 흐리다. 노트 화면을 열 때 연결돼 있으면 켠다).
+    /// 기본 메뉴의 종료는 저장을 기다리지 않고 끝내므로 종료만 직접 만든다.
     /// 되돌리기는 편집기(CodeMirror)가 맡도록 편집 메뉴에 넣지 않는다.
     #[cfg(target_os = "macos")]
-    pub fn build<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
+    pub fn build<R: tauri::Runtime>(
+        app: &tauri::AppHandle<R>,
+    ) -> tauri::Result<(tauri::menu::Menu<R>, tauri::menu::MenuItem<R>)> {
         use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+
+        let disconnect = MenuItem::with_id(app, DISCONNECT, "연결 해제…", false, None::<&str>)?;
 
         let app_menu = Submenu::with_items(
             app,
@@ -78,6 +105,8 @@ mod menu {
                 &PredefinedMenuItem::hide(app, None)?,
                 &PredefinedMenuItem::hide_others(app, None)?,
                 &PredefinedMenuItem::show_all(app, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &disconnect,
                 &PredefinedMenuItem::separator(app)?,
                 &MenuItem::with_id(app, QUIT, "C2Kim Notes 종료", true, Some("CmdOrCtrl+Q"))?,
             ],
@@ -102,6 +131,6 @@ mod menu {
                 &PredefinedMenuItem::close_window(app, None)?,
             ],
         )?;
-        Menu::with_items(app, &[&app_menu, &edit_menu, &window_menu])
+        Ok((Menu::with_items(app, &[&app_menu, &edit_menu, &window_menu])?, disconnect))
     }
 }
