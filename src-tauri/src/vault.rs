@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use unicode_normalization::UnicodeNormalization;
 
 const WELCOME_NAME: &str = "시작하기.md";
-const WELCOME_TEXT: &str = "# 시작하기\n\n\
+pub(crate) const WELCOME_TEXT: &str = "# 시작하기\n\n\
 C2Kim Notes에 오신 것을 환영합니다.\n\n\
 - 왼쪽 목록에서 노트를 고르면 바로 편집할 수 있습니다.\n\
 - 입력을 멈추면 1초 뒤 자동으로 저장됩니다. 저장 버튼은 없습니다.\n\
@@ -698,7 +698,7 @@ impl TrashDir {
 /// 이 기능이 없는 플랫폼·파일 시스템이면 아무것도 건드리지 않고 실패한다. 일반 rename(덮어쓰는 것)은 쓰지 않는다.
 /// 자기 이름의 대소문자·정규화만 바꾸는 경우(대소문자를 가리지 않는 파일 시스템에서는 `dst`가 `src` 자신으로 보인다)는
 /// 같은 폴더의 숨은 임시 이름을 거쳐 두 번 모두 덮어쓰지 않게 옮긴다. 두 번째가 실패하면 원래 이름으로 되돌린다.
-fn rename_no_replace(src: &Path, dst: &Path) -> io::Result<()> {
+pub(crate) fn rename_no_replace(src: &Path, dst: &Path) -> io::Result<()> {
     let name = |p: &Path| p.file_name().map(|n| same_name_key(&n.to_string_lossy()));
     if src.parent() != dst.parent() || name(src) != name(dst) {
         return sys::rename_exclusive(src, dst);

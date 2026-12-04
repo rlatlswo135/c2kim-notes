@@ -1,0 +1,391 @@
+//! GitHub 노트 저장소를 이 Mac의 노트 폴더로 준비한다. 설치된 git을 부르지 않고 libgit2(`git2`)를 쓴다.
+//! 토큰은 인증 콜백으로만 넘긴다: 원격 주소와 `.git/config`를 포함해 노트 폴더 안 어디에도 쓰지 않는다.
+
+use crate::vault::{WELCOME_TEXT, rename_no_replace};
+use git2::{Cred, Direction, FetchOptions, PushOptions, RemoteCallbacks, Repository, Signature, build::RepoBuilder};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// 첫 커밋의 파일 이름과 메시지.
+const WELCOME_FILE: &str = "시작하기.md";
+const FIRST_COMMIT_MESSAGE: &str = "시작하기";
+const MAIN: &str = "refs/heads/main";
+
+/// 준비할 저장소. 노트 폴더는 `base/<login>/<name>`이다.
+pub struct Target<'a> {
+    /// `~/Documents/C2Kim Notes`.
+    pub base: &'a Path,
+    pub login: &'a str,
+    pub name: &'a str,
+    /// 내려받을 주소(`https://github.com/<login>/<name>.git`). 로그인 정보가 들어 있지 않다.
+    pub url: &'a str,
+    pub token: &'a str,
+    /// 첫 커밋을 만든 사람의 메일(GitHub의 noreply 주소). 이름은 `login`.
+    pub email: &'a str,
+}
+
+/// GitHub와의 통신이 이만큼 아무 응답이 없으면 실패로 본다. 전체 시간 제한은 없다.
+pub const SERVER_TIMEOUT_MS: i32 = 30_000;
+
+/// libgit2의 통신 제한(읽기·쓰기 응답 없음, 연결)을 건다. 앱 전체에 한 번 걸면 된다.
+pub fn set_timeouts() {
+    // SAFETY: libgit2 전역 설정을 바꾼다. 통신이 없는 시작 때 부르며 값은 양수다.
+    unsafe {
+        let _ = git2::opts::set_server_timeout_in_milliseconds(SERVER_TIMEOUT_MS);
+        let _ = git2::opts::set_server_connect_timeout_in_milliseconds(SERVER_TIMEOUT_MS);
+    }
+}
+
+/**
+ * 노트 폴더를 준비하고 그 경로를 돌려준다.
+ * - 폴더가 없거나 비어 있으면 계정 폴더 안의 숨김 임시 폴더에 다 내려받은 뒤 제자리로 옮긴다. 도중에 실패하면 임시 폴더를 지운다.
+ *   앞서 앱이 도중에 끝나 남은 임시 폴더도 지운다.
+ * - 폴더가 이미 있고 `.git`의 origin이 같은 저장소면 다시 받지 않고 그대로 쓴다. 그 밖의 것이 들어 있으면 오류이고 아무것도 지우지 않는다.
+ * - 원격에 커밋이 없으면 `시작하기.md` 첫 커밋(이미 만든 것이 있으면 그것)을 `main`에 푸시한다. 원격에 커밋이 있으면 아무것도 올리지 않는다.
+ */
+pub fn prepare(target: &Target) -> io::Result<PathBuf> {
+    let account = target.base.join(target.login);
+    fs::create_dir_all(&account)?;
+    remove_stale_temps(&account, target.name)?;
+    let folder = account.join(target.name);
+    let repo = if is_missing_or_empty(&folder)? {
+        clone_into_place(target, &account, &folder)?
+    } else {
+        open_same_repo(&folder, target.url)?
+    };
+    if remote_is_empty(&repo, target.token)? {
+        if repo.find_reference(MAIN).is_err() {
+            commit_welcome(&repo, target)?;
+        }
+        push_main(&repo, target.token)?;
+    }
+    Ok(folder)
+}
+
+fn temp_prefix(name: &str) -> String {
+    format!(".{name}-cloning-")
+}
+
+/// 앞서 도중에 끝난 내려받기의 임시 폴더를 지운다.
+fn remove_stale_temps(account: &Path, name: &str) -> io::Result<()> {
+    let prefix = temp_prefix(name);
+    for entry in fs::read_dir(account)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with(&prefix) && entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// 없으면 true. 비어 있는 폴더는 지우고 없는 것으로 본다.
+fn is_missing_or_empty(folder: &Path) -> io::Result<bool> {
+    match fs::read_dir(folder) {
+        Ok(mut entries) => {
+            if entries.next().is_some() {
+                return Ok(false);
+            }
+            fs::remove_dir(folder)?;
+            Ok(true)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
+fn clone_into_place(target: &Target, account: &Path, folder: &Path) -> io::Result<Repository> {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temp = account.join(format!("{}{}-{n}", temp_prefix(target.name), std::process::id()));
+    let mut fetch = FetchOptions::new();
+    fetch.remote_callbacks(callbacks(target.token));
+    let cloned = RepoBuilder::new().fetch_options(fetch).clone(target.url, &temp);
+    let placed = cloned.map_err(git_error).and_then(|repo| {
+        drop(repo);
+        rename_no_replace(&temp, folder)
+    });
+    if let Err(e) = placed {
+        let _ = fs::remove_dir_all(&temp);
+        return Err(e);
+    }
+    Repository::open(folder).map_err(git_error)
+}
+
+/// 이미 있는 폴더가 같은 저장소(origin이 `url`)면 연다. 아니면 오류이고 아무것도 건드리지 않는다.
+fn open_same_repo(folder: &Path, url: &str) -> io::Result<Repository> {
+    let not_ours = || io::Error::new(io::ErrorKind::AlreadyExists, "노트 폴더 자리에 다른 것이 있다");
+    if !folder.join(".git").exists() {
+        return Err(not_ours());
+    }
+    let repo = Repository::open(folder).map_err(|_| not_ours())?;
+    let same = repo
+        .find_remote("origin")
+        .ok()
+        .and_then(|remote| remote.url().ok().map(|u| same_remote(u, url)))
+        .unwrap_or(false);
+    if !same {
+        return Err(not_ours());
+    }
+    Ok(repo)
+}
+
+/// 원격 주소가 같은지: 대소문자를 가리지 않고, 주소에 든 로그인 정보와 끝의 `.git`·`/`는 빼고 비교한다.
+pub fn same_remote(a: &str, b: &str) -> bool {
+    fn key(url: &str) -> String {
+        let url = url.trim();
+        let (scheme, rest) = url.split_once("://").map_or(("", url), |(s, r)| (s, r));
+        let rest = rest.rsplit_once('@').filter(|(user, _)| !user.contains('/')).map_or(rest, |(_, host)| host);
+        let rest = rest.trim_end_matches('/');
+        let rest = rest.strip_suffix(".git").unwrap_or(rest);
+        format!("{scheme}://{rest}").to_lowercase()
+    }
+    key(a) == key(b)
+}
+
+/// 토큰으로 https에 인증한다. 사용자 이름은 GitHub가 보지 않으므로 정해진 값을 쓴다.
+fn callbacks(token: &str) -> RemoteCallbacks<'_> {
+    let mut callbacks = RemoteCallbacks::new();
+    let mut tried = false;
+    callbacks.credentials(move |_, _, _| {
+        // 같은 토큰을 거듭 내면 libgit2가 끝없이 다시 묻는다. 한 번 거절되면 실패로 끝낸다.
+        if std::mem::replace(&mut tried, true) {
+            return Err(git2::Error::from_str("GitHub가 토큰을 받지 않았다"));
+        }
+        Cred::userpass_plaintext("x-access-token", token)
+    });
+    callbacks
+}
+
+fn remote_is_empty(repo: &Repository, token: &str) -> io::Result<bool> {
+    let mut remote = repo.find_remote("origin").map_err(git_error)?;
+    let connection = remote.connect_auth(Direction::Fetch, Some(callbacks(token)), None).map_err(git_error)?;
+    let empty = connection.list().map_err(git_error)?.iter().all(|head| head.name() == "HEAD");
+    Ok(empty)
+}
+
+/// `시작하기.md` 하나로 `main`의 첫 커밋을 만든다(만든 사람은 그 계정).
+fn commit_welcome(repo: &Repository, target: &Target) -> io::Result<()> {
+    let workdir = repo.workdir().ok_or_else(|| io::Error::other("작업 폴더가 없는 저장소"))?;
+    fs::write(workdir.join(WELCOME_FILE), WELCOME_TEXT)?;
+    let mut index = repo.index().map_err(git_error)?;
+    index.add_path(Path::new(WELCOME_FILE)).map_err(git_error)?;
+    index.write().map_err(git_error)?;
+    let tree = repo.find_tree(index.write_tree().map_err(git_error)?).map_err(git_error)?;
+    let who = Signature::now(target.login, target.email).map_err(git_error)?;
+    repo.set_head(MAIN).map_err(git_error)?;
+    repo.commit(Some("HEAD"), &who, &who, FIRST_COMMIT_MESSAGE, &tree, &[]).map_err(git_error)?;
+    Ok(())
+}
+
+fn push_main(repo: &Repository, token: &str) -> io::Result<()> {
+    let mut remote = repo.find_remote("origin").map_err(git_error)?;
+    let mut rejected: Option<String> = None;
+    let mut callbacks = callbacks(token);
+    callbacks.push_update_reference(|_, status| {
+        if let Some(message) = status {
+            rejected = Some(message.to_string());
+        }
+        Ok(())
+    });
+    let mut options = PushOptions::new();
+    options.remote_callbacks(callbacks);
+    remote.push(&[format!("{MAIN}:{MAIN}")], Some(&mut options)).map_err(git_error)?;
+    drop(options);
+    match rejected {
+        Some(message) => Err(io::Error::other(format!("푸시를 거절했다: {message}"))),
+        None => Ok(()),
+    }
+}
+
+fn git_error(e: git2::Error) -> io::Error {
+    io::Error::other(e.message().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vault::test_support::TempDir;
+    use std::fs;
+
+    fn target<'a>(base: &'a Path, remote: &'a str) -> Target<'a> {
+        Target {
+            base,
+            login: "octocat",
+            name: "vaults-test",
+            url: remote,
+            token: "gho_secret_token_value",
+            email: "1+octocat@users.noreply.github.com",
+        }
+    }
+
+    #[test]
+    fn empty_remote_gets_the_welcome_note_as_the_first_commit_on_main() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        git2::Repository::init_bare(&remote).unwrap();
+        let base = t.path().join("C2Kim Notes");
+
+        let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
+        assert_eq!(folder, base.join("octocat/vaults-test"));
+        assert!(fs::read_to_string(folder.join("시작하기.md")).unwrap().starts_with("# 시작하기"));
+
+        let remote = git2::Repository::open_bare(&remote).unwrap();
+        let main = remote.find_reference("refs/heads/main").unwrap().peel_to_commit().unwrap();
+        assert_eq!(main.message().ok(), Some("시작하기"));
+        assert_eq!(main.parent_count(), 0);
+        assert_eq!(main.author().name().ok(), Some("octocat"));
+        assert_eq!(main.author().email().ok(), Some("1+octocat@users.noreply.github.com"));
+        assert!(main.tree().unwrap().get_name("시작하기.md").is_some());
+    }
+
+    /// 커밋 하나(`files`)가 든 원격 저장소를 만든다.
+    fn remote_with_commit(path: &Path, files: &[(&str, &str)]) {
+        let work = path.with_extension("work");
+        let repo = git2::Repository::init(&work).unwrap();
+        let mut index = repo.index().unwrap();
+        for (name, body) in files {
+            fs::write(work.join(name), body).unwrap();
+            index.add_path(Path::new(name)).unwrap();
+        }
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let who = git2::Signature::now("other", "other@example.com").unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        repo.commit(Some("HEAD"), &who, &who, "다른 Mac", &tree, &[]).unwrap();
+        // GitHub처럼 원격의 HEAD가 기본 가지(main)를 가리킨다.
+        git2::Repository::init_bare(path).unwrap().set_head("refs/heads/main").unwrap();
+        let mut origin = repo.remote("origin", path.to_str().unwrap()).unwrap();
+        origin.push(&["refs/heads/main:refs/heads/main"], None).unwrap();
+    }
+
+    fn commit_count(remote: &Path) -> usize {
+        let repo = git2::Repository::open_bare(remote).unwrap();
+        let mut walk = repo.revwalk().unwrap();
+        walk.push_ref("refs/heads/main").unwrap();
+        walk.count()
+    }
+
+    #[test]
+    fn remote_with_commits_is_downloaded_and_nothing_is_pushed() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        remote_with_commit(&remote, &[("메모.md", "다른 Mac에서 쓴 노트")]);
+        let base = t.path().join("C2Kim Notes");
+
+        let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
+        assert_eq!(fs::read_to_string(folder.join("메모.md")).unwrap(), "다른 Mac에서 쓴 노트");
+        assert!(!folder.join("시작하기.md").exists());
+        assert_eq!(commit_count(&remote), 1);
+    }
+
+    #[test]
+    fn the_token_is_written_nowhere_in_the_note_folder() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        git2::Repository::init_bare(&remote).unwrap();
+        let base = t.path().join("C2Kim Notes");
+        let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
+
+        let config = fs::read_to_string(folder.join(".git/config")).unwrap();
+        assert!(config.contains(remote.to_str().unwrap()));
+        let mut stack = vec![folder.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else {
+                    let bytes = fs::read(&path).unwrap();
+                    let found = bytes.windows(b"gho_secret_token_value".len()).any(|w| w == b"gho_secret_token_value");
+                    assert!(!found, "토큰이 {}에 있다", path.display());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_same_repository_folder_is_reused_with_its_unpushed_files() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        remote_with_commit(&remote, &[("메모.md", "원격")]);
+        let base = t.path().join("C2Kim Notes");
+        let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
+        fs::write(folder.join("올리지 않은 노트.md"), "이 Mac에만").unwrap();
+        fs::write(folder.join("메모.md"), "고친 내용").unwrap();
+
+        // 원격 주소의 대소문자·끝의 `.git`·로그인 정보가 달라도 같은 저장소다.
+        assert!(same_remote("https://GitHub.com/OctoCat/vaults-test", "https://x-access-token:abc@github.com/octocat/vaults-test.git/"));
+        assert!(!same_remote("https://github.com/octocat/vaults-test.git", "https://github.com/octocat/other.git"));
+
+        assert_eq!(prepare(&target(&base, remote.to_str().unwrap())).unwrap(), folder);
+        assert_eq!(fs::read_to_string(folder.join("올리지 않은 노트.md")).unwrap(), "이 Mac에만");
+        assert_eq!(fs::read_to_string(folder.join("메모.md")).unwrap(), "고친 내용");
+        assert_eq!(commit_count(&remote), 1);
+    }
+
+    #[test]
+    fn an_empty_folder_counts_as_missing_and_anything_else_is_left_alone() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        git2::Repository::init_bare(&remote).unwrap();
+        let base = t.path().join("C2Kim Notes");
+        t.dir("C2Kim Notes/octocat/vaults-test");
+        let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
+        assert!(folder.join("시작하기.md").is_file());
+
+        // 다른 원격의 저장소나 저장소가 아닌 폴더는 건드리지 않는다.
+        let other = t.path().join("other.git");
+        git2::Repository::init_bare(&other).unwrap();
+        assert!(prepare(&target(&base, other.to_str().unwrap())).is_err());
+        assert!(folder.join("시작하기.md").is_file());
+
+        let base2 = t.path().join("Notes 2");
+        t.file("Notes 2/octocat/vaults-test/내 파일.md", b"keep");
+        assert!(prepare(&target(&base2, remote.to_str().unwrap())).is_err());
+        assert_eq!(fs::read(base2.join("octocat/vaults-test/내 파일.md")).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn a_failed_download_leaves_no_folder_and_a_retry_starts_over() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        let base = t.path().join("C2Kim Notes");
+        // 앞서 도중에 끝난 내려받기의 임시 폴더.
+        t.file("C2Kim Notes/octocat/.vaults-test-cloning-1-0/반쯤.md", b"half");
+
+        assert!(prepare(&target(&base, remote.to_str().unwrap())).is_err());
+        let left: Vec<_> = fs::read_dir(base.join("octocat")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(left.is_empty(), "남은 것: {left:?}");
+
+        remote_with_commit(&remote, &[("메모.md", "원격")]);
+        let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
+        assert!(folder.join("메모.md").is_file());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_failed_first_push_is_retried_by_the_next_prepare() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        git2::Repository::init_bare(&remote).unwrap();
+        let base = t.path().join("C2Kim Notes");
+        let lock = |mode| {
+            for dir in ["objects", "refs", "refs/heads"] {
+                fs::set_permissions(remote.join(dir), fs::Permissions::from_mode(mode)).unwrap();
+            }
+        };
+
+        lock(0o555);
+        let failed = prepare(&target(&base, remote.to_str().unwrap()));
+        lock(0o755);
+        assert!(failed.is_err());
+        assert!(git2::Repository::open_bare(&remote).unwrap().find_reference("refs/heads/main").is_err());
+
+        // 이미 만든 첫 커밋을 다시 올린다(새로 만들지 않는다).
+        let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
+        assert!(folder.join("시작하기.md").is_file());
+        assert_eq!(commit_count(&remote), 1);
+    }
+}

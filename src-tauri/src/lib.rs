@@ -1,10 +1,13 @@
 mod commands;
+mod repo;
 mod vault;
 
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // GitHub와의 통신은 30초 동안 응답이 없으면 실패로 본다(story.md 범위 3).
+    repo::set_timeouts();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
