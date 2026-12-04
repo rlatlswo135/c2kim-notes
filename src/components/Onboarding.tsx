@@ -7,7 +7,7 @@ const REPO_NAME = "vaults-test";
 /** `코드 복사`를 누른 뒤 `복사됨`으로 보이는 시간. */
 const COPIED_MS = 2000;
 
-type Page = "intro" | "github" | "done";
+type Page = "intro" | "github" | "custom" | "done";
 
 /** GitHub 연동 장의 진행. */
 type Link =
@@ -29,7 +29,7 @@ const FAILURE_TEXT: Record<Failure, string> = {
   public: `공개 저장소 ${REPO_NAME}가 이미 있어 연결하지 못했습니다. GitHub에서 비공개로 바꾸거나 이름을 바꾼 뒤 다시 시도하세요.`,
 };
 
-const STEP_NAMES = ["소개", "GitHub 연동", "완료"];
+const STEP_NAMES = ["소개", "GitHub 연동", "꾸미기", "완료"];
 
 interface Props {
   /** `.ob-desk`(브라우저 모드: 빈 바탕 가운데의 720x520 상자) 안에 그린다. 실제 앱은 창 전체가 안내다. */
@@ -39,7 +39,7 @@ interface Props {
 }
 
 /**
- * 첫 실행 안내: 소개 → GitHub 연동 → 완료를 한 장씩 넘긴다(design.md). 장이나 상태가 바뀌면 제목에 포커스를 둔다.
+ * 첫 실행 안내: 소개 → GitHub 연동 → 꾸미기 → 완료를 한 장씩 넘긴다(design.md). 꾸미기는 읽고 넘기는 장이다(안내 중에는 설정을 저장할 노트 폴더가 없다). 장이나 상태가 바뀌면 제목에 포커스를 둔다.
  * 연동 장에서 로그인·준비가 진행되는 동안에는 `뒤로`·`다음에`가 없고 `취소`로 그만둔다. 취소하거나 새로 시작한 뒤에
  * 늦게 온 응답(승인 포함)은 차례 번호로 버린다.
  */
@@ -82,7 +82,7 @@ export function Onboarding({ boxed, onStart }: Props) {
     }
     if (turn.current !== mine) return;
     setVia("github");
-    setPage("done");
+    setPage("custom");
   }, []);
 
   /** 간격마다 승인됐는지 묻는다. 너무 자주 물었다는 답이면 간격을 늘린다. */
@@ -188,7 +188,7 @@ export function Onboarding({ boxed, onStart }: Props) {
     onStart();
   }
 
-  const at = page === "intro" ? 0 : page === "github" ? 1 : 2;
+  const at = { intro: 0, github: 1, custom: 2, done: 3 }[page];
   const busy = page === "github" && link.step !== "idle";
   let body: ReactNode;
   let back: (() => void) | null = null;
@@ -235,13 +235,27 @@ export function Onboarding({ boxed, onStart }: Props) {
           className="btn"
           onClick={() => {
             setVia("local");
-            setPage("done");
+            setPage("custom");
           }}
         >
           다음에
         </button>
       );
     }
+  } else if (page === "custom") {
+    body = (
+      <>
+        {title("내 손에 맞게")}
+        <p className="ob-lead">색·글꼴·글자 크기를 설정에서 바꿀 수 있습니다. 테마로 저장해 나눌 수도 있습니다.</p>
+      </>
+    );
+    // 연결을 끝냈으면 GitHub 연동 장으로 되돌아가지 않는다(되돌리는 길은 앱 메뉴의 `연결 해제…`).
+    if (via === "local") back = () => setPage("github");
+    next = (
+      <button type="button" className="btn btn--primary" onClick={() => setPage("done")}>
+        다음
+      </button>
+    );
   } else {
     body = (
       <>
@@ -251,8 +265,7 @@ export function Onboarding({ boxed, onStart }: Props) {
         </p>
       </>
     );
-    // 연결을 끝냈으면 되돌아가지 않는다(되돌리는 길은 앱 메뉴의 `연결 해제…`).
-    if (via === "local") back = () => setPage("github");
+    back = () => setPage("custom");
     next = (
       <button type="button" className="btn btn--primary" onClick={() => void start()}>
         시작하기
@@ -278,7 +291,7 @@ export function Onboarding({ boxed, onStart }: Props) {
         ) : (
           <span />
         )}
-        <ol className="ob-steps" aria-label={`3단계 중 ${at + 1}단계, ${STEP_NAMES[at]}`}>
+        <ol className="ob-steps" aria-label={`${STEP_NAMES.length}단계 중 ${at + 1}단계, ${STEP_NAMES[at]}`}>
           {STEP_NAMES.map((name, i) => (
             <li key={name} aria-current={i === at ? "step" : undefined} />
           ))}
