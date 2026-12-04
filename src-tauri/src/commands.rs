@@ -163,6 +163,23 @@ pub async fn reset_settings(vault: State<'_, Vault>, settings: Map<String, Value
     settings::reset_settings(&vault.path()?, &settings).map_err(CommandError::from)
 }
 
+/// 내 테마들(`.c2kim/themes`, 이름 순). 읽을 수 없는 테마는 값 없이 이름만 온다.
+#[tauri::command]
+pub async fn list_themes(vault: State<'_, Vault>) -> CommandResult<Vec<settings::ThemeFile>> {
+    settings::list_themes(&vault.path()?).map_err(CommandError::from)
+}
+
+/// `지금 설정을 새 테마로 저장`. 같은 이름(기본 제공 테마의 이름 포함, 대소문자 무시)이면 `exists`이고 쓰지 않는다.
+#[tauri::command]
+pub async fn save_theme(vault: State<'_, Vault>, name: String, theme: Map<String, Value>) -> CommandResult<()> {
+    settings::save_theme(&vault.path()?, &name, &theme).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn delete_theme(vault: State<'_, Vault>, name: String) -> CommandResult<()> {
+    settings::delete_theme(&vault.path()?, &name).map_err(CommandError::from)
+}
+
 /// 연결 진행 상태. 로그인 중 받은 토큰은 여기에만 두고 화면에는 결과만 준다.
 pub struct Connect {
     pub dirs: Dirs,

@@ -2,10 +2,10 @@
 //! `.c2kim`은 `.`으로 시작해 노트 목록과 노트 명령에는 보이지 않고, 저장소에는 함께 올라간다.
 
 use crate::vault;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 const DIR: &str = ".c2kim";
@@ -114,6 +114,164 @@ pub(crate) fn parse_object(bytes: &[u8]) -> io::Result<Map<String, Value>> {
         Ok(Value::Object(object)) => Ok(object),
         _ => Err(io::Error::new(io::ErrorKind::InvalidData, "JSON 객체가 아니다")),
     }
+}
+
+const THEMES: &str = "themes";
+const THEME_EXT: &str = ".json";
+/// 테마 파일로 읽는 크기의 한도. 넘으면 읽을 수 없는 테마다.
+const THEME_MAX_BYTES: u64 = 1024 * 1024;
+/// 기본 제공 테마의 이름(설정의 `theme` 값). 내 테마 이름으로 쓸 수 없고(대소문자 무시),
+/// 손으로 `themes`에 둔 같은 이름의 파일은 목록에 보이지 않는다. 화면의 `src/settings/themes.ts`와 같다.
+const BUILTIN_THEMES: [&str; 9] = ["light", "dark", "system", "sand", "dawn", "plum", "ink", "deepsea", "forest"];
+
+/// 내 테마 하나. 이름은 파일 이름(확장자 제외)이다. 읽을 수 없으면(JSON 객체가 아님) `theme`이 None이고 이름은 보인다.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct ThemeFile {
+    pub name: String,
+    pub theme: Option<Map<String, Value>>,
+}
+
+/// `.c2kim/themes`의 테마들(이름 순). 폴더가 없으면 빈 목록이고 만들지 않는다.
+pub fn list_themes(root: &Path) -> io::Result<Vec<ThemeFile>> {
+    let Some(dir) = themes_dir(root)? else { return Ok(Vec::new()) };
+    let mut themes = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let Ok(file_name) = entry.file_name().into_string() else { continue };
+        let Some(name) = theme_stem(&file_name) else { continue };
+        if !entry.file_type()?.is_file() || !is_theme_name(name) {
+            continue;
+        }
+        let theme = read_limited(&entry.path()).ok().and_then(|bytes| parse_object(&bytes).ok());
+        themes.push(ThemeFile { name: name.to_string(), theme });
+    }
+    themes.sort_by_cached_key(|t| vault::sort_key(&t.name));
+    Ok(themes)
+}
+
+/// `name`으로 새 테마 파일을 만든다. 이름 규칙(노트 이름과 같음)에 어긋나면 `InvalidInput`,
+/// 기본 제공 테마의 이름이거나 같은 이름(대소문자 무시)의 테마가 있으면 `AlreadyExists`이고 쓰지 않는다.
+pub fn save_theme(root: &Path, name: &str, theme: &Map<String, Value>) -> io::Result<()> {
+    if !vault::valid_name(name) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "쓸 수 없는 테마 이름"));
+    }
+    if is_builtin(name) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "기본 제공 테마의 이름"));
+    }
+    let dir = ensure_themes_dir(root)?;
+    if theme_taken(&dir, name)? {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "같은 이름의 테마가 있다"));
+    }
+    let mut text = serde_json::to_string_pretty(&Value::Object(theme.clone())).map_err(io::Error::other)?;
+    text.push('\n');
+    create_new(&dir.join(format!("{name}{THEME_EXT}")), text.as_bytes())
+}
+
+/// 테마 파일을 지운다. `themes` 바로 아래의 그 이름 파일만 지우고 그 밖은 거절한다.
+pub fn delete_theme(root: &Path, name: &str) -> io::Result<()> {
+    if !is_theme_name(name) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "쓸 수 없는 테마 이름"));
+    }
+    let dir = themes_dir(root)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    let path = dir.join(format!("{name}{THEME_EXT}"));
+    if !fs::symlink_metadata(&path)?.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "테마 파일이 아니다"));
+    }
+    fs::remove_file(path)
+}
+
+/// 가져온 파일의 내용(`bytes`)을 그대로 `themes`에 복사하고 그 테마의 이름을 돌려준다. 이름은 원래 파일 이름(`stem`)이고,
+/// 쓸 수 없는 이름이면 `테마`다. 기본 제공 테마의 이름이나 있는 이름과 겹치면 `이름 2`처럼 번호를 붙인다.
+/// JSON 객체가 아니면 `InvalidData`이고 복사하지 않는다.
+pub fn import_theme(root: &Path, stem: &str, bytes: &[u8]) -> io::Result<String> {
+    parse_object(bytes)?;
+    let stem = if vault::valid_name(stem) { stem } else { "테마" };
+    let dir = ensure_themes_dir(root)?;
+    for n in 1..=9999 {
+        let name = if n == 1 { stem.to_string() } else { vault::numbered_name(stem, n, "") };
+        let file_name = format!("{name}{THEME_EXT}");
+        if is_builtin(&name) || theme_taken(&dir, &name)? || file_name.len() > 255 {
+            continue;
+        }
+        match create_new(&dir.join(file_name), bytes) {
+            Ok(()) => return Ok(name),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "테마 이름이 모두 쓰였다"))
+}
+
+/// 가져올 파일을 읽는다. 한도보다 크면 `InvalidData`.
+pub fn read_limited(path: &Path) -> io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?.take(THEME_MAX_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > THEME_MAX_BYTES {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "테마 파일로 보기에 너무 크다"));
+    }
+    Ok(bytes)
+}
+
+/// `.c2kim/themes` 폴더. 없으면 만든다(`테마 폴더 열기`, 저장, 가져오기).
+pub fn ensure_themes_dir(root: &Path) -> io::Result<PathBuf> {
+    if let Some(dir) = themes_dir(root)? {
+        return Ok(dir);
+    }
+    match fs::create_dir(ensure_dir(root)?.join(THEMES)) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    themes_dir(root)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
+}
+
+fn themes_dir(root: &Path) -> io::Result<Option<PathBuf>> {
+    let Some(dir) = settings_dir(root)? else { return Ok(None) };
+    let path = dir.join(THEMES);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_dir() => Ok(Some(path)),
+        Ok(_) => Err(io::Error::other("테마 폴더가 폴더가 아니거나 링크다")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// `이름.json`(확장자는 대소문자 무시)이면 이름.
+fn theme_stem(file_name: &str) -> Option<&str> {
+    let split = file_name.len().checked_sub(THEME_EXT.len())?;
+    let (stem, ext) = (file_name.get(..split)?, file_name.get(split..)?);
+    (ext.eq_ignore_ascii_case(THEME_EXT) && !stem.is_empty()).then_some(stem)
+}
+
+/// 내 테마로 쓸 수 있는 이름: 노트 이름 규칙(`/`·`..`·`.`으로 시작 등 금지)을 지키고 기본 제공 테마의 이름이 아니다.
+fn is_theme_name(name: &str) -> bool {
+    vault::valid_name(name) && !is_builtin(name)
+}
+
+fn is_builtin(name: &str) -> bool {
+    BUILTIN_THEMES.iter().any(|b| b.eq_ignore_ascii_case(name))
+}
+
+/// `dir`에 같은 이름(NFC·대소문자 무시)의 테마 파일이 있는지.
+fn theme_taken(dir: &Path, name: &str) -> io::Result<bool> {
+    let key = vault::same_name_key(name);
+    for entry in fs::read_dir(dir)? {
+        let file_name = entry?.file_name();
+        if theme_stem(&file_name.to_string_lossy()).is_some_and(|stem| vault::same_name_key(stem) == key) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// 없는 파일로만 만든다(있는 테마를 덮어쓰지 않는다). 쓰다가 실패하면 만든 파일을 지운다.
+fn create_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    let result = file.write_all(bytes).and_then(|()| file.sync_all());
+    if result.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    result
 }
 
 /// `.c2kim` 폴더. 없으면 None. 폴더가 아니거나 링크면 오류다(그 안을 읽거나 쓰지 않는다).
@@ -240,6 +398,80 @@ mod tests {
         assert_eq!(path, t.path().join(".c2kim/settings.json"));
         settings_file(t.path(), &Map::new()).unwrap();
         assert_eq!(Value::Object(read_settings(t.path()).unwrap().unwrap()), json!({ "theme": "dark" }));
+    }
+
+    fn theme_names(root: &Path) -> Vec<(String, bool)> {
+        list_themes(root).unwrap().into_iter().map(|t| (t.name, t.theme.is_some())).collect()
+    }
+
+    #[test]
+    fn themes_are_listed_by_name_and_unreadable_ones_keep_their_name() {
+        let t = TempDir::new();
+        assert!(list_themes(t.path()).unwrap().is_empty());
+        assert!(!t.path().join(".c2kim").exists());
+        t.file(".c2kim/themes/종이.json", br##"{"base":"light","values":{"color.surface":"#fdf6e3"}}"##);
+        t.file(".c2kim/themes/Bold.JSON", b"{}");
+        t.file(".c2kim/themes/깨짐.json", b"[1]");
+        t.file(".c2kim/themes/Dark.json", b"{}");
+        t.file(".c2kim/themes/.숨김.json", b"{}");
+        t.file(".c2kim/themes/메모.txt", b"{}");
+        t.dir(".c2kim/themes/폴더.json");
+        assert_eq!(
+            theme_names(t.path()),
+            [("Bold".into(), true), ("깨짐".into(), false), ("종이".into(), true)]
+        );
+        let paper = list_themes(t.path()).unwrap().pop().unwrap();
+        assert_eq!(Value::Object(paper.theme.unwrap()), json!({ "base": "light", "values": { "color.surface": "#fdf6e3" } }));
+    }
+
+    #[test]
+    fn saving_refuses_builtin_and_taken_names_without_overwriting() {
+        let t = TempDir::new();
+        let theme = json!({ "base": "dark", "values": { "color.accent": "#d83c06" } });
+        save_theme(t.path(), "내 테마", theme.as_object().unwrap()).unwrap();
+        let text = fs::read_to_string(t.path().join(".c2kim/themes/내 테마.json")).unwrap();
+        assert!(text.starts_with("{\n  \"base\": \"dark\""), "{text}");
+        for (name, kind) in [
+            ("내 테마", io::ErrorKind::AlreadyExists),
+            ("SYSTEM", io::ErrorKind::AlreadyExists),
+            ("sand", io::ErrorKind::AlreadyExists),
+            ("../밖", io::ErrorKind::InvalidInput),
+            ("..", io::ErrorKind::InvalidInput),
+            (".숨김", io::ErrorKind::InvalidInput),
+            ("", io::ErrorKind::InvalidInput),
+        ] {
+            assert_eq!(save_theme(t.path(), name, &Map::new()).unwrap_err().kind(), kind, "{name}");
+        }
+        t.file(".c2kim/themes/Paper.json", b"{}");
+        assert_eq!(save_theme(t.path(), "paper", &Map::new()).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(t.path().join(".c2kim/themes/내 테마.json")).unwrap(), text);
+        assert!(!t.path().join("밖.json").exists() && !t.path().join(".c2kim/밖.json").exists());
+    }
+
+    #[test]
+    fn deleting_touches_only_that_theme_file() {
+        let t = TempDir::new();
+        t.file(".c2kim/themes/종이.json", b"{}");
+        t.file(".c2kim/settings.json", b"{}");
+        for name in ["../settings", "dark", "없음", ""] {
+            assert!(delete_theme(t.path(), name).is_err(), "{name}");
+        }
+        assert!(t.path().join(".c2kim/settings.json").exists());
+        delete_theme(t.path(), "종이").unwrap();
+        assert!(theme_names(t.path()).is_empty());
+    }
+
+    #[test]
+    fn importing_copies_the_bytes_and_numbers_taken_names() {
+        let t = TempDir::new();
+        let bytes = b"{ \"values\": { \"editor.fontSize\": 18 } }";
+        assert_eq!(import_theme(t.path(), "종이", bytes).unwrap(), "종이");
+        assert_eq!(import_theme(t.path(), "종이", bytes).unwrap(), "종이 2");
+        assert_eq!(import_theme(t.path(), "Dark", b"{}").unwrap(), "Dark 2");
+        assert_eq!(import_theme(t.path(), ".x", b"{}").unwrap(), "테마");
+        assert_eq!(fs::read(t.path().join(".c2kim/themes/종이 2.json")).unwrap(), bytes);
+        assert_eq!(import_theme(t.path(), "깨짐", b"not json").unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert!(!t.path().join(".c2kim/themes/깨짐.json").exists());
     }
 
     #[cfg(unix)]

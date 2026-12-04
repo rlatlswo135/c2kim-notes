@@ -81,7 +81,7 @@ pub(crate) fn note_stem(file_name: &str) -> Option<&str> {
 }
 
 /// 정렬 키: NFC로 맞춘 소문자. 키가 같으면 원래 이름으로 순서를 고정한다.
-fn sort_key(name: &str) -> (String, String) {
+pub(crate) fn sort_key(name: &str) -> (String, String) {
     (name.nfc().collect::<String>().to_lowercase(), name.to_string())
 }
 
@@ -450,7 +450,7 @@ pub fn trash_entry(root: &Path, rel: &str) -> io::Result<String> {
 const NAME_MAX: usize = 255;
 
 /// 번호 붙인 이름 `{stem} {n}{ext}`. 길이 제한을 넘으면 `stem`을 글자 경계에서 줄여 번호와 확장자 자리를 남긴다.
-fn numbered_name(stem: &str, n: u32, ext: &str) -> String {
+pub(crate) fn numbered_name(stem: &str, n: u32, ext: &str) -> String {
     let suffix = format!(" {n}{ext}");
     let mut end = stem.len().min(NAME_MAX.saturating_sub(suffix.len()));
     while !stem.is_char_boundary(end) {
@@ -809,7 +809,7 @@ pub(crate) fn valid_name(name: &str) -> bool {
 }
 
 /// 이름 비교 키: NFC·소문자(macOS 파일 시스템처럼 대소문자와 정규화 차이를 같은 이름으로 본다).
-fn same_name_key(name: &str) -> String {
+pub(crate) fn same_name_key(name: &str) -> String {
     name.nfc().collect::<String>().to_lowercase()
 }
 
