@@ -346,7 +346,8 @@ function GithubStep({ link, copied, onConnect, onCopy, onOpen, onCancel, onRetry
       return (
         <>
           <p className="ob-lead">브라우저의 GitHub 페이지에 이 코드를 입력하고 승인하세요.</p>
-          <p className="ob-code">
+          {/* 코드를 눌러도 복사된다(사용자 요청). 키보드로는 `코드 복사` 버튼을 쓴다 */}
+          <p className="ob-code" title="눌러서 복사" onClick={() => onCopy(link.code.userCode)}>
             <span className="visually-hidden">코드 </span>
             {link.code.userCode}
           </p>

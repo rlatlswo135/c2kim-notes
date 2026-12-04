@@ -19,7 +19,7 @@
 .ob-copy { min-width: 88px; }
 
 /* 옮겨 적을 코드: 화면에서 가장 큰 글자, 고정폭, 글자 사이를 띄운다. 누르면 전체가 선택된다 */
-.ob-code { width: fit-content; max-width: 100%; margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-surface-2); font-family: var(--font-mono); font-size: var(--text-2xl); font-weight: var(--weight-bold); line-height: var(--leading-tight); letter-spacing: 0.08em; -webkit-user-select: all; user-select: all; }
+.ob-code { width: fit-content; max-width: 100%; margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-surface-2); font-family: var(--font-mono); font-size: var(--text-2xl); font-weight: var(--weight-bold); line-height: var(--leading-tight); letter-spacing: 0.08em; -webkit-user-select: all; user-select: all; cursor: copy; }
 
 /* 기다리는 중: 점의 바탕색만 천천히 오간다(크기·자리는 움직이지 않는다) */
 .ob-wait { display: flex; align-items: center; gap: var(--space-2); color: var(--color-text-2); }
