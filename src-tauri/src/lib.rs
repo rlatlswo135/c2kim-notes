@@ -1,6 +1,7 @@
 mod commands;
 mod connection;
 mod github;
+mod merge;
 mod repo;
 mod settings;
 mod vault;
