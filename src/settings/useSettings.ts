@@ -19,7 +19,8 @@ export type SaveThemeResult = "done" | "exists" | "invalid" | "failed";
  * - 바꾸면 화면에 바로 걸고 파일 쓰기를 차례에 넣는다. 쓰는 동안 바뀐 값은 자리마다 마지막 것만 다음 쓰기에 넣는다.
  *   쓰지 못하면 화면은 그대로 두고 알리며, 그 값은 다음 쓰기에 다시 넣는다.
  * - 창이 다시 앞으로 오면 남은 쓰기가 끝난 뒤 파일을 다시 읽는다(밖에서 고친 것을 적용). 아직 쓰지 못한 값은 읽은 것 위에 그대로 둔다.
- * - 노트 화면을 떠나기 전(연결 해제·창 닫기)에는 `flush`로 남은 쓰기를 마친다. 떠난 뒤에는 쓰지 않는다(다른 노트 폴더에 쓰지 않게).
+ * - 노트 폴더를 떠나기 전(연결해 폴더가 바뀜·창 닫기)에는 `flush`로 남은 쓰기를 마친다. 떠난 뒤에는 쓰지 않는다(다른 노트 폴더에 쓰지 않게).
+ *   폴더가 바뀌면 노트 화면을 새로 만들므로 새 폴더의 설정은 새 훅이 처음부터 읽는다.
  * - 읽을 수 없는 설정 파일은 마지막으로 읽힌 설정을 그대로 쓰고 알린다(`broken`). 파일은 덮어쓰지 않는다.
  */
 export function useSettings(showToast: (kind: ToastKind) => void) {
@@ -47,7 +48,7 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
   const ops = useRef(new Set<Promise<unknown>>());
   /** 노트 화면을 떠났다(훅이 사라졌다). 남은 쓰기는 보내지 않는다. */
   const disposed = useRef(false);
-  /** 떠나는 중이다(`flush` 뒤 창 닫기·연결 해제를 기다림). 새로 바꾸거나 테마 작업을 시작하지 않는다. 그만 떠나면 `stay`. */
+  /** 떠나는 중이다(`flush` 뒤 창 닫기·폴더 바뀜을 기다림). 새로 바꾸거나 테마 작업을 시작하지 않는다. 그만 떠나면 `stay`. */
   const leaving = useRef(false);
 
   const flushWrites = useCallback(() => {
@@ -136,7 +137,7 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
    * 노트 화면을 떠나기 전에: 새로 바꾸거나 테마 작업을 시작하지 못하게 하고, 진행 중인 테마 작업과(그 작업이 바꾼 설정까지)
    * 남은 쓰기를 모두 마친다. 남은 쓰기가 없으면 true(쓰지 못한 값이 남으면 이미 알렸고 false).
    * true는 파일에 쓸 값이 남지 않았다는 뜻이다: 실패한 테마 작업(저장·가져오기 실패, 고르기 취소)은 그 작업이 이미 알렸다.
-   * 떠나지 않게 되면(닫기 취소, 해제 실패) `stay`를 부른다.
+   * 떠나지 않게 되면(닫기 취소, 연결 실패) `stay`를 부른다.
    */
   const flush = useCallback(async () => {
     leaving.current = true;

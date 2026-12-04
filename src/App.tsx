@@ -10,6 +10,7 @@ import { Tree, type PurgeResult, type TreeLoad } from "./components/Tree";
 import { connection } from "./connect";
 import { Editor } from "./editor/Editor";
 import { SettingsDialog, type SettingsGroup } from "./components/settings/SettingsDialog";
+import { GithubPane } from "./components/settings/GithubPane";
 import { ScreenPane } from "./components/settings/ScreenPane";
 import { SettingsBanner } from "./components/settings/SettingsBanner";
 import { TextPane } from "./components/settings/TextPane";
@@ -17,6 +18,7 @@ import { ThemePane } from "./components/settings/ThemePane";
 import { useSettings } from "./settings/useSettings";
 import { hasAppMenu, hasModKey, shortcutLabel } from "./platform";
 import { useNoteSession } from "./session/useNoteSession";
+import type { FolderChange } from "./Root";
 import { errorKind, store, type TreeNode } from "./store";
 import { baseName, noteStem, parentDir, remapPath } from "./store/rules";
 
@@ -55,7 +57,14 @@ function useWindowWidth(): number {
   return width;
 }
 
-export default function App() {
+interface Props {
+  /** 노트 폴더가 바뀌어 새로 만든 노트 화면이면 그 결과. 설정 창의 `GitHub` 묶음을 연 채 시작한다. */
+  folderChange?: FolderChange;
+  /** 노트 폴더가 바뀌었다(설정에서 연결). 노트 화면을 새 폴더로 다시 만든다. */
+  onFolderChanged: (change: FolderChange) => void;
+}
+
+export default function App({ folderChange, onFolderChanged }: Props) {
   // 앱을 열면 늘 펴진 상태로 시작하고, 접힘 여부는 기억하지 않는다(story.md).
   const [sideOpen, setSideOpen] = useState(true);
   const toggleSide = useCallback(() => setSideOpen((open) => !open), []);
@@ -107,7 +116,7 @@ export default function App() {
     });
   }, []);
 
-  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask, isAsking, addCloseFlush } = session;
+  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask, isAsking, flush, addCloseFlush } = session;
   /** 이 노트 폴더의 설정과 테마. */
   const look = useSettings(showToast);
   const { appearance } = look;
@@ -116,9 +125,28 @@ export default function App() {
   /** 편집기의 글자 자리를 다시 재야 하는 때: 테마나 값이 바뀌었다. */
   const layoutKey = `${appearance.dataTheme} ${JSON.stringify(appearance.vars)}`;
   /** 설정 창. 열려 있는 동안 뒤의 노트 화면은 닿지 않고(`inert`) 노트 단축키도 듣지 않는다. 편집기는 내리지 않는다. */
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(folderChange !== undefined);
   /** 같은 실행 동안 다시 열면 마지막에 본 묶음이 보인다. */
-  const [settingsGroup, setSettingsGroup] = useState<SettingsGroup>("theme");
+  const [settingsGroup, setSettingsGroup] = useState<SettingsGroup>(folderChange ? "github" : "theme");
+  // 합친 노트를 올리지 못했으면 새 노트 화면이 뜨자마자 알린다.
+  useEffect(() => {
+    if (folderChange?.pushFailed) showToast("pushFailed");
+    // 노트 화면을 만들 때 한 번.
+  }, []);
+
+  /**
+   * 노트 폴더를 떠나기 전에(설정에서 연결해 폴더가 바뀔 때): 열린 노트를 저장하고 남은 설정 쓰기를 마친다. 둘 다 했으면 true이고
+   * 그 뒤 설정은 새로 바꾸지 않는다. 하나라도 못 하면 토스트 `연결하지 못했습니다`를 띄우고 설정을 다시 받는다.
+   * 떠난 뒤 폴더가 바뀌지 않았으면(연결 실패) `look.stay`.
+   */
+  const leaveFolder = useCallback(async () => {
+    const left = (await look.flush()) && (await flush());
+    if (!left) {
+      look.stay();
+      showToast("connect");
+    }
+    return left;
+  }, [look.flush, look.stay, flush, showToast]);
   const focusEditor = useRef<(() => void) | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   /** 닫으면 열린 노트의 편집 영역(커서 자리 그대로), 열린 노트가 없으면 설정 버튼으로 포커스가 간다. */
@@ -129,10 +157,13 @@ export default function App() {
     if (focusEditor.current) focusEditor.current();
     else settingsButton.current?.focus();
   }, []);
+  /** 설정 창에서 끝날 때까지 기다려야 하는 일(노트를 저장하고 연결하는 중). 그동안 창을 닫지 않는다. */
+  const [settingsBusy, setSettingsBusy] = useState(false);
   const toggleSettings = useCallback(() => {
+    if (settingsBusy) return;
     if (settingsOpen) closeSettings();
     else setSettingsOpen(true);
-  }, [settingsOpen, closeSettings]);
+  }, [settingsOpen, settingsBusy, closeSettings]);
 
   /**
    * 파일 쪽 일을 한 뒤 목록을 다시 읽는다. 읽지 못하면 목록을 읽기 실패 상태로 두고 false다:
@@ -571,6 +602,7 @@ export default function App() {
           group={settingsGroup}
           onGroupChange={setSettingsGroup}
           onClose={closeSettings}
+          busy={settingsBusy}
           banner={
             look.broken && (
               <SettingsBanner
@@ -590,6 +622,17 @@ export default function App() {
           )}
           {settingsGroup === "text" && <TextPane look={look} disabled={look.broken} layoutKey={layoutKey} />}
           {settingsGroup === "screen" && <ScreenPane look={look} disabled={look.broken} layoutKey={layoutKey} />}
+          {settingsGroup === "github" && (
+            <GithubPane
+              ask={ask}
+              showToast={showToast}
+              leaveFolder={leaveFolder}
+              stayInFolder={look.stay}
+              onFolderChanged={onFolderChanged}
+              onBusy={(work) => setSettingsBusy(work !== null)}
+              focusTitle={folderChange !== undefined}
+            />
+          )}
         </SettingsDialog>
       )}
       {session.toast && <Toast kind={session.toast.kind} id={session.toast.id} onClose={session.dismissToast} />}

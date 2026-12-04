@@ -73,3 +73,29 @@ export function GearIcon() {
     </svg>
   );
 }
+
+/** 연결됨: 동그라미 안의 체크. */
+export function ConnectedIcon() {
+  return (
+    <svg className="ico" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M5.25 8.25l1.9 1.9 3.6-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** 연결되지 않음: 점선 동그라미. */
+export function NotConnectedIcon() {
+  return (
+    <svg className="ico" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.6 2.3" />
+    </svg>
+  );
+}

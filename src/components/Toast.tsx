@@ -18,6 +18,9 @@ const TEXT: Record<ToastKind, { title: string; detail?: string }> = {
   settingsSave: { title: "설정을 저장하지 못했습니다" },
   themeImport: { title: "테마 파일을 읽지 못했습니다" },
   openFile: { title: "파일을 열지 못했습니다" },
+  logout: { title: "로그아웃하지 못했습니다" },
+  connect: { title: "연결하지 못했습니다" },
+  pushFailed: { title: "노트를 GitHub에 올리지 못했습니다", detail: "노트는 이 Mac에 있습니다." },
 };
 
 /** 이만큼 지나면 사라진다. 마우스를 올리거나 포커스가 있으면 멈춘다. */

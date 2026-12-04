@@ -2,13 +2,17 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { CloseIcon } from "../Icons";
 import { SettingsPreview } from "./SettingsPreview";
 
-export type SettingsGroup = "theme" | "text" | "screen";
+export type SettingsGroup = "theme" | "text" | "screen" | "github";
 
 const GROUPS: { id: SettingsGroup; label: string }[] = [
   { id: "theme", label: "테마" },
   { id: "text", label: "글" },
   { id: "screen", label: "화면" },
+  { id: "github", label: "GitHub" },
 ];
+
+/** 미리 볼 글이 없는 묶음: 항목 칸 하나가 남는 너비를 쓴다. */
+const ONE_PANE: ReadonlySet<SettingsGroup> = new Set(["github"]);
 
 interface Props {
   group: SettingsGroup;
@@ -18,22 +22,28 @@ interface Props {
   /** 고른 묶음의 항목 칸. */
   children: ReactNode;
   onClose: () => void;
+  /** 끝날 때까지 기다려야 하는 일이 진행 중이다(노트를 합치는 중): 창을 닫거나 다른 묶음으로 갈 수 없다. */
+  busy?: boolean;
 }
 
 /**
  * 노트 화면 위에 뜨는 설정 창: 묶음 | 항목 | 예시 글. `.app` 안에 그려 테마 변수를 물려받는다(뒤의 노트 화면은 App이 `inert`로 막는다).
  * `Esc`는 안쪽에서 처리하지 않은 것만 창을 닫는다(테마 이름 입력 칸이 먼저 받는다). 열면 고른 묶음 줄에 포커스가 간다.
  * Tab은 창 안에서만 돈다. 포커스가 창 밖(문서 바탕)에 있어도 Tab은 창 안으로, `Esc`는 창을 닫는다(확인 창이 떠 있으면 그 창이 받는다).
+ * `busy`인 동안에는 `Esc`·닫기 버튼·묶음 줄이 듣지 않는다.
  */
-export function SettingsDialog({ group, onGroupChange, banner, children, onClose }: Props) {
+export function SettingsDialog({ group, onGroupChange, banner, children, onClose, busy = false }: Props) {
   const tabs = useRef(new Map<SettingsGroup, HTMLButtonElement>());
   const body = useRef<HTMLDivElement>(null);
   const modal = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
 
   useEffect(() => {
-    tabs.current.get(group)?.focus();
+    // 묶음이 먼저 자기 안에 포커스를 두었으면(노트 폴더가 바뀐 뒤의 `GitHub` 제목) 그대로 둔다.
+    if (!modal.current?.contains(document.activeElement)) tabs.current.get(group)?.focus();
     // 열 때 한 번만 옮긴다(묶음을 바꿀 때는 그 줄이 이미 포커스를 갖고 있다).
   }, []);
 
@@ -49,7 +59,7 @@ export function SettingsDialog({ group, onGroupChange, banner, children, onClose
       if (e.defaultPrevented || !modal.current || modal.current.contains(target) || target?.closest("dialog, .toast")) return;
       if (e.key === "Escape") {
         e.preventDefault();
-        onCloseRef.current();
+        if (!busyRef.current) onCloseRef.current();
       } else if (e.key === "Tab") {
         const items = focusables(modal.current);
         e.preventDefault();
@@ -64,7 +74,7 @@ export function SettingsDialog({ group, onGroupChange, banner, children, onClose
     if (e.defaultPrevented) return;
     if (e.key === "Escape") {
       e.preventDefault();
-      onClose();
+      if (!busy) onClose();
     } else if (e.key === "Tab" && modal.current) {
       // 끝에서 Tab이면 처음으로, 처음에서 Shift+Tab이면 끝으로 돈다.
       const items = focusables(modal.current);
@@ -82,6 +92,7 @@ export function SettingsDialog({ group, onGroupChange, banner, children, onClose
     const to = step === undefined ? { Home: 0, End: GROUPS.length - 1 }[e.key] : (at + step + GROUPS.length) % GROUPS.length;
     if (to === undefined) return;
     e.preventDefault();
+    if (busy) return;
     onGroupChange(GROUPS[to].id);
     tabs.current.get(GROUPS[to].id)?.focus();
   }
@@ -94,7 +105,15 @@ export function SettingsDialog({ group, onGroupChange, banner, children, onClose
         if (e.target === e.currentTarget) e.preventDefault();
       }}
     >
-      <div ref={modal} className="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onKeyDown={onKeyDown}>
+      <div
+        ref={modal}
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-title"
+        aria-busy={busy || undefined}
+        onKeyDown={onKeyDown}
+      >
         <nav className="modal-nav" aria-label="설정 묶음">
           <h2 className="modal-title" id="settings-title">
             설정
@@ -114,7 +133,10 @@ export function SettingsDialog({ group, onGroupChange, banner, children, onClose
                   aria-selected={id === group}
                   aria-controls="settings-panel"
                   tabIndex={id === group ? 0 : -1}
-                  onClick={() => onGroupChange(id)}
+                  aria-disabled={busy || undefined}
+                  onClick={() => {
+                    if (!busy) onGroupChange(id);
+                  }}
                   onKeyDown={(e) => onTabKey(e, at)}
                 >
                   <span className="name">{label}</span>
@@ -123,14 +145,21 @@ export function SettingsDialog({ group, onGroupChange, banner, children, onClose
             ))}
           </ul>
         </nav>
-        <div className="modal-main">
+        <div className={ONE_PANE.has(group) ? "modal-main modal-main--one" : "modal-main"}>
           {banner}
           <div className="set-body" ref={body} id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${group}`}>
             <div className="set-col">{children}</div>
           </div>
-          <SettingsPreview />
+          {!ONE_PANE.has(group) && <SettingsPreview />}
         </div>
-        <button type="button" className="btn btn--icon modal-close" aria-label="닫기" title="닫기 Esc" onClick={onClose}>
+        <button
+          type="button"
+          className="btn btn--icon modal-close"
+          aria-label="닫기"
+          title="닫기 Esc"
+          disabled={busy}
+          onClick={onClose}
+        >
           <CloseIcon />
         </button>
       </div>

@@ -29,9 +29,19 @@
 .dialog::backdrop { background: var(--color-scrim); }
 /* 긴 이름은 제목이 여러 줄로 넘어간다 */
 .dialog h2 { font-size: var(--text-md); word-break: keep-all; overflow-wrap: anywhere; }
-.dialog p { color: var(--color-text-2); word-break: keep-all; }
+.dialog p { color: var(--color-text-2); word-break: keep-all; overflow-wrap: anywhere; }
+/* 설명이 두 문단이면 문단 사이 8px */
+.dialog-desc { display: grid; gap: var(--space-2); }
+/* 문구 안의 폴더 경로는 한 덩어리로 다음 줄에 넘어가고, 한 줄보다 길 때만 그 안에서 줄을 바꾼다 */
+.dialog .path { display: inline-block; max-width: 100%; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-block-start: var(--space-4); }
 .dialog .btn { min-width: 72px; }
+/* 버튼 셋(합칠지 묻기): 취소는 왼쪽 끝, 연결하는 두 버튼은 오른쪽 */
+.dialog-actions--split { flex-wrap: wrap; }
+.dialog-actions--split .btn:first-child { margin-inline-end: auto; }
+@media (max-width: 30rem) {
+  .dialog-actions--split .btn { flex: 1 1 auto; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .toast-close { transition-duration: 0.01ms; }

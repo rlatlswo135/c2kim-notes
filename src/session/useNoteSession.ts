@@ -19,7 +19,10 @@ export type ToastKind =
   | "settingsRead"
   | "settingsSave"
   | "themeImport"
-  | "openFile";
+  | "openFile"
+  | "logout"
+  | "connect"
+  | "pushFailed";
 /** 확인 창의 종류와 문구에 들어가는 값. */
 export type ConfirmRequest =
   | { kind: "move" }

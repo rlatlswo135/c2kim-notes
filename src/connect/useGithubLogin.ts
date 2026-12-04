@@ -135,6 +135,17 @@ export function useGithubLogin(onPrepared: OnPrepared, onCancel?: () => void) {
     setLink({ step: "idle" });
   }, []);
 
+  /** 준비 뒤의 일(연결)이 실패했다: 준비 실패로 보이고 `다시 시도`는 준비부터 다시 한다. */
+  const fail = useCallback((reason: LoginFailure, attempt?: number) => {
+    setLink({ step: "failed", reason, attempt });
+  }, []);
+
+  /** 지금 차례가 그대로인지 알려 주는 함수(그사이 취소·새 로그인·화면이 사라지면 false). */
+  const alive = useCallback(() => {
+    const mine = turn.current;
+    return () => turn.current === mine;
+  }, []);
+
   const retry = useCallback(() => {
     if (link.step === "failed" && link.attempt !== undefined) void prepare(++turn.current, link.attempt);
     else void connect();
@@ -161,7 +172,7 @@ export function useGithubLogin(onPrepared: OnPrepared, onCancel?: () => void) {
     copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS);
   }, []);
 
-  return { link, copied, connect, cancel, finish, retry, copyCode };
+  return { link, copied, connect, cancel, finish, fail, alive, retry, copyCode };
 }
 
 /** 클립보드 API를 쓸 수 없는 웹뷰에서는 보이지 않는 칸을 잠깐 만들어 선택해 복사한다. 실패해도 그 칸은 지운다. */

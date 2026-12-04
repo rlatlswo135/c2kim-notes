@@ -128,3 +128,49 @@
   .set-body { grid-row: 3; }
   .set-col { padding: var(--space-4) var(--space-4) var(--space-7); }
 }
+
+/*
+ * 설정 창의 GitHub 묶음(S006): 예시 글 칸 없이 한 칸. 내용은 다른 묶음의 항목 칸과 같은 왼쪽 끝에서 시작하고 560px을 넘지 않는다.
+ * 값은 S006 design.md·preview.html의 규칙을 옮겼다.
+ */
+.modal-main--one { grid-template-columns: minmax(0, 1fr); }
+.gh { display: grid; gap: var(--space-4); max-width: 560px; }
+.gh .set-h { padding-block-end: 0; }
+.gh .set-h h2:focus { outline: none; }
+.gh .set-actions { padding-block-start: 0; }
+
+/* 연결 상태 한 줄: 아이콘 모양과 글자로 알린다(색으로 나누지 않는다) */
+.gh-status { display: flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-md); font-weight: var(--weight-bold); line-height: var(--leading-tight); }
+.gh-status .ico { flex: none; width: 16px; height: 16px; color: var(--color-text-2); }
+.gh-status[data-on="true"] .ico { color: var(--color-text); }
+.gh-note { margin: 0; color: var(--color-text-2); line-height: var(--leading-normal); word-break: keep-all; }
+
+/* 사실 줄: 이름(88px) | 값 | 그 줄의 행동. 값이 길면 줄을 바꾸고 줄이 그만큼 높아진다(말줄임 없음) */
+.set-row--fact { grid-template-columns: 88px minmax(0, 1fr) auto; }
+.set-row--fact .set-label { color: var(--color-text-2); }
+/* 줄 끝의 행동은 글자만 있는 버튼(기본값으로와 같은 무게), 글자는 값과 같은 14px */
+.set-row--fact .link-btn { font-size: var(--text-sm); }
+.gh-val { min-width: 0; padding-block: var(--space-2); overflow-wrap: anywhere; line-height: var(--leading-normal); }
+
+/* 연결 흐름: 상태 줄 아래에서 내용만 바뀐다. 코드·기다림·실패는 첫 실행 안내의 모양, 글자는 설정 창의 14px */
+.gh-flow { display: grid; gap: var(--space-4); justify-items: start; }
+.gh-flow .ob-lead, .gh-flow .ob-alert { font-size: var(--text-sm); }
+.gh-flow .ob-alert .ico { margin-block-start: 2px; }
+.gh-flow .btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+/* 합치는 동안: 창을 닫을 수 없고 다른 묶음으로 갈 수 없다 */
+.modal-nav .row[aria-disabled="true"] { color: var(--color-text-3); cursor: default; }
+@media (hover: hover) { .modal-nav button.row[aria-disabled="true"]:hover { background: none; } }
+.modal-nav .row.is-selected[aria-disabled="true"] { color: var(--color-select-text); }
+
+@media (max-width: 48rem) {
+  /* 좁은 창: 예시 글 줄이 없으므로 항목이 묶음 줄 바로 아래부터 창 끝까지 */
+  .modal-main--one { grid-template-rows: auto minmax(0, 1fr); }
+  .modal-main--one .set-body { grid-row: 2; }
+  .gh { max-width: none; }
+}
+@media (max-width: 30rem) {
+  /* 아주 좁으면 값이 이름 아래 줄로 내려간다 */
+  .set-row--fact { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--row-h) auto; row-gap: 0; }
+  .set-row--fact .gh-val { grid-column: 1 / -1; grid-row: 2; padding-block-start: 0; }
+}
