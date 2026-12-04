@@ -5,7 +5,7 @@ use serde::Deserialize;
 use std::time::Duration;
 
 /// GitHub에 등록한 OAuth 앱(기기 코드 사용)의 클라이언트 ID. 비밀이 아니다. 비어 있으면 연결은 '연결하지 못함'으로 실패한다.
-pub const CLIENT_ID: &str = "";
+pub const CLIENT_ID: &str = "24b94ddaa010c5e3d22f";
 /// 노트 저장소 이름. 이 앱을 쓰는 모든 사람에게 같다(정식 이름은 나중에 정한다).
 pub const REPO_NAME: &str = "vaults-test";
 /// 요청하는 권한. 그 계정의 모든 저장소에 닿지만 앱은 `REPO_NAME`만 건드린다.
