@@ -74,9 +74,9 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     [saver, ask],
   );
 
-  /** 끝난 경로 바꾸기의 기록(순서대로). 노트를 읽거나 만드는 사이에 바뀐 경로를 맞추는 데 쓴다. */
-  const relocations = useRef<{ entry: string; to: string }[]>([]);
-  /** 진행 중인 경로 바꾸기. */
+  /** 끝난 경로 바꾸기의 기록(순서대로, 지웠으면 `to`가 null). 노트를 읽거나 만드는 사이에 바뀐 경로를 맞추는 데 쓴다. */
+  const relocations = useRef<{ entry: string; to: string | null }[]>([]);
+  /** 진행 중인 경로 바꾸기·지우기. */
   const pendingChange = useRef<{ entry: string; done: Promise<void> } | null>(null);
   /** 지금 전환이 시작될 때까지 끝난 경로 바꾸기 수. */
   const turnStart = useRef({ turn: 0, relocations: 0 });
@@ -88,11 +88,19 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     return (await mayLeave(turn)) ? turn : null;
   }, [mayLeave]);
 
-  /** 전환을 시작한 뒤 이 노트(또는 그 노트가 든 폴더)의 이름이 바뀌거나 옮겨졌으면 바뀐 경로의 노트. */
-  const relocated = useCallback((turn: number, node: TreeNode): TreeNode => {
+  /**
+   * 전환을 시작한 뒤 이 노트(또는 그 노트가 든 폴더)의 이름이 바뀌거나 옮겨졌으면 바뀐 경로의 노트.
+   * 휴지통으로 지워졌으면 null(그 노트는 열지 않는다).
+   */
+  const relocated = useCallback((turn: number, node: TreeNode): TreeNode | null => {
     const since = turnStart.current.turn === turn ? turnStart.current.relocations : relocations.current.length;
     let path = node.path;
-    for (const { entry, to } of relocations.current.slice(since)) path = remapPath(path, entry, to) ?? path;
+    for (const { entry, to } of relocations.current.slice(since)) {
+      const next = remapPath(path, entry, to ?? entry);
+      if (next === null) continue;
+      if (to === null) return null;
+      path = next;
+    }
     return path === node.path ? node : noteNode(path);
   }, []);
 
@@ -106,7 +114,10 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
       for (;;) {
         if (!(await mayLeave(turn))) return false;
         // 읽거나 만드는 사이 이 노트의 경로가 바뀌었으면 바뀐 경로로 연다(옛 경로로 열어 옛 경로에 저장하지 않게).
-        node = relocated(turn, target);
+        // 지워졌으면 열지 않는다.
+        const moved = relocated(turn, target);
+        if (!moved) return false;
+        node = moved;
         const pending = pendingChange.current;
         if (!pending || remapPath(node.path, pending.entry, pending.entry) === null) break;
         // 진행 중인 바꾸기를 기다린 뒤에는 그사이 이전 노트에 입력했을 수 있으므로 다시 저장부터 한다.
@@ -144,7 +155,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
           const pending = pendingChange.current;
           if (pending && remapPath(target.path, pending.entry, pending.entry) !== null) await pending.done;
           const moved = relocated(turn, node);
-          if (turn !== navigation.current) return;
+          if (turn !== navigation.current || !moved) return;
           if (moved.path === target.path) {
             showToast("open");
             return;
@@ -157,39 +168,65 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     [saver, leaveCurrent, switchTo, showToast, relocated],
   );
 
+  /** 경로 바꾸기·지우기(`work`)를 진행 중으로 두고, 끝나면 기록에 남긴다(`to`가 null이면 지웠다). */
+  const track = useCallback(async <T extends string | null>(entry: string, work: () => Promise<T>): Promise<T> => {
+    const run = work().then((to) => {
+      relocations.current.push({ entry, to });
+      return to;
+    });
+    const pending = { entry, done: run.then(() => undefined, () => undefined) };
+    pendingChange.current = pending;
+    try {
+      return await run;
+    } finally {
+      if (pendingChange.current === pending) pendingChange.current = null;
+    }
+  }, []);
+
   /**
    * 노트·폴더(`entry`)의 경로를 바꾸는 일을 하고 새 경로를 돌려준다.
    * 열린 노트가 그 안에 있으면 먼저 저장하고(실패하면 바꾸지 않고 `other` 오류), 바꾼 뒤 편집 영역은 그대로 둔 채
    * 열린 노트의 경로와 이름만 바꾼다. 열린 노트와 무관하면 저장을 건드리지 않는다.
    */
   const changePath = useCallback(
-    async (entry: string, change: () => Promise<string>) => {
-      const run = (async () => {
+    (entry: string, change: () => Promise<string>) =>
+      track(entry, async () => {
         const open = saver.path;
-        let to: string;
-        if (open === null || remapPath(open, entry, entry) === null) {
-          to = await change();
-        } else {
-          const result = await saver.relocate(entry, change);
-          if (result.kind === "saveFailed") throw new StoreError("other", "저장하지 못해 경로를 바꾸지 않았다");
-          to = result.to;
-          setDoc((d) => {
-            const path = d && remapPath(d.node.path, entry, to);
-            return !d || !path || path !== saver.path ? d : { ...d, node: noteNode(path) };
-          });
-        }
-        relocations.current.push({ entry, to });
+        if (open === null || remapPath(open, entry, entry) === null) return change();
+        const result = await saver.relocate(entry, change);
+        if (result.kind === "saveFailed") throw new StoreError("other", "저장하지 못해 경로를 바꾸지 않았다");
+        const to = result.to;
+        setDoc((d) => {
+          const path = d && remapPath(d.node.path, entry, to);
+          return !d || !path || path !== saver.path ? d : { ...d, node: noteNode(path) };
+        });
         return to;
-      })();
-      const pending = { entry, done: run.then(() => undefined, () => undefined) };
-      pendingChange.current = pending;
-      try {
-        return await run;
-      } finally {
-        if (pendingChange.current === pending) pendingChange.current = null;
-      }
-    },
-    [saver],
+      }),
+    [saver, track],
+  );
+
+  /**
+   * 노트·폴더(`entry`)를 지우는 일(`remove`)을 한다. 열린 노트가 그 안에 있으면 먼저 저장하고(실패하면 지우지 않고 `other` 오류),
+   * 지운 뒤 편집 영역을 닫고 상태 막대의 저장 상태를 비운다. 지우는 동안 입력한 내용은 버린다(story.md 범위 1).
+   */
+  const removePath = useCallback(
+    (entry: string, remove: () => Promise<unknown>) =>
+      track(entry, async () => {
+        const open = saver.path;
+        if (open === null || remapPath(open, entry, entry) === null) {
+          await remove();
+          return null;
+        }
+        if ((await saver.remove(entry, remove)) === "saveFailed") {
+          throw new StoreError("other", "저장하지 못해 지우지 않았다");
+        }
+        if (saver.path === null) {
+          setDoc((d) => (d && remapPath(d.node.path, entry, entry) !== null ? null : d));
+          setStatus(null);
+        }
+        return null;
+      }),
+    [saver, track],
   );
 
   // 창을 닫을 때(빨간 버튼·⌘Q): 저장한 뒤 닫고, 실패하면 묻는다.
@@ -225,6 +262,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     leaveCurrent,
     switchTo,
     changePath,
+    removePath,
     showToast,
   };
 }

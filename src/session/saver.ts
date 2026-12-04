@@ -54,6 +54,29 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
     return run;
   }
 
+  /**
+   * 경로를 바꾸거나 지우기 전에, 저장 차례 안에서 저장하지 않은 내용을 지금 경로에 쓴다. 쓰지 못하면 실패를 알리고 false.
+   * 기다리던 저장은 여기서 한다. 실패해도 그 타이머가 뒤에 다시 실패해 이 결과의 알림을 덮지 않게 한다.
+   */
+  async function writePending(note: number): Promise<boolean> {
+    const target = path;
+    if (target === null || latest === saved) return true;
+    clearTimeout(timer);
+    timer = undefined;
+    const content = latest;
+    try {
+      await store.writeNote(target, content, format);
+    } catch {
+      if (opened === note) {
+        events.onStatus("failed");
+        events.onSaveFailed();
+      }
+      return false;
+    }
+    if (opened === note) saved = content;
+    return true;
+  }
+
   function markSavedIfClean(note: number) {
     if (opened === note && timer === undefined && latest === saved) events.onStatus("saved");
   }
@@ -101,22 +124,7 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
       const run = queue.then(async () => {
         const target = path;
         const note = opened;
-        if (target !== null && latest !== saved) {
-          // 기다리던 저장은 여기서 한다. 실패해도 그 타이머가 뒤에 다시 실패해 이 결과의 알림을 덮지 않게 한다.
-          clearTimeout(timer);
-          timer = undefined;
-          const content = latest;
-          try {
-            await store.writeNote(target, content, format);
-          } catch {
-            if (opened === note) {
-              events.onStatus("failed");
-              events.onSaveFailed();
-            }
-            return { kind: "saveFailed" } as const;
-          }
-          if (opened === note) saved = content;
-        }
+        if (!(await writePending(note))) return { kind: "saveFailed" } as const;
         let to: string;
         try {
           to = await change();
@@ -131,6 +139,34 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
           markSavedIfClean(note);
         }
         return { kind: "moved", to } as const;
+      });
+      queue = run.catch(() => undefined);
+      return run;
+    },
+
+    /**
+     * 열린 노트나 그 노트가 든 폴더(`entry`)를 지운다(`remove`). relocate처럼 먼저 저장하고, 쓰지 못하면 지우지 않고 `saveFailed`.
+     * 지운 뒤 열린 노트가 그 안에 있었으면 그 노트를 닫는다: 지우는 동안 입력한 내용은 어디에도 저장하지 않고 버린다.
+     * `remove`의 오류는 그대로 던진다.
+     */
+    remove(entry: string, remove: () => Promise<unknown>): Promise<"removed" | "saveFailed"> {
+      const run = queue.then(async () => {
+        const note = opened;
+        if (!(await writePending(note))) return "saveFailed" as const;
+        try {
+          await remove();
+        } catch (e) {
+          markSavedIfClean(note);
+          throw e;
+        }
+        if (opened === note && path !== null && remapPath(path, entry, entry) !== null) {
+          clearTimeout(timer);
+          timer = undefined;
+          opened++;
+          path = null;
+          saved = latest = "";
+        }
+        return "removed" as const;
       });
       queue = run.catch(() => undefined);
       return run;
