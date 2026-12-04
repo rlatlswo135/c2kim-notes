@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
-import { parseTheme } from "../../settings/appearance";
+import { parseTheme, themeFileFor } from "../../settings/appearance";
 import { cssValue, settingItem } from "../../settings/schema";
 import { BUILTIN_THEMES, isBuiltinThemeName } from "../../settings/themes";
 import type { SettingsController } from "../../settings/useSettings";
@@ -19,9 +19,12 @@ interface Props {
 }
 
 interface Choice {
+  /** 고르면 설정에 들어가는 테마 이름. 같은 이름에 가려진 파일은 `file:파일 이름`(고를 수 없다). */
   id: string;
   label: string;
   mine?: ThemeFile;
+  /** 같은 이름의 다른 파일이 그 테마로 쓰인다: 이 파일은 쓰이지 않고 지울 수만 있다. */
+  shadowed?: boolean;
 }
 
 /** `테마` 묶음: 기본 셋 · 색 조합 여섯 · 내 테마(이름 순). 한 덩어리의 고르기이고 ↑↓로 옮기면 바로 그 테마가 걸린다. */
@@ -31,7 +34,14 @@ export function ThemePane({ look, ask, disabled, onSaveFailed }: Props) {
   const groups: { label: string; choices: Choice[] }[] = [
     { label: "기본", choices: BUILTIN_THEMES.filter((t) => t.group === "basic") },
     { label: "색 조합", choices: BUILTIN_THEMES.filter((t) => t.group === "combo") },
-    { label: "내 테마", choices: themes.map((t) => ({ id: t.name, label: t.name, mine: t })) },
+    {
+      label: "내 테마",
+      choices: themes.map((t) =>
+        themeFileFor(themes, t.name) === t
+          ? { id: t.name, label: t.name, mine: t }
+          : { id: `file:${t.file}`, label: `${t.file} (같은 이름의 테마가 있어 쓰지 않음)`, mine: t, shadowed: true },
+      ),
+    },
   ];
   const choices = groups.flatMap((g) => g.choices);
   const rows = useRef(new Map<string, HTMLLIElement>());
@@ -53,8 +63,8 @@ export function ThemePane({ look, ask, disabled, onSaveFailed }: Props) {
 
   const focusable = choices.some((c) => c.id === settings.theme) ? settings.theme : choices[0].id;
 
-  function choose(id: string) {
-    if (!disabled && id !== settings.theme) look.setTheme(id);
+  function choose(choice: Choice) {
+    if (!disabled && !choice.shadowed && choice.id !== settings.theme) look.setTheme(choice.id);
   }
 
   function onRowKey(e: KeyboardEvent, at: number) {
@@ -63,18 +73,18 @@ export function ThemePane({ look, ask, disabled, onSaveFailed }: Props) {
     if (e.key === " " || e.key === "Enter") to = at;
     if (to === undefined || e.target !== e.currentTarget) return;
     e.preventDefault();
-    choose(choices[to].id);
+    choose(choices[to]);
     rows.current.get(choices[to].id)?.focus();
   }
 
-  async function remove(name: string) {
-    const ok = await ask({ kind: "deleteTheme", name });
+  async function remove(choice: Choice & { mine: ThemeFile }) {
+    const ok = await ask({ kind: "deleteTheme", name: choice.shadowed ? choice.mine.file : choice.mine.name });
     if (!ok) {
-      deleteButtons.current.get(name)?.focus();
+      deleteButtons.current.get(choice.id)?.focus();
       return;
     }
-    const wasCurrent = settings.theme === name;
-    await look.deleteTheme(name);
+    const wasCurrent = choice.id === settings.theme;
+    await look.deleteTheme(choice.mine);
     setReveal({ id: wasCurrent ? "light" : settings.theme, focus: true });
   }
 
@@ -119,9 +129,9 @@ export function ThemePane({ look, ask, disabled, onSaveFailed }: Props) {
                         role="radio"
                         aria-checked={checked}
                         aria-label={choice.label}
-                        aria-disabled={disabled || undefined}
+                        aria-disabled={disabled || choice.shadowed || undefined}
                         tabIndex={choice.id === focusable ? 0 : -1}
-                        onClick={() => choose(choice.id)}
+                        onClick={() => choose(choice)}
                         onKeyDown={(e) => onRowKey(e, at)}
                         onMouseEnter={(e) => schedule(e.currentTarget, choice.label)}
                         onMouseLeave={hide}
@@ -142,7 +152,7 @@ export function ThemePane({ look, ask, disabled, onSaveFailed }: Props) {
                             aria-label={`${choice.label} 삭제`}
                             onClick={(e) => {
                               e.stopPropagation();
-                              void remove(choice.id);
+                              void remove({ ...choice, mine: choice.mine! });
                             }}
                           >
                             삭제

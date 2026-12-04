@@ -176,9 +176,10 @@ pub async fn save_theme(vault: State<'_, Vault>, name: String, theme: Map<String
     settings::save_theme(&vault.path()?, &name, &theme).map_err(CommandError::from)
 }
 
+/// 테마 파일 하나를 지운다(`file`: 목록의 실제 파일 이름).
 #[tauri::command]
-pub async fn delete_theme(vault: State<'_, Vault>, name: String) -> CommandResult<()> {
-    settings::delete_theme(&vault.path()?, &name).map_err(CommandError::from)
+pub async fn delete_theme(vault: State<'_, Vault>, file: String) -> CommandResult<()> {
+    settings::delete_theme(&vault.path()?, &file).map_err(CommandError::from)
 }
 
 /// `테마 가져오기…`: 파일 고르기 창을 여기서 띄우고, 고른 파일이 테마(JSON 객체)면 `.c2kim/themes`로 복사해 그 이름을 돌려준다.

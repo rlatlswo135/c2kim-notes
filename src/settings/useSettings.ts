@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ToastKind } from "../session/useNoteSession";
 import { errorKind } from "../store";
-import { parseSettings, parseTheme, resolveAppearance, type SidePosition } from "./appearance";
+import { parseSettings, parseTheme, resolveAppearance, themeFileFor, type SidePosition } from "./appearance";
 import { builtinColor } from "./colors";
 import { settingsStore } from "./index";
 import { applyEdit } from "./memorySettings";
@@ -47,6 +47,8 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
   const ops = useRef(new Set<Promise<unknown>>());
   /** 노트 화면을 떠났다(훅이 사라졌다). 남은 쓰기는 보내지 않는다. */
   const disposed = useRef(false);
+  /** 떠나는 중이다(`flush` 뒤 창 닫기·연결 해제를 기다림). 새로 바꾸거나 테마 작업을 시작하지 않는다. 그만 떠나면 `stay`. */
+  const leaving = useRef(false);
 
   const flushWrites = useCallback(() => {
     writing.current = writing.current.then(async () => {
@@ -70,7 +72,7 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
   /** 바꾸기를 화면에 걸고 쓰기 차례에 넣는다. 읽을 수 없는 설정 파일이면 아무것도 바꾸지 않는다(덮어쓰지 않는다). */
   const change = useCallback(
     (edits: SettingsEdit[]) => {
-      if (edits.length === 0 || brokenRef.current) return;
+      if (edits.length === 0 || brokenRef.current || leaving.current) return;
       version.current++;
       setFile((prev) => {
         const next = structuredClone(prev ?? {});
@@ -131,17 +133,29 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
   }, [reload]);
 
   /**
-   * 노트 화면을 떠나기 전에: 진행 중인 테마 작업이 끝나기를 기다리고(그 작업이 바꾼 설정까지) 남은 쓰기를 마친다.
-   * 모두 썼으면 true(쓰지 못한 값이 남으면 이미 알렸고 false).
+   * 노트 화면을 떠나기 전에: 새로 바꾸거나 테마 작업을 시작하지 못하게 하고, 진행 중인 테마 작업과(그 작업이 바꾼 설정까지)
+   * 남은 쓰기를 모두 마친다. 남은 쓰기가 없으면 true(쓰지 못한 값이 남으면 이미 알렸고 false).
+   * true는 파일에 쓸 값이 남지 않았다는 뜻이다: 실패한 테마 작업(저장·가져오기 실패, 고르기 취소)은 그 작업이 이미 알렸다.
+   * 떠나지 않게 되면(닫기 취소, 해제 실패) `stay`를 부른다.
    */
   const flush = useCallback(async () => {
-    while (ops.current.size > 0) await Promise.allSettled([...ops.current]);
-    await flushWrites();
+    leaving.current = true;
+    // 기다리는 동안 들어온 작업(떠나기 직전에 시작된 것)까지 마친다.
+    do {
+      while (ops.current.size > 0) await Promise.allSettled([...ops.current]);
+      await flushWrites();
+    } while (ops.current.size > 0);
     return pending.current.size === 0;
   }, [flushWrites]);
 
-  /** 진행 중인 작업으로 기록한다(`flush`가 기다린다). */
-  const track = useCallback(<T,>(work: Promise<T>): Promise<T> => {
+  const stay = useCallback(() => {
+    leaving.current = false;
+  }, []);
+
+  /** 테마 작업을 시작하고 진행 중인 작업으로 기록한다(`flush`가 기다린다). 떠나는 중이면 시작하지 않고 `idle`을 돌려준다. */
+  const track = useCallback(<T,>(start: () => Promise<T>, idle: T): Promise<T> => {
+    if (leaving.current) return Promise.resolve(idle);
+    const work = start();
     ops.current.add(work);
     void work.finally(() => ops.current.delete(work)).catch(() => {});
     return work;
@@ -212,28 +226,29 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
         ]);
         return "done";
       };
-      return track(work());
+      return track(work, "failed" as SaveThemeResult);
     },
     [settings, appearance, systemDark, change, reloadThemes, track],
   );
 
-  /** 내 테마를 지운다. 지금 쓰는 테마였으면 `밝음`으로 돌아간다. 지웠으면 true. */
+  /** 내 테마 파일을 지운다. 지금 쓰는 테마의 파일이었으면 `밝음`으로 돌아간다. 지웠으면 true. */
   const deleteTheme = useCallback(
-    (name: string) => {
+    (target: ThemeFile) => {
       const work = async () => {
+        const wasCurrent = themeFileFor(themes, settings.theme)?.file === target.file;
         try {
-          await settingsStore.deleteTheme(name);
+          await settingsStore.deleteTheme(target.file);
         } catch {
           await reloadThemes();
           return false;
         }
         await reloadThemes();
-        if (settings.theme === name) setTheme("light");
+        if (wasCurrent) setTheme("light");
         return true;
       };
-      return track(work());
+      return track(work, false);
     },
-    [settings.theme, setTheme, reloadThemes, track],
+    [themes, settings.theme, setTheme, reloadThemes, track],
   );
 
   /** `테마 가져오기…`. 들어온 테마의 이름(고르지 않았거나 실패하면 null). 테마가 아니면 알린다. */
@@ -248,7 +263,7 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
         return null;
       }
     };
-    return track(work());
+    return track(work, null);
   }, [reloadThemes, track]);
 
   const openSettingsFile = useCallback(() => {
@@ -260,11 +275,15 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
         showToastRef.current("openFile");
       }
     };
-    return track(work());
+    return track(work, undefined);
   }, [file, settings, track]);
 
   const openThemesFolder = useCallback(
-    () => track(settingsStore.openThemesFolder().catch(() => showToastRef.current("openFile"))),
+    () =>
+      track(
+        () => settingsStore.openThemesFolder().catch(() => showToastRef.current("openFile")),
+        undefined,
+      ),
     [track],
   );
 
@@ -286,13 +305,14 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
       setBroken(false);
       return true;
     };
-    return track(work());
+    return track(work, false);
   }, [track]);
 
   return {
     settings,
     appearance,
     flush,
+    stay,
     themes,
     broken,
     setOverride,

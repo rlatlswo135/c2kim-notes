@@ -7,9 +7,13 @@ export type JsonObject = Record<string, unknown>;
  */
 export type SettingsEdit = { op: "set"; path: string[]; value: unknown } | { op: "remove"; path: string[] };
 
-/** 내 테마 하나. 이름은 파일 이름이다. 읽을 수 없는 파일은 `theme`이 null이다. */
+/**
+ * 내 테마 파일 하나. 이름은 파일 이름(확장자 제외)이다. 읽을 수 없는 파일은 `theme`이 null이다.
+ * `file`은 실제 파일 이름이다: 대소문자를 가리는 볼륨에서는 같은 이름의 파일(`Bold.json`·`Bold.JSON`)이 여럿일 수 있다(`themeFileFor`).
+ */
 export interface ThemeFile {
   name: string;
+  file: string;
   theme: JsonObject | null;
 }
 
@@ -24,7 +28,8 @@ export interface SettingsStore {
   listThemes(): Promise<ThemeFile[]>;
   /** 같은 이름(기본 제공 테마의 이름 포함, 대소문자 무시)이면 `exists`, 쓸 수 없는 이름이면 `invalid`로 던진다. */
   saveTheme(name: string, theme: JsonObject): Promise<void>;
-  deleteTheme(name: string): Promise<void>;
+  /** 테마 파일 하나를 지운다(`file`: 목록의 실제 파일 이름). */
+  deleteTheme(file: string): Promise<void>;
   /** 파일 고르기 창으로 테마를 가져와 그 이름을 돌려준다. 고르지 않았으면 null, 테마가 아니면 던진다. */
   importTheme(): Promise<string | null>;
   /** 기본 편집기로 연다. 없으면 `settings`로 만든 뒤 연다. */

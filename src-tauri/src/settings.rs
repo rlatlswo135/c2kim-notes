@@ -154,54 +154,32 @@ const THEME_MAX_BYTES: u64 = 1024 * 1024;
 /// 손으로 `themes`에 둔 같은 이름의 파일은 목록에 보이지 않는다. 화면의 `src/settings/themes.ts`와 같다.
 const BUILTIN_THEMES: [&str; 9] = ["light", "dark", "system", "sand", "dawn", "plum", "ink", "deepsea", "forest"];
 
-/// 내 테마 하나. 이름은 파일 이름(확장자 제외)이다. 읽을 수 없으면(JSON 객체가 아님) `theme`이 None이고 이름은 보인다.
+/// 내 테마 파일 하나. 이름은 파일 이름(확장자 제외)이다. 읽을 수 없으면(JSON 객체가 아님) `theme`이 None이고 이름은 보인다.
+/// `file`은 실제 파일 이름이다: 대소문자를 가리는 볼륨에서는 `Bold.json`과 `Bold.JSON`이 함께 있을 수 있고(같은 이름),
+/// 화면은 어느 쪽이 그 이름의 테마인지 정해 보이고 지우기는 파일로 가리킨다.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct ThemeFile {
     pub name: String,
+    pub file: String,
     pub theme: Option<Map<String, Value>>,
 }
 
-/// `.c2kim/themes`의 테마들(이름 순). 폴더가 없으면 빈 목록이고 만들지 않는다.
+/// `.c2kim/themes`의 테마 파일들(이름 순, 같은 이름이면 파일 이름 순). 폴더가 없으면 빈 목록이고 만들지 않는다.
 pub fn list_themes(root: &Path) -> io::Result<Vec<ThemeFile>> {
     let Some(dir) = themes_dir(root)? else { return Ok(Vec::new()) };
-    let mut themes: Vec<ThemeFile> = theme_files(&dir)?
-        .into_iter()
-        .map(|(name, path)| {
-            let theme = read_limited(&path).ok().and_then(|bytes| parse_object(&bytes).ok());
-            ThemeFile { name, theme }
-        })
-        .collect();
-    themes.sort_by_cached_key(|t| vault::sort_key(&t.name));
-    Ok(themes)
-}
-
-/// `themes` 바로 아래의 테마 파일들(이름, 경로). 이름 하나에 파일 하나다: 대소문자를 가리는 볼륨에서
-/// `Bold.json`과 `Bold.JSON`이 함께 있으면 `.json`(없으면 이름 순으로 앞의 것) 하나만 그 테마다. 목록과 삭제가 같은 파일을 가리킨다.
-fn theme_files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
-    let mut names = Vec::new();
-    for entry in fs::read_dir(dir)? {
+    let mut themes = Vec::new();
+    for entry in fs::read_dir(&dir)? {
         let entry = entry?;
-        let Ok(file_name) = entry.file_name().into_string() else { continue };
-        if entry.file_type()?.is_file() {
-            names.push(file_name);
+        let Ok(file) = entry.file_name().into_string() else { continue };
+        let Some(name) = theme_stem(&file).filter(|n| is_theme_name(n)) else { continue };
+        if !entry.file_type()?.is_file() {
+            continue;
         }
+        let theme = read_limited(&entry.path()).ok().and_then(|bytes| parse_object(&bytes).ok());
+        themes.push(ThemeFile { name: name.to_string(), file, theme });
     }
-    Ok(pick_theme_files(names).into_iter().map(|(name, file)| (name, dir.join(file))).collect())
-}
-
-/// 파일 이름들에서 테마 이름마다 파일 하나를 고른다(`theme_files`의 규칙).
-fn pick_theme_files(mut file_names: Vec<String>) -> Vec<(String, String)> {
-    file_names.sort();
-    let mut picked: Vec<(String, String)> = Vec::new();
-    for file_name in file_names {
-        let Some(name) = theme_stem(&file_name).filter(|n| is_theme_name(n)) else { continue };
-        match picked.iter_mut().find(|(n, _)| n == name) {
-            Some(slot) if file_name.ends_with(THEME_EXT) => slot.1 = file_name.clone(),
-            Some(_) => {}
-            None => picked.push((name.to_string(), file_name.clone())),
-        }
-    }
-    picked
+    themes.sort_by_cached_key(|t| (vault::sort_key(&t.name), t.file.clone()));
+    Ok(themes)
 }
 
 /// `name`으로 새 테마 파일을 만든다. 이름 규칙(노트 이름과 같음)에 어긋나면 `InvalidInput`,
@@ -222,16 +200,16 @@ pub fn save_theme(root: &Path, name: &str, theme: &Map<String, Value>) -> io::Re
     create_new(&dir.join(format!("{name}{THEME_EXT}")), text.as_bytes())
 }
 
-/// 테마 파일을 지운다. 목록에 보인 그 파일(`themes` 바로 아래, 확장자 대소문자 그대로)만 지우고 그 밖은 거절한다.
-pub fn delete_theme(root: &Path, name: &str) -> io::Result<()> {
-    if !is_theme_name(name) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "쓸 수 없는 테마 이름"));
+/// 테마 파일 하나(`file`: 목록의 실제 파일 이름)를 지운다. `themes` 바로 아래의 테마 파일만 지우고 그 밖은 거절한다.
+pub fn delete_theme(root: &Path, file: &str) -> io::Result<()> {
+    if file.contains('/') || !theme_stem(file).is_some_and(is_theme_name) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "테마 파일이 아니다"));
     }
     let dir = themes_dir(root)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-    let (_, path) = theme_files(&dir)?
-        .into_iter()
-        .find(|(n, _)| n == name)
-        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    let path = dir.join(file);
+    if !fs::symlink_metadata(&path)?.is_file() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "테마 파일이 아니다"));
+    }
     fs::remove_file(path)
 }
 
@@ -509,11 +487,11 @@ mod tests {
         let t = TempDir::new();
         t.file(".c2kim/themes/종이.json", b"{}");
         t.file(".c2kim/settings.json", b"{}");
-        for name in ["../settings", "dark", "없음", ""] {
-            assert!(delete_theme(t.path(), name).is_err(), "{name}");
+        for file in ["../settings.json", "settings.json/", "dark.json", "없음.json", "종이", ".json", ""] {
+            assert!(delete_theme(t.path(), file).is_err(), "{file}");
         }
         assert!(t.path().join(".c2kim/settings.json").exists());
-        delete_theme(t.path(), "종이").unwrap();
+        delete_theme(t.path(), "종이.json").unwrap();
         assert!(theme_names(t.path()).is_empty());
     }
 
@@ -538,7 +516,7 @@ mod tests {
         let second = import_theme(t.path(), &stem, b"{}").unwrap();
         assert_eq!(second, format!("{} 2", "a".repeat(248)));
         assert_eq!(format!("{second}.json").len(), 255);
-        delete_theme(t.path(), &second).unwrap();
+        delete_theme(t.path(), &format!("{second}.json")).unwrap();
     }
 
     #[test]
@@ -546,17 +524,9 @@ mod tests {
         let t = TempDir::new();
         t.file(".c2kim/themes/Bold.JSON", b"{}");
         assert_eq!(theme_names(t.path()), [("Bold".into(), true)]);
-        delete_theme(t.path(), "Bold").unwrap();
+        assert_eq!(list_themes(t.path()).unwrap()[0].file, "Bold.JSON");
+        delete_theme(t.path(), "Bold.JSON").unwrap();
         assert!(theme_names(t.path()).is_empty());
-    }
-
-    #[test]
-    fn one_file_per_theme_name_prefers_the_lower_case_extension() {
-        let names = ["Bold.JSON", "Bold.json", "Soft.Json", "Soft.JSON", "dark.json", "메모.txt"].map(String::from).to_vec();
-        assert_eq!(
-            pick_theme_files(names),
-            [("Bold".to_string(), "Bold.json".to_string()), ("Soft".to_string(), "Soft.JSON".to_string())]
-        );
     }
 
     #[test]

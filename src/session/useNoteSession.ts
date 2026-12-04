@@ -282,11 +282,15 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     [saver, track],
   );
 
-  /** 창을 닫기 전에 함께 마칠 다른 저장(설정 파일 쓰기). 모두 마쳤으면 true. */
-  const closeFlushes = useRef(new Set<() => Promise<boolean>>());
-  const addCloseFlush = useCallback((flush: () => Promise<boolean>) => {
-    closeFlushes.current.add(flush);
-    return () => void closeFlushes.current.delete(flush);
+  /**
+   * 창을 닫기 전에 함께 마칠 다른 저장(설정 파일 쓰기). `flush`는 모두 마쳤으면 true이고 그동안 새 변경을 받지 않는다.
+   * 닫지 않게 되면(취소) `stay`로 다시 받게 한다.
+   */
+  const closeFlushes = useRef(new Set<{ flush: () => Promise<boolean>; stay: () => void }>());
+  const addCloseFlush = useCallback((flush: () => Promise<boolean>, stay: () => void) => {
+    const entry = { flush, stay };
+    closeFlushes.current.add(entry);
+    return () => void closeFlushes.current.delete(entry);
   }, []);
 
   // 창을 닫을 때(빨간 버튼·⌘Q): 노트와 설정을 저장한 뒤 닫고, 하나라도 실패하면 묻는다.
@@ -307,12 +311,15 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
         try {
           // 떠날 때 값을 확정하는 칸(설정의 숫자·글꼴)이 있으면 먼저 떠나 그 값도 함께 저장한다.
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          // 설정을 먼저 마치고 노트를 마지막에 저장한다: 설정을 기다리는 동안 입력한 글도 노트 저장에 들어간다.
+          const flushes = [...closeFlushes.current];
+          const others = await Promise.all(flushes.map(({ flush }) => flush()));
           const saved = await saver.flush();
-          const others = await Promise.all([...closeFlushes.current].map((flush) => flush()));
           if (saved && others.every(Boolean)) return;
           event.preventDefault();
           // 저장하지 못했으면 묻고, 그래도 닫기를 고르면 닫는다(연결 해제는 저장하지 못하면 그만둔다).
           if (await ask({ kind: "close" })) await win.destroy();
+          else for (const { stay } of flushes) stay();
         } finally {
           closing = false;
         }

@@ -42,7 +42,7 @@ export function createMemorySettings(params: URLSearchParams): SettingsStore {
     },
     async listThemes() {
       return [...themes]
-        .map(([name, theme]) => ({ name, theme: theme && clone(theme) }))
+        .map(([name, theme]) => ({ name, file: `${name}.json`, theme: theme && clone(theme) }))
         .sort((a, b) => compareNames(a.name, b.name));
     },
     async saveTheme(name, theme) {
@@ -52,8 +52,8 @@ export function createMemorySettings(params: URLSearchParams): SettingsStore {
       }
       themes.set(name, clone(theme));
     },
-    async deleteTheme(name) {
-      if (!themes.delete(name)) throw new StoreError("invalid", `없는 테마: ${name}`);
+    async deleteTheme(file) {
+      if (!themes.delete(file.replace(/\.json$/, ""))) throw new StoreError("invalid", `없는 테마: ${file}`);
     },
     async importTheme() {
       return null;

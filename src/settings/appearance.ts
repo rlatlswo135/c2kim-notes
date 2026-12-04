@@ -35,6 +35,15 @@ export function parseTheme(file: JsonObject): Theme {
   return { base: file.base === "dark" ? "dark" : "light", values: validValues(file.values) };
 }
 
+/**
+ * 그 이름의 테마로 쓰는 파일. 같은 이름의 파일이 여럿이면(대소문자를 가리는 볼륨의 `Bold.json`·`Bold.JSON`)
+ * `이름.json`, 없으면 목록 순으로 앞의 것이다. 나머지는 목록에 '같은 이름'으로 보이고 쓰이지 않는다.
+ */
+export function themeFileFor(themes: ThemeFile[], name: string): ThemeFile | undefined {
+  const named = themes.filter((t) => t.name === name);
+  return named.find((t) => t.file === `${name}.json`) ?? named[0];
+}
+
 /** 화면에 거는 것: `.app`의 `data-theme`와 인라인 변수. */
 export interface Appearance {
   /** 기본 제공 테마의 `id`(시스템 설정 따르기는 그때 보이는 쪽, 내 테마는 그 `base`). */
@@ -55,7 +64,7 @@ export function resolveAppearance(settings: Settings, themes: ThemeFile[], syste
   if (builtin) {
     dataTheme = builtin.id === "system" ? (systemDark ? "dark" : "light") : builtin.id;
   } else {
-    const file = themes.find((t) => t.name === settings.theme)?.theme;
+    const file = themeFileFor(themes, settings.theme)?.theme;
     if (file) {
       const theme = parseTheme(file);
       dataTheme = theme.base;

@@ -124,7 +124,7 @@ export default function App({ onDisconnected }: Props) {
   const look = useSettings(showToast);
   const { appearance } = look;
   // 창을 닫을 때 설정 파일 쓰기도 마친다.
-  useEffect(() => addCloseFlush(look.flush), [addCloseFlush, look.flush]);
+  useEffect(() => addCloseFlush(look.flush, look.stay), [addCloseFlush, look.flush, look.stay]);
   /** 편집기의 글자 자리를 다시 재야 하는 때: 테마나 값이 바뀌었다. */
   const layoutKey = `${appearance.dataTheme} ${JSON.stringify(appearance.vars)}`;
   /** 설정 창. 열려 있는 동안 뒤의 노트 화면은 닿지 않고(`inert`) 노트 단축키도 듣지 않는다. 편집기는 내리지 않는다. */
@@ -486,11 +486,14 @@ export default function App({ onDisconnected }: Props) {
         } finally {
           busy.current = false;
           disconnecting.current = false;
-          if (!done) setEditorLocked(false);
+          if (!done) {
+            setEditorLocked(false);
+            look.stay();
+          }
         }
         if (done) onDisconnected();
       }),
-    [ask, isAsking, flush, look.flush, onDisconnected],
+    [ask, isAsking, flush, look.flush, look.stay, onDisconnected],
   );
 
   // 앱 메뉴의 `설정…`(⌘,). 확인 창이 떠 있는 동안에는 듣지 않는다(키로 누른 것과 같다).
