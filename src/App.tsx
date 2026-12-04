@@ -10,6 +10,7 @@ import { Tree, type PurgeResult, type TreeLoad } from "./components/Tree";
 import { connection } from "./connect";
 import { Editor } from "./editor/Editor";
 import { SettingsDialog, type SettingsGroup } from "./components/settings/SettingsDialog";
+import { ThemePane } from "./components/settings/ThemePane";
 import { useSettings } from "./settings/useSettings";
 import { hasAppMenu, hasModKey, shortcutLabel } from "./platform";
 import { useNoteSession } from "./session/useNoteSession";
@@ -595,9 +596,13 @@ export default function App({ onDisconnected }: Props) {
       />
       {settingsOpen && (
         <SettingsDialog group={settingsGroup} onGroupChange={setSettingsGroup} onClose={closeSettings}>
-          <div className="set-h">
-            <h2>{{ theme: "테마", text: "글", screen: "화면" }[settingsGroup]}</h2>
-          </div>
+          {settingsGroup === "theme" ? (
+            <ThemePane look={look} ask={ask} disabled={look.broken} onSaveFailed={() => showToast("settingsSave")} />
+          ) : (
+            <div className="set-h">
+              <h2>{{ text: "글", screen: "화면" }[settingsGroup]}</h2>
+            </div>
+          )}
         </SettingsDialog>
       )}
       {session.toast && <Toast kind={session.toast.kind} id={session.toast.id} onClose={session.dismissToast} />}

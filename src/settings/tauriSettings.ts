@@ -1,4 +1,3 @@
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { call } from "../store/tauriStore";
 import type { JsonObject, SettingsStore, ThemeFile } from "./types";
 
@@ -15,10 +14,12 @@ export const tauriSettings: SettingsStore = {
   onWindowFocus(handler) {
     let unlisten: (() => void) | undefined;
     let stopped = false;
-    void getCurrentWindow()
-      .onFocusChanged(({ payload: focused }) => {
-        if (focused) handler();
-      })
+    void import("@tauri-apps/api/window")
+      .then(({ getCurrentWindow }) =>
+        getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+          if (focused) handler();
+        }),
+      )
       .then((off) => {
         if (stopped) off();
         else unlisten = off;

@@ -16,6 +16,8 @@ function text(request: ConfirmRequest): { title: string; detail: string; action:
         detail: `항목 ${request.count}개가 영구 삭제됩니다. 되돌릴 수 없습니다.`,
         action: "비우기",
       };
+    case "deleteTheme":
+      return { title: `'${request.name}' 테마를 삭제할까요?`, detail: "되돌릴 수 없습니다.", action: "삭제" };
     case "disconnect":
       // 노트가 남고 다시 연결할 수 있어 위험색을 쓰지 않는다(design.md).
       return {

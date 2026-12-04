@@ -72,7 +72,10 @@
 .theme-chip i:nth-child(2) { background: var(--color-surface); }
 .theme-chip i:nth-child(3) { background: var(--color-accent); }
 .theme-chip--system { grid-template-columns: repeat(2, 18px); }
+/* 시스템 설정 따르기: 밝음과 어두움의 틀 바탕 두 칸(칸마다 data-theme) */
+.theme-chip.theme-chip--system i { background: var(--color-bg); }
 .set-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-block-start: var(--space-5); }
+.set-actions--tight { padding-block-start: var(--space-2); }
 /* 새 테마 이름 입력 */
 .theme-new { display: grid; gap: var(--space-1); padding-block-start: var(--space-5); }
 .theme-new-row { display: flex; gap: var(--space-2); }
