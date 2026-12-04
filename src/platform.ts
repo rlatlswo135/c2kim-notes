@@ -9,3 +9,6 @@ export function hasModKey(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
 export function shortcutLabel(key: string): string {
   return isMac ? `⌘${key}` : `Ctrl+${key}`;
 }
+
+/** macOS 실제 앱은 앱 메뉴가 단축키(⌘, 등)를 받는다. 그때 화면은 같은 키를 다시 처리하지 않는다(열자마자 닫히지 않게). */
+export const hasAppMenu = isMac && "__TAURI_INTERNALS__" in window;

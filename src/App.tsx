@@ -9,8 +9,9 @@ import { Toast } from "./components/Toast";
 import { Tree, type PurgeResult, type TreeLoad } from "./components/Tree";
 import { connection } from "./connect";
 import { Editor } from "./editor/Editor";
+import { SettingsDialog, type SettingsGroup } from "./components/settings/SettingsDialog";
 import { useSettings } from "./settings/useSettings";
-import { hasModKey, shortcutLabel } from "./platform";
+import { hasAppMenu, hasModKey, shortcutLabel } from "./platform";
 import { useNoteSession } from "./session/useNoteSession";
 import { errorKind, store, type TreeNode } from "./store";
 import { baseName, noteStem, parentDir, remapPath } from "./store/rules";
@@ -120,6 +121,22 @@ export default function App({ onDisconnected }: Props) {
   const { appearance } = look;
   /** 편집기의 글자 자리를 다시 재야 하는 때: 테마나 값이 바뀌었다. */
   const layoutKey = `${appearance.dataTheme} ${JSON.stringify(appearance.vars)}`;
+  /** 설정 창. 열려 있는 동안 뒤의 노트 화면은 닿지 않고(`inert`) 노트 단축키도 듣지 않는다. 편집기는 내리지 않는다. */
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  /** 같은 실행 동안 다시 열면 마지막에 본 묶음이 보인다. */
+  const [settingsGroup, setSettingsGroup] = useState<SettingsGroup>("theme");
+  const focusEditor = useRef<(() => void) | null>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  /** 닫으면 열린 노트의 편집 영역(커서 자리 그대로), 열린 노트가 없으면 설정 버튼으로 포커스가 간다. */
+  const closeSettings = useCallback(() => {
+    flushSync(() => setSettingsOpen(false));
+    if (focusEditor.current) focusEditor.current();
+    else settingsButton.current?.focus();
+  }, []);
+  const toggleSettings = useCallback(() => {
+    if (settingsOpen) closeSettings();
+    else setSettingsOpen(true);
+  }, [settingsOpen, closeSettings]);
 
   /**
    * 파일 쪽 일을 한 뒤 목록을 다시 읽는다. 읽지 못하면 목록을 읽기 실패 상태로 두고 false다:
@@ -464,7 +481,15 @@ export default function App({ onDisconnected }: Props) {
       // 한글 입력 중에는 e.key가 ₩로 오므로 물리 키(e.code)도 본다.
       // 확인 창이 열려 있는 동안에는 단축키를 받지 않는다(창의 답을 먼저 받는다).
       if (confirmOpen || !hasModKey(e) || e.shiftKey || e.altKey) return;
-      if (e.key === "\\" || e.code === "Backslash") {
+      if (e.key === "," || e.code === "Comma") {
+        // macOS 실제 앱은 앱 메뉴의 `설정…`이 받는다.
+        if (hasAppMenu) return;
+        e.preventDefault();
+        toggleSettings();
+      } else if (settingsOpen) {
+        // 설정 창이 열려 있는 동안 노트 단축키는 듣지 않는다.
+        return;
+      } else if (e.key === "\\" || e.code === "Backslash") {
         e.preventDefault();
         toggleSide();
       } else if (e.key.toLowerCase() === "n" || e.code === "KeyN") {
@@ -474,7 +499,7 @@ export default function App({ onDisconnected }: Props) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleSide, createNote, confirmOpen]);
+  }, [toggleSide, createNote, confirmOpen, settingsOpen, toggleSettings]);
 
   return (
     <div
@@ -485,7 +510,7 @@ export default function App({ onDisconnected }: Props) {
       style={{ ...appearance.vars, "--side-w": `${sideWidthNow}px` } as CSSProperties}
     >
       <h1 className="visually-hidden">C2Kim Notes</h1>
-      <aside className="side">
+      <aside className="side" inert={settingsOpen}>
         <div className="side-head">
           <button type="button" className="btn btn--primary btn--block" onClick={() => void createNote()}>
             <span>새 노트</span>
@@ -528,7 +553,7 @@ export default function App({ onDisconnected }: Props) {
         />
       </aside>
       {/* 좁은 창에서는 CSS가 숨긴다. 목록을 접은 동안에는 없다 */}
-      {sideOpen && (
+      {sideOpen && !settingsOpen && (
         <SideResizer
           width={sideWidthNow}
           min={SIDE_WIDTH.min}
@@ -537,7 +562,7 @@ export default function App({ onDisconnected }: Props) {
           onReset={() => changeSideWidth(SIDE_WIDTH.default)}
         />
       )}
-      <main className="page">
+      <main className="page" inert={settingsOpen}>
         {doc && (
           <Editor
             key={doc.key}
@@ -546,6 +571,7 @@ export default function App({ onDisconnected }: Props) {
             label={`${doc.node.name} 본문`}
             readOnly={editorLocked}
             layoutKey={layoutKey}
+            focusRef={focusEditor}
             onChange={session.edit}
           />
         )}
@@ -562,7 +588,18 @@ export default function App({ onDisconnected }: Props) {
         notePath={doc?.node.path ?? null}
         noteName={doc?.node.name ?? null}
         saveStatus={session.status}
+        settingsOpen={settingsOpen}
+        onOpenSettings={toggleSettings}
+        settingsButtonRef={settingsButton}
+        inert={settingsOpen}
       />
+      {settingsOpen && (
+        <SettingsDialog group={settingsGroup} onGroupChange={setSettingsGroup} onClose={closeSettings}>
+          <div className="set-h">
+            <h2>{{ theme: "테마", text: "글", screen: "화면" }[settingsGroup]}</h2>
+          </div>
+        </SettingsDialog>
+      )}
       {session.toast && <Toast kind={session.toast.kind} id={session.toast.id} onClose={session.dismissToast} />}
       {session.confirm && (
         <ConfirmDialog key={session.confirmId} request={session.confirm} onResult={session.answerConfirm} />

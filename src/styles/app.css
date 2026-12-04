@@ -57,13 +57,16 @@ body { overflow: hidden; }
 .empty h2 { font-size: var(--text-lg); }
 .empty p { color: var(--color-text-2); font-size: var(--text-md); }
 
-/* 아래 상태 막대: 목록 접기, 열린 노트의 경로, 저장 상태 */
-.statusbar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding-inline: var(--space-1) var(--space-4); border-top: var(--border-width) solid var(--color-border); }
+/* 아래 상태 막대: 목록 접기, 열린 노트의 경로, 저장 상태, 설정 */
+.statusbar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding-inline: var(--space-1); border-top: var(--border-width) solid var(--color-border); }
 .path { display: flex; gap: var(--space-1); min-width: 0; color: var(--color-text-2); white-space: nowrap; }
 .path-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .path-name { flex: 0 2 auto; min-width: var(--space-8); overflow: hidden; text-overflow: ellipsis; color: var(--color-text); }
 .status { flex: none; margin-inline-start: auto; padding-inline-start: var(--space-4); color: var(--color-text-2); white-space: nowrap; }
 .status--danger { color: var(--color-danger); font-weight: var(--weight-medium); }
+/* 오른쪽 끝의 설정 버튼(저장 상태의 오른쪽). 창이 열려 있는 동안 눌린 모양 */
+.statusbar .status { padding-inline-end: var(--space-2); }
+.statusbar .btn--icon[aria-haspopup][aria-expanded="true"] { background: var(--color-bg-2); color: var(--color-text); }
 
 /* 좁은 창(48rem 미만): 목록과 편집 영역을 한 번에 하나만 보여 준다 */
 @media (max-width: 48rem) {

@@ -57,3 +57,18 @@ export function MoreIcon() {
     </svg>
   );
 }
+
+export function GearIcon() {
+  return (
+    <svg className="ico" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M8 1.75l1 1.6 1.85-.45.55 1.8 1.8.55-.45 1.85 1.6 1-1.6 1 .45 1.85-1.8.55-.55 1.8-1.85-.45-1 1.6-1-1.6-1.85.45-.55-1.8-1.8-.55.45-1.85-1.6-1 1.6-1-.45-1.85 1.8-.55.55-1.8 1.85.45z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <circle cx="8" cy="8" r="2.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}

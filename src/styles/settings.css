@@ -1,0 +1,120 @@
+/*
+ * 설정 창(S005): 노트 화면 위의 세 칸 창(묶음 | 항목 | 예시 글). 값은 design.md·preview.html의 S005 규칙을 옮겼다.
+ * 예시 글(.pv)은 편집 영역(editor.css)과 같은 변수로 그린다.
+ */
+
+/* 묶음 줄은 노트 목록의 줄 모양을 버튼에 입힌다 */
+.modal-nav button.row { border: 0; background: none; font-family: inherit; text-align: start; }
+@media (hover: hover) { .modal-nav button.row:not(.is-selected):hover { background: var(--color-bg-2); } }
+
+/* 설정 창: 노트 화면 위에 뜬다. 뒤는 막으로 덮인다 */
+.modal-scrim { position: absolute; z-index: 1000; inset: 0; display: grid; place-items: center; padding: var(--space-6); background: var(--color-scrim); }
+.modal { position: relative; display: grid; grid-template-columns: 200px minmax(0, 1fr); width: min(100%, 1080px); height: min(100%, 720px); overflow: hidden; border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-2); font-size: var(--text-sm); }
+.modal-nav { display: grid; align-content: start; gap: var(--space-2); min-width: 0; padding: var(--space-3) var(--space-2); border-inline-end: var(--border-width) solid var(--color-border); background: var(--color-bg); }
+.modal-title { padding: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.modal-nav ul { margin: 0; padding: 0; list-style: none; }
+.modal-main { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.modal-close { position: absolute; z-index: 2; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); border-color: transparent; background: var(--color-surface); }
+
+/* 항목 칸 */
+.set-body { grid-row: 2; min-height: 0; overflow-y: auto; scrollbar-color: var(--color-text-3) var(--color-surface); scroll-padding-block-start: var(--space-8); }
+.set-col { padding: var(--space-5) var(--space-5) var(--space-7); }
+.set-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); padding-block-end: var(--space-3); }
+.set-h h2 { font-size: var(--text-lg); }
+.set-changed { display: flex; align-items: center; gap: var(--space-1); color: var(--color-text-2); white-space: nowrap; }
+/* 구역으로 건너뛰는 줄: 칸 위쪽에 붙어 있다 */
+.set-jump { position: sticky; z-index: 1; inset-block-start: 0; display: flex; gap: var(--space-1); margin: 0 calc(var(--space-2) * -1) var(--space-4); padding-block: var(--space-2); border-bottom: var(--border-width) solid var(--color-border); background: var(--color-surface); }
+.set-jump .link-btn { font-size: var(--text-sm); }
+.set-jump .link-btn[aria-current="true"] { background: var(--color-surface-2); color: var(--color-text); font-weight: var(--weight-medium); }
+.set-sec { margin: var(--space-5) 0 0; padding-block-end: var(--space-2); font-size: var(--text-md); }
+.set-jump + .set-sec, .set-h + .set-sec { margin-block-start: 0; }
+.set-label-sm { margin: var(--space-5) 0 0; padding-block-end: var(--space-2); color: var(--color-text-2); font-size: var(--text-xs); line-height: var(--leading-tight); }
+.set-h + .set-label-sm, .set-banner + .set-label-sm { margin-block-start: 0; }
+.set-rows { margin: 0; padding: 0; list-style: none; border-top: var(--border-width) solid var(--color-border); }
+.set-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 40px; border-bottom: var(--border-width) solid var(--color-border); }
+.set-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-ctl { display: flex; align-items: center; gap: var(--space-2); }
+
+/* 입력: 높이 32px. 테두리는 흐린 글자색(바탕과 3:1 이상) */
+.input, .select { box-sizing: border-box; height: var(--row-h); padding: 0 var(--space-2); border: var(--border-width) solid var(--color-text-3); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); font-size: var(--text-sm); }
+.input { width: 128px; }
+.input::placeholder { color: var(--color-text-3); }
+.input--num { width: 72px; text-align: end; font-variant-numeric: tabular-nums; }
+.input--wide { width: 224px; }
+.input:focus-visible, .select:focus-visible, .swatch:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.input[aria-invalid="true"] { border-color: var(--color-danger); }
+.input:disabled, .select:disabled { border-color: var(--color-border); background: var(--color-surface-2); color: var(--color-text-3); cursor: default; }
+.unit { width: var(--space-6); color: var(--color-text-2); white-space: nowrap; }
+.select { width: 128px; cursor: pointer; }
+.swatch { flex: none; width: var(--row-h); height: var(--row-h); padding: 0; border: var(--border-width) solid var(--color-text-3); border-radius: var(--radius-sm); cursor: pointer; }
+.swatch--auto { border-style: dashed; }
+.swatch:disabled { cursor: default; }
+/* 둘 중 하나 고르기(노트 목록 위치) */
+.seg { display: inline-flex; padding: 2px; border: var(--border-width) solid var(--color-text-3); border-radius: var(--radius-sm); background: var(--color-surface-2); }
+.seg button { min-width: 64px; height: calc(var(--row-h) - 6px); padding: 0 var(--space-3); border: 0; border-radius: 2px; background: none; color: var(--color-text-2); font-size: var(--text-sm); cursor: pointer; }
+.seg button[aria-checked="true"] { background: var(--color-surface); color: var(--color-text); font-weight: var(--weight-medium); }
+/* 글자만 있는 작은 버튼: 기본값으로, 삭제, 모두 되돌리기, 건너뛰기 */
+.link-btn { min-height: var(--row-h); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-2); font-size: var(--text-xs); white-space: nowrap; cursor: pointer; }
+@media (hover: hover) { .link-btn:hover { background: var(--color-surface-2); color: var(--color-text); } }
+.link-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+
+/* 테마 목록 */
+.theme-list { margin: 0; padding: 0; list-style: none; }
+.theme-row { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-h); padding-inline: var(--space-2) var(--space-1); border-radius: var(--radius-sm); cursor: pointer; }
+@media (hover: hover) { .theme-row:hover { background: var(--color-surface-2); } }
+.theme-row[aria-checked="true"] { background: var(--color-select-bg); color: var(--color-select-text); font-weight: var(--weight-medium); }
+.theme-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radio { flex: none; box-sizing: border-box; width: 16px; height: 16px; border: 2px solid var(--color-text-2); border-radius: 50%; }
+.theme-row[aria-checked="true"] .radio { border: 5px solid var(--color-text); }
+/* 테마가 어떤 색인지 보이는 조각: 틀 바탕 | 종이 바탕 | 강조색 */
+.theme-chip { flex: none; display: grid; grid-template-columns: repeat(3, 12px); height: 20px; overflow: hidden; border: var(--border-width) solid var(--color-text-3); border-radius: var(--radius-sm); }
+.theme-chip i:nth-child(1) { background: var(--color-bg); }
+.theme-chip i:nth-child(2) { background: var(--color-surface); }
+.theme-chip i:nth-child(3) { background: var(--color-accent); }
+.theme-chip--system { grid-template-columns: repeat(2, 18px); }
+.set-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-block-start: var(--space-5); }
+/* 새 테마 이름 입력 */
+.theme-new { display: grid; gap: var(--space-1); padding-block-start: var(--space-5); }
+.theme-new-row { display: flex; gap: var(--space-2); }
+.theme-new .input { flex: 1; width: auto; height: var(--control-h); }
+.field-error { display: flex; align-items: center; gap: var(--space-1); margin: 0; color: var(--color-danger); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: var(--leading-tight); }
+.field-error .ico { flex: none; width: 12px; height: 12px; }
+
+/* 설정 파일을 읽지 못했을 때: 창 안 맨 위(항목과 예시 글 위)에 걸친다 */
+.set-banner { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-8) var(--space-3) var(--space-5); border-bottom: var(--border-width) solid var(--color-border); background: var(--color-surface-2); }
+.set-banner .ico { width: 16px; height: 16px; color: var(--color-danger); }
+.set-banner p { font-weight: var(--weight-medium); word-break: keep-all; }
+
+/* 예시 글: 편집 영역과 같은 변수로 그린다 */
+.pv { grid-row: 2; min-width: 0; min-height: 0; overflow-y: auto; border-inline-start: var(--border-width) solid var(--color-border); background: var(--color-surface); color: var(--color-text); font-family: var(--font-body); font-size: var(--editor-font-size); line-height: var(--editor-leading); letter-spacing: var(--editor-letter-spacing); scrollbar-color: var(--color-text-3) var(--color-surface); }
+.pv-doc { padding: var(--space-7) var(--space-6) var(--space-6); }
+.pv-h1, .pv-h2, .pv-h3 { margin: 0; color: var(--heading-color); font-family: var(--font-heading); line-height: var(--leading-tight); letter-spacing: var(--heading-letter-spacing); }
+.pv-h1 { padding-block-end: var(--space-2); font-size: var(--editor-h1-size); font-weight: var(--editor-h1-weight); }
+.pv-h2 { padding-block: var(--space-3); font-size: var(--editor-h2-size); font-weight: var(--editor-h2-weight); }
+.pv-h3 { padding-block: var(--space-3) var(--space-1); font-size: var(--editor-h3-size); font-weight: var(--editor-h3-weight); }
+.pv p { overflow-wrap: break-word; }
+.pv strong { font-weight: var(--weight-bold); }
+.pv-link { text-decoration: underline; text-decoration-color: var(--color-link-line); text-decoration-thickness: var(--link-underline); text-underline-offset: 0.2em; }
+.pv-strike { color: var(--strike-color); text-decoration-line: line-through; text-decoration-thickness: 1.5px; }
+.pv-icode { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--code-inline-size); letter-spacing: 0; }
+.pv-code { margin: var(--space-2) 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--code-block-size); letter-spacing: 0; white-space: pre; overflow-x: auto; }
+.pv-quote { margin: 0; padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--color-quote-line); color: var(--quote-color); }
+.pv-box { display: inline-block; width: 16px; height: 16px; margin-inline-end: var(--space-2); border: 2px solid var(--color-text-2); border-radius: var(--radius-sm); vertical-align: -0.15em; }
+.pv-box.is-on { position: relative; background: var(--color-text); border-color: var(--color-text); }
+.pv-box.is-on::after { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 3px; width: 5px; height: 9px; border: solid var(--color-surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+
+/* 좁은 창(48rem 미만): 창이 화면 전체를 쓴다. 분류는 위쪽 한 줄, 예시 글은 항목 위 */
+@media (max-width: 48rem) {
+  .modal-scrim { padding: 0; }
+  .modal { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); width: 100%; height: 100%; border-radius: 0; }
+  .modal-nav { grid-auto-flow: column; grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: var(--space-2) var(--space-7) var(--space-2) var(--space-2); border-inline-end: 0; border-bottom: var(--border-width) solid var(--color-border); }
+  .modal-nav ul { display: flex; gap: var(--space-1); overflow-x: auto; }
+  .modal-nav .row { width: auto; white-space: nowrap; }
+  .modal-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(120px, 36%) minmax(0, 1fr); }
+  .set-banner { grid-template-columns: auto minmax(0, 1fr); padding-inline-end: var(--space-5); }
+  .set-banner .set-ctl { grid-column: 1 / -1; }
+  .pv { grid-row: 2; border-inline-start: 0; border-bottom: var(--border-width) solid var(--color-border); }
+  .pv-doc { padding: var(--space-4); }
+  .set-body { grid-row: 3; }
+  .set-col { padding: var(--space-4) var(--space-4) var(--space-7); }
+}

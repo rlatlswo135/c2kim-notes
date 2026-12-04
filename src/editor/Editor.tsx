@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { Compartment, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, keymap } from "@codemirror/view";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
 
@@ -15,6 +15,8 @@ interface Props {
   readOnly: boolean;
   /** 설정으로 글자 크기·글꼴·줄간격 등이 바뀌면 달라지는 값. 바뀌면 글자 자리를 다시 잰다. */
   layoutKey: string;
+  /** 밖에서 편집 영역에 포커스를 돌려줄 때 쓴다(설정 창을 닫을 때). 커서 자리는 그대로다. */
+  focusRef: RefObject<(() => void) | null>;
   onChange: (content: string) => void;
 }
 
@@ -23,7 +25,7 @@ interface Props {
  * 노트 하나에 편집기 하나다: 다른 노트는 새로 만든 편집기로 연다(App이 `key`로 갈아 끼운다).
  * 문서를 같은 편집기에 갈아 끼우면 헤딩처럼 높이가 다른 줄을 다시 재지 않아 첫 클릭이 다른 줄로 가는 일이 있었다.
  */
-export function Editor({ initialContent, autoFocus, label, readOnly, layoutKey, onChange }: Props) {
+export function Editor({ initialContent, autoFocus, label, readOnly, layoutKey, focusRef, onChange }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -55,6 +57,7 @@ export function Editor({ initialContent, autoFocus, label, readOnly, layoutKey, 
       }),
     });
     viewRef.current = view;
+    focusRef.current = () => view.focus();
     if (autoFocus) view.focus();
     // 줄 높이는 그려진 뒤와 글꼴을 다 읽은 뒤에 다시 잰다.
     const remeasure = () => view.requestMeasure();
@@ -64,6 +67,7 @@ export function Editor({ initialContent, autoFocus, label, readOnly, layoutKey, 
       cancelAnimationFrame(frame);
       document.fonts?.removeEventListener("loadingdone", remeasure);
       viewRef.current = null;
+      focusRef.current = null;
       view.destroy();
     };
     // 편집기는 노트를 열 때 한 번 만든다. 내용 변화는 편집기 안에 있다.
