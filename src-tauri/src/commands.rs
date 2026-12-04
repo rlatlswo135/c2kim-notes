@@ -71,6 +71,21 @@ pub async fn move_entry(root: State<'_, VaultRoot>, path: String, dir: String) -
 }
 
 #[tauri::command]
+pub async fn list_trash(root: State<'_, VaultRoot>) -> CommandResult<Vec<TreeNode>> {
+    vault::list_trash(&root.0).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn trash_entry(root: State<'_, VaultRoot>, path: String) -> CommandResult<String> {
+    vault::trash_entry(&root.0, &path).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn restore_entry(root: State<'_, VaultRoot>, name: String, dir: String) -> CommandResult<String> {
+    vault::restore_entry(&root.0, &name, &dir).map_err(CommandError::from)
+}
+
+#[tauri::command]
 pub async fn purge_entry(root: State<'_, VaultRoot>, name: String) -> CommandResult<()> {
     vault::purge_entry(&root.0, &name).map_err(CommandError::from)
 }

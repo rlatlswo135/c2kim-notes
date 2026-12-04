@@ -409,6 +409,66 @@ fn trash_item(root: &Path, name: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+/// 휴지통의 항목: 목록과 같은 규칙(숨김·`.md`가 아닌 파일·링크는 빠진다). 경로는 `.trash` 기준이다. 휴지통이 없으면 빈 목록.
+pub fn list_trash(root: &Path) -> io::Result<Vec<TreeNode>> {
+    match trash_dir(root)? {
+        Some(dir) => read_dir_sorted(&dir, ""),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// 목록의 노트·폴더를 원래 폴더 구조 없이 휴지통 바로 아래로 옮기고, 휴지통 안의 이름을 돌려준다.
+/// 휴지통은 처음 지울 때 만든다. 같은 이름(NFC·대소문자 무시, 숨김 포함)이 있으면 `메모 2`·`메모 2.md` …로 번호를 붙이고 덮어쓰지 않는다.
+pub fn trash_entry(root: &Path, rel: &str) -> io::Result<String> {
+    let (src, file_name) = resolve_entry(root, rel)?;
+    let dir = match trash_dir(root)? {
+        Some(dir) => dir,
+        None => {
+            match fs::create_dir(root.join(TRASH_DIR)) {
+                Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+                _ => {}
+            }
+            trash_dir(root)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?
+        }
+    };
+    // 노트는 확장자 앞에 번호를 붙인다(resolve_entry가 노트만 통과시키므로 확장자가 있다).
+    let (stem, ext) = match file_name.rsplit_once('.') {
+        Some((stem, ext)) if !src.is_dir() => (stem, format!(".{ext}")),
+        _ => (file_name.as_str(), String::new()),
+    };
+    for n in 1..=9999 {
+        let name = if n == 1 { file_name.clone() } else { format!("{stem} {n}{ext}") };
+        if name_taken(&dir, &name, None)? {
+            continue;
+        }
+        match rename_no_replace(&src, &dir.join(&name)) {
+            Ok(()) => return Ok(name),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(already_exists())
+}
+
+/// 휴지통 바로 아래 항목(`name`)을 `dest_dir`(최상위는 빈 문자열)로 되살리고 새 경로를 돌려준다.
+/// 대상에 같은 이름이 있으면 `AlreadyExists`이고 휴지통에 그대로 둔다. 덮어쓰지 않는다.
+pub fn restore_entry(root: &Path, name: &str, dest_dir: &str) -> io::Result<String> {
+    let src = trash_item(root, name)?;
+    let meta = fs::symlink_metadata(&src)?;
+    if !(meta.is_dir() || (meta.is_file() && note_stem(name).is_some())) {
+        return Err(invalid_path());
+    }
+    let dest = resolve(root, dest_dir, false)?;
+    if !dest.is_dir() {
+        return Err(invalid_path());
+    }
+    if name_taken(&dest, name, None)? {
+        return Err(already_exists());
+    }
+    rename_no_replace(&src, &dest.join(name))?;
+    Ok(join_rel(dest_dir, name))
+}
+
 /// 휴지통 바로 아래 항목 하나를 영구히 지운다. 폴더는 안의 것과 함께, 링크는 따라가지 않고 링크만 지운다.
 pub fn purge_entry(root: &Path, name: &str) -> io::Result<()> {
     remove_any(&trash_item(root, name)?)
@@ -1133,6 +1193,166 @@ mod file_tests {
         assert_eq!(move_entry(&root, "링크 폴더", "일상").unwrap_err().kind(), io::ErrorKind::InvalidInput);
         assert_eq!(move_entry(&root, "링크.md", "일상").unwrap_err().kind(), io::ErrorKind::InvalidInput);
         assert_eq!(fs::read(t.path().join("밖.md")).unwrap(), b"secret");
+    }
+
+    fn tree_names(nodes: &[TreeNode]) -> Vec<String> {
+        nodes
+            .iter()
+            .map(|n| match n {
+                TreeNode::Folder { name, .. } => format!("{name}/"),
+                TreeNode::Note { name, .. } => name.clone(),
+            })
+            .collect()
+    }
+
+    fn trash_names(root: &Path) -> Vec<String> {
+        let mut names: Vec<_> =
+            fs::read_dir(root.join(".trash")).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn trash_moves_note_and_folder_flat_with_their_bytes() {
+        let t = TempDir::new();
+        t.file("시작하기.md", b"welcome");
+        t.file("개발/rust/소유권.md", b"own");
+        t.file("개발/그림.png", b"png");
+        t.file("일상/장보기.MD", b"milk\r\n");
+
+        assert_eq!(trash_entry(t.path(), "시작하기.md").unwrap(), "시작하기.md");
+        assert_eq!(trash_entry(t.path(), "일상/장보기.MD").unwrap(), "장보기.MD");
+        assert_eq!(trash_entry(t.path(), "개발").unwrap(), "개발");
+        assert_eq!(fs::read(t.path().join(".trash/시작하기.md")).unwrap(), b"welcome");
+        assert_eq!(fs::read(t.path().join(".trash/장보기.MD")).unwrap(), b"milk\r\n");
+        assert_eq!(fs::read(t.path().join(".trash/개발/rust/소유권.md")).unwrap(), b"own");
+        assert_eq!(fs::read(t.path().join(".trash/개발/그림.png")).unwrap(), b"png");
+        assert!(!t.path().join("시작하기.md").exists() && !t.path().join("개발").exists());
+        // 지운 것은 목록에 보이지 않는다.
+        assert_eq!(tree_names(&list_tree(t.path()).unwrap()), ["일상/"]);
+    }
+
+    #[test]
+    fn trash_numbers_same_names_and_never_overwrites() {
+        let t = TempDir::new();
+        t.file(".trash/읽을 것.md", b"first");
+        t.file(".trash/.메모", b"hidden");
+        t.file("읽을 것.md", b"second");
+        t.file("일상/읽을 것.md", b"third");
+        t.file("메모/안.md", b"in");
+        t.file("NOTE.md", b"upper");
+        t.file(".trash/note.md", b"lower");
+        // NFD로 적힌 같은 이름(같은 폴더에 NFC 이름과 함께 두면 macOS에서는 한 파일이다)
+        t.file("개발/\u{110B}\u{1175}\u{11B0}\u{110B}\u{1173}\u{11AF} \u{1100}\u{1165}\u{11BA}.md", b"nfd");
+
+        assert_eq!(trash_entry(t.path(), "읽을 것.md").unwrap(), "읽을 것 2.md");
+        assert_eq!(trash_entry(t.path(), "일상/읽을 것.md").unwrap(), "읽을 것 3.md");
+        // 폴더 `메모`와 숨김 파일 `.메모`는 다른 이름이다.
+        assert_eq!(trash_entry(t.path(), "메모").unwrap(), "메모");
+        assert_eq!(trash_entry(t.path(), "NOTE.md").unwrap(), "NOTE 2.md");
+        let nfd = "\u{110B}\u{1175}\u{11B0}\u{110B}\u{1173}\u{11AF} \u{1100}\u{1165}\u{11BA}";
+        assert_eq!(trash_entry(t.path(), &format!("개발/{nfd}.md")).unwrap(), format!("{nfd} 4.md"));
+        assert_eq!(fs::read(t.path().join(".trash/읽을 것.md")).unwrap(), b"first");
+        assert_eq!(fs::read(t.path().join(".trash/읽을 것 2.md")).unwrap(), b"second");
+        assert_eq!(fs::read(t.path().join(".trash/읽을 것 3.md")).unwrap(), b"third");
+        assert_eq!(fs::read(t.path().join(".trash/note.md")).unwrap(), b"lower");
+        assert_eq!(fs::read(t.path().join(".trash/NOTE 2.md")).unwrap(), b"upper");
+    }
+
+    #[test]
+    fn trash_list_follows_the_list_rules_with_trash_relative_paths() {
+        let t = TempDir::new();
+        assert!(list_trash(t.path()).unwrap().is_empty());
+        t.file(".trash/읽을 것.md", b"");
+        t.file(".trash/rust/소유권.md", b"");
+        t.file(".trash/rust/그림.png", b"");
+        t.file(".trash/.DS_Store", b"");
+        t.file(".trash/메모.txt", b"");
+        let tree = list_trash(t.path()).unwrap();
+        assert_eq!(tree_names(&tree), ["rust/", "읽을 것"]);
+        let TreeNode::Folder { path, children, .. } = &tree[0] else { panic!("folder") };
+        assert_eq!(path, "rust");
+        assert_eq!(children, &vec![TreeNode::Note { name: "소유권".into(), path: "rust/소유권.md".into() }]);
+    }
+
+    #[test]
+    fn restore_moves_back_into_any_folder_and_never_overwrites() {
+        let t = TempDir::new();
+        t.file(".trash/장보기.md", b"milk");
+        t.file(".trash/rust/소유권.md", b"own");
+        t.file(".trash/읽을 것 2.md", b"second");
+        t.file("일상/장보기.md", b"new one");
+        t.dir("개발");
+
+        assert_eq!(restore_entry(t.path(), "장보기.md", "일상").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(t.path().join(".trash/장보기.md")).unwrap(), b"milk");
+        assert_eq!(fs::read(t.path().join("일상/장보기.md")).unwrap(), b"new one");
+
+        assert_eq!(restore_entry(t.path(), "장보기.md", "").unwrap(), "장보기.md");
+        assert_eq!(restore_entry(t.path(), "rust", "개발").unwrap(), "개발/rust");
+        assert_eq!(restore_entry(t.path(), "읽을 것 2.md", "일상").unwrap(), "일상/읽을 것 2.md");
+        assert_eq!(fs::read(t.path().join("장보기.md")).unwrap(), b"milk");
+        assert_eq!(fs::read(t.path().join("개발/rust/소유권.md")).unwrap(), b"own");
+        assert!(trash_names(t.path()).is_empty());
+    }
+
+    #[test]
+    fn restore_refuses_bad_names_and_destinations() {
+        let t = TempDir::new();
+        t.file(".trash/메모.md", b"memo");
+        t.file(".trash/폴더/안.md", b"in");
+        t.file(".trash/그림.png", b"png");
+        t.dir("일상");
+        for (name, dir) in [
+            ("폴더/안.md", ""),
+            ("../메모.md", ""),
+            ("", ""),
+            ("..", ""),
+            ("그림.png", ""),
+            ("없음.md", ""),
+            ("메모.md", ".."),
+            ("메모.md", ".trash"),
+            ("메모.md", ".trash/폴더"),
+            ("메모.md", "없는 폴더"),
+        ] {
+            assert!(restore_entry(t.path(), name, dir).is_err(), "{name} → {dir}");
+        }
+        assert_eq!(trash_names(t.path()), ["그림.png", "메모.md", "폴더"]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn trash_and_restore_refuse_a_trash_that_is_a_link_or_a_file() {
+        let t = TempDir::new();
+        let root = t.path().join("vault");
+        t.file("밖/메모.md", b"outside");
+        t.file("vault/시작하기.md", b"welcome");
+        std::os::unix::fs::symlink(t.path().join("밖"), root.join(".trash")).unwrap();
+        assert!(trash_entry(&root, "시작하기.md").is_err());
+        assert!(restore_entry(&root, "메모.md", "").is_err());
+        assert!(list_trash(&root).is_err());
+        assert_eq!(fs::read(root.join("시작하기.md")).unwrap(), b"welcome");
+        assert_eq!(fs::read(t.path().join("밖/메모.md")).unwrap(), b"outside");
+
+        let t = TempDir::new();
+        t.file(".trash", b"file");
+        t.file("시작하기.md", b"welcome");
+        assert!(trash_entry(t.path(), "시작하기.md").is_err());
+        assert_eq!(fs::read(t.path().join("시작하기.md")).unwrap(), b"welcome");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn trash_refuses_links_and_trash_listing_skips_them() {
+        let t = TempDir::new();
+        let root = t.path().join("vault");
+        t.file("밖.md", b"secret");
+        fs::create_dir_all(root.join(".trash")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("밖.md"), root.join("링크.md")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("밖.md"), root.join(".trash/링크.md")).unwrap();
+        assert!(trash_entry(&root, "링크.md").is_err());
+        assert!(list_trash(&root).unwrap().is_empty());
+        assert!(restore_entry(&root, "링크.md", "").is_err());
     }
 
     #[test]
