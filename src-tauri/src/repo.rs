@@ -263,22 +263,120 @@ fn commit_welcome(repo: &Repository, target: &Target) -> io::Result<git2::Oid> {
     Ok(first)
 }
 
-/// 확인한 첫 커밋(`first`)을 원격 `main`에 올린다. 확인한 뒤 `main`이 다른 커밋을 가리키게 돼도 그 커밋만 간다:
-/// 이번만 쓰는 새 참조에 그 커밋을 박아 올리고 지운다. 이미 있는 참조는 덮거나 지우지 않는다.
-/// 올렸는데 그 참조를 지우지 못했으면 따로 실패로 알린다(다음 준비는 원격에 커밋이 있어 아무것도 올리지 않는다).
+/// 확인한 첫 커밋(`first`)을 원격 `main`에 올린다(다음 준비는 원격에 커밋이 있어 아무것도 올리지 않는다).
 fn push_first(repo: &Repository, target: &Target, first: git2::Oid) -> io::Result<()> {
+    push_pinned(repo, target, first, "first-commit")
+}
+
+/// 커밋 하나(`commit`)를 원격 `main`에 올린다. 확인한 뒤 `main`이 다른 커밋을 가리키게 돼도 그 커밋만 간다:
+/// 이번만 쓰는 새 참조에 그 커밋을 박아 올리고 지운다. 이미 있는 참조는 덮거나 지우지 않는다. 강제로 덮어쓰지 않는다.
+/// 올렸는데 그 참조를 지우지 못했으면 따로 실패로 알린다.
+fn push_pinned(repo: &Repository, target: &Target, commit: git2::Oid, label: &str) -> io::Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let pinned_name = loop {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let name = format!("refs/c2kim/first-commit-{}-{n}", std::process::id());
+        let name = format!("refs/c2kim/{label}-{}-{n}", std::process::id());
         if repo.find_reference(&name).is_err() {
             break name;
         }
     };
-    let mut pinned = repo.reference(&pinned_name, first, false, "첫 커밋 올리기").map_err(git_error)?;
+    let mut pinned = repo.reference(&pinned_name, commit, false, "커밋 올리기").map_err(git_error)?;
     let pushed = push_ref(repo, target, &pinned_name);
-    let cleaned = pinned.delete().map_err(|e| io::Error::other(format!("첫 커밋을 올리고 임시 참조를 지우지 못했다: {}", e.message())));
+    let cleaned = pinned.delete().map_err(|e| io::Error::other(format!("커밋을 올리고 임시 참조를 지우지 못했다: {}", e.message())));
     pushed.and(cleaned)
+}
+
+/// 합친 노트의 커밋 메시지.
+const IMPORT_MESSAGE: &str = "이 Mac의 노트 가져오기";
+
+/// 합친 노트를 담은 커밋. 되돌리기·올리기에 쓴다.
+#[derive(Debug)]
+pub struct Import {
+    pub commit: git2::Oid,
+    parent: git2::Oid,
+    /// 커밋에 담은 파일의 인덱스 항목이 커밋 전에 어땠는지(없었으면 None).
+    index_before: Vec<(String, Option<git2::IndexEntry>)>,
+}
+
+/**
+ * 노트 폴더(`folder`, `main`이 지금 가지인 저장소)에 이번에 복사한 파일(`files`, 폴더 기준 `/` 경로)만 담은 커밋을 `main`에 만든다.
+ * 메시지는 `이 Mac의 노트 가져오기`, 만든 사람은 그 계정. 트리는 저장소의 인덱스가 아니라 `main`의 트리에 그 파일들을 더해 직접 만든다:
+ * 전부터 있던 올리지 않은 변경(스테이징 포함)은 커밋에 섞이지 않고 그대로 남는다. 그다음 인덱스의 그 파일 자리만 커밋에 맞춘다.
+ */
+pub fn commit_import(folder: &Path, files: &[String], target: &Target) -> io::Result<Import> {
+    let repo = Repository::open(folder).map_err(git_error)?;
+    let head = repo.head().map_err(git_error)?;
+    if head.name().ok() != Some(MAIN) {
+        return Err(io::Error::other("main이 아닌 가지에는 합친 노트를 커밋하지 않는다"));
+    }
+    let parent = head.peel_to_commit().map_err(git_error)?;
+    let mut staged = git2::Index::new().map_err(git_error)?;
+    staged.read_tree(&parent.tree().map_err(git_error)?).map_err(git_error)?;
+    for file in files {
+        let bytes = fs::read(folder.join(file))?;
+        let blob = repo.blob(&bytes).map_err(git_error)?;
+        staged.add(&index_entry(file, blob, bytes.len())).map_err(git_error)?;
+    }
+    let tree = repo.find_tree(staged.write_tree_to(&repo).map_err(git_error)?).map_err(git_error)?;
+    let who = Signature::now(target.login, target.email).map_err(git_error)?;
+    // `main`이 그사이 다른 커밋으로 옮겨졌으면 libgit2가 거절한다(부모가 가지 끝이어야 한다).
+    let commit = repo.commit(Some(MAIN), &who, &who, IMPORT_MESSAGE, &tree, &[&parent]).map_err(git_error)?;
+
+    let mut index = repo.index().map_err(git_error)?;
+    let index_before = files.iter().map(|f| (f.clone(), index.get_path(Path::new(f), 0))).collect();
+    let import = Import { commit, parent: parent.id(), index_before };
+    let updated = files.iter().try_for_each(|f| index.add_path(Path::new(f))).and_then(|()| index.write());
+    if let Err(e) = updated {
+        undo_import(folder, &import);
+        return Err(git_error(e));
+    }
+    Ok(import)
+}
+
+fn index_entry(path: &str, id: git2::Oid, len: usize) -> git2::IndexEntry {
+    let zero = git2::IndexTime::new(0, 0);
+    git2::IndexEntry {
+        ctime: zero,
+        mtime: zero,
+        dev: 0,
+        ino: 0,
+        mode: 0o100644,
+        uid: 0,
+        gid: 0,
+        file_size: len as u32,
+        id,
+        flags: path.len().min(0xfff) as u16,
+        flags_extended: 0,
+        path: path.as_bytes().to_vec(),
+    }
+}
+
+/// 합친 노트의 커밋을 되돌린다: `main`이 아직 그 커밋이면 부모로, 인덱스의 그 파일 자리는 커밋 전으로. 파일은 `merge::undo`가 지운다.
+pub fn undo_import(folder: &Path, import: &Import) {
+    let Ok(repo) = Repository::open(folder) else { return };
+    let _ = repo.reference_matching(MAIN, import.parent, true, import.commit, "합친 노트 되돌리기");
+    let Ok(mut index) = repo.index() else { return };
+    for (path, before) in &import.index_before {
+        let _ = match before {
+            Some(entry) => index.add(entry),
+            None => index.remove_path(Path::new(path)),
+        };
+    }
+    let _ = index.write();
+}
+
+/// 합친 노트의 커밋을 원격 `main`에 올린다. 원격 `main`이 그 커밋의 부모일 때만(방금 만든 커밋 하나만 가게) 올리고,
+/// 원격이 앞서 있거나 다르면 아무것도 보내지 않고 실패한다. 통신과 토큰은 확인한 주소로만 간다.
+pub fn push_import(folder: &Path, import: &Import, target: &Target) -> io::Result<()> {
+    let repo = Repository::open(folder).map_err(git_error)?;
+    let mut remote = checked_remote(&repo, target)?;
+    let connection = remote.connect_auth(Direction::Fetch, Some(callbacks(target)), None).map_err(git_error)?;
+    let remote_main = connection.list().map_err(git_error)?.iter().find(|h| h.name() == MAIN).map(|h| h.oid());
+    drop(connection);
+    if remote_main != Some(import.parent) {
+        return Err(io::Error::other("원격 main이 합친 커밋의 부모가 아니라 올리지 않는다"));
+    }
+    push_pinned(&repo, target, import.commit, "import")
 }
 
 fn push_ref(repo: &Repository, target: &Target, local: &str) -> io::Result<()> {
@@ -601,6 +699,115 @@ mod tests {
         assert!(prepare(&target(&base, remote.to_str().unwrap())).is_err());
         assert!(git2::Repository::open_bare(&remote).unwrap().find_reference("refs/heads/main").is_err());
         assert_eq!(fs::read_to_string(folder.join("시작하기.md")).unwrap(), "비밀 메모");
+    }
+
+    fn main_of(remote: &Path) -> git2::Oid {
+        git2::Repository::open_bare(remote).unwrap().refname_to_id("refs/heads/main").unwrap()
+    }
+
+    #[test]
+    fn the_import_commit_holds_only_the_copied_files_and_is_pushed_as_the_next_commit() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        remote_with_commit(&remote, &[("메모.md", "원격")]);
+        let base = t.path().join("C2Kim Notes");
+        let to = target(&base, remote.to_str().unwrap());
+        let folder = prepare(&to).unwrap();
+        // 전부터 있던 올리지 않은 변경: 스테이징한 파일과 그냥 둔 파일.
+        let repo = git2::Repository::open(&folder).unwrap();
+        fs::write(folder.join("스테이징.md"), "s").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("스테이징.md")).unwrap();
+        index.write().unwrap();
+        fs::write(folder.join("올리지 않은.md"), "u").unwrap();
+        // 이번에 복사한 파일.
+        t.file("C2Kim Notes/octocat/vaults-test/개발/가져온.md", "가져옴".as_bytes());
+        let before = main_of(&remote);
+
+        let import = commit_import(&folder, &["개발/가져온.md".to_string()], &to).unwrap();
+        let commit = repo.find_commit(import.commit).unwrap();
+        assert_eq!(commit.message().ok(), Some("이 Mac의 노트 가져오기"));
+        assert_eq!(commit.author().name().ok(), Some("octocat"));
+        assert_eq!(commit.parent_id(0).unwrap(), before);
+        let tree = commit.tree().unwrap();
+        assert!(tree.get_path(Path::new("메모.md")).is_ok());
+        assert!(tree.get_path(Path::new("개발/가져온.md")).is_ok());
+        assert!(tree.get_path(Path::new("스테이징.md")).is_err());
+        assert!(tree.get_path(Path::new("올리지 않은.md")).is_err());
+        // 전부터 스테이징한 것은 그대로 스테이징돼 있고, 가져온 파일은 깨끗하다.
+        let status = |p: &str| repo.status_file(Path::new(p)).unwrap();
+        assert_eq!(status("스테이징.md"), git2::Status::INDEX_NEW);
+        assert_eq!(status("개발/가져온.md"), git2::Status::CURRENT);
+
+        push_import(&folder, &import, &to).unwrap();
+        assert_eq!(main_of(&remote), import.commit);
+        assert_eq!(commit_count(&remote), 2);
+    }
+
+    #[test]
+    fn the_import_is_not_pushed_when_the_remote_moved_or_more_commits_would_go() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        remote_with_commit(&remote, &[("메모.md", "원격")]);
+        let base = t.path().join("C2Kim Notes");
+        let to = target(&base, remote.to_str().unwrap());
+        let folder = prepare(&to).unwrap();
+        // 다른 Mac이 그사이 올렸다.
+        let other = t.path().join("other");
+        let other_repo = git2::Repository::clone(remote.to_str().unwrap(), &other).unwrap();
+        fs::write(other.join("다른.md"), "d").unwrap();
+        let mut index = other_repo.index().unwrap();
+        index.add_path(Path::new("다른.md")).unwrap();
+        let tree = other_repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let who = git2::Signature::now("other", "o@example.com").unwrap();
+        let head = other_repo.head().unwrap().peel_to_commit().unwrap();
+        other_repo.commit(Some("HEAD"), &who, &who, "다른 Mac", &tree, &[&head]).unwrap();
+        other_repo.find_remote("origin").unwrap().push(&["refs/heads/main:refs/heads/main"], None).unwrap();
+        let ahead = main_of(&remote);
+
+        t.file("C2Kim Notes/octocat/vaults-test/가져온.md", b"g");
+        let import = commit_import(&folder, &["가져온.md".to_string()], &to).unwrap();
+        assert!(push_import(&folder, &import, &to).is_err());
+        assert_eq!(main_of(&remote), ahead);
+        // 로컬의 커밋과 파일은 남는다.
+        let repo = git2::Repository::open(&folder).unwrap();
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), import.commit);
+        assert!(folder.join("가져온.md").is_file());
+
+        // 로컬에 올리지 않은 커밋이 앞에 있으면 그것까지 가게 되므로 올리지 않는다.
+        let t2 = TempDir::new();
+        let remote2 = t2.path().join("remote.git");
+        remote_with_commit(&remote2, &[("메모.md", "원격")]);
+        let base2 = t2.path().join("C2Kim Notes");
+        let to2 = target(&base2, remote2.to_str().unwrap());
+        let folder2 = prepare(&to2).unwrap();
+        t2.file("C2Kim Notes/octocat/vaults-test/a.md", b"a");
+        commit_import(&folder2, &["a.md".to_string()], &to2).unwrap();
+        t2.file("C2Kim Notes/octocat/vaults-test/b.md", b"b");
+        let second = commit_import(&folder2, &["b.md".to_string()], &to2).unwrap();
+        let before = main_of(&remote2);
+        assert!(push_import(&folder2, &second, &to2).is_err());
+        assert_eq!(main_of(&remote2), before);
+    }
+
+    #[test]
+    fn undoing_the_import_puts_the_folder_back_as_it_was() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        remote_with_commit(&remote, &[("메모.md", "원격")]);
+        let base = t.path().join("C2Kim Notes");
+        let to = target(&base, remote.to_str().unwrap());
+        let folder = prepare(&to).unwrap();
+        let repo = git2::Repository::open(&folder).unwrap();
+        let before = repo.refname_to_id("refs/heads/main").unwrap();
+
+        t.file("C2Kim Notes/octocat/vaults-test/가져온.md", b"g");
+        let import = commit_import(&folder, &["가져온.md".to_string()], &to).unwrap();
+        undo_import(&folder, &import);
+        fs::remove_file(folder.join("가져온.md")).unwrap();
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), before);
+        assert!(repo.index().unwrap().get_path(Path::new("가져온.md"), 0).is_none());
+        assert!(repo.statuses(None).unwrap().is_empty());
     }
 
     #[test]
