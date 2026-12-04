@@ -1,10 +1,11 @@
 /*
- * 편집 영역: CodeMirror 위의 라이브 프리뷰 꾸밈. 크기·줄간격·폭은 --editor-* 변수만 쓴다(뒤 스토리의 서식 설정).
+ * 편집 영역: CodeMirror 위의 라이브 프리뷰 꾸밈. 크기·줄간격·폭·서식은 tokens.css의 편집 영역 변수만 쓴다(설정이 덮어쓴다).
+ * 설정 창의 예시 글(settings.css의 .pv)도 같은 변수로 그린다.
  * CodeMirror가 실행 중에 넣는 기본 스타일보다 앞서도록 선택자를 .page .cm-editor로 시작한다.
  */
 
 .editor-host { min-height: 100%; }
-.page .cm-editor { min-height: 100%; background: var(--color-surface); color: var(--color-text); font-family: var(--font-body); font-size: var(--editor-font-size); line-height: var(--editor-leading); }
+.page .cm-editor { min-height: 100%; background: var(--color-surface); color: var(--color-text); font-family: var(--font-body); font-size: var(--editor-font-size); line-height: var(--editor-leading); letter-spacing: var(--editor-letter-spacing); }
 .page .cm-editor.cm-focused { outline: none; }
 .page .cm-editor .cm-scroller { overflow: visible; font-family: inherit; line-height: inherit; }
 .page .cm-editor .cm-content { box-sizing: content-box; max-width: var(--editor-measure); margin-inline: auto; padding: var(--space-6) var(--editor-pad-x) var(--space-8); caret-color: var(--color-caret); }
@@ -17,14 +18,14 @@
 .page .cm-editor .cm-md-mark { color: var(--color-mark); font-weight: var(--weight-normal); font-style: normal; text-decoration: none; }
 
 /* 헤딩: 커서가 있든 없든 같은 크기·여백 */
-.page .cm-editor .cm-h1, .page .cm-editor .cm-h2, .page .cm-editor .cm-h3, .page .cm-editor .cm-h4 { font-family: var(--font-heading); font-weight: var(--weight-bold); line-height: var(--leading-tight); }
-.page .cm-editor .cm-h1 { padding-block: var(--space-5) var(--space-2); font-size: var(--editor-h1-size); }
-.page .cm-editor .cm-h2 { padding-block: var(--space-3) var(--space-3); font-size: var(--editor-h2-size); }
-.page .cm-editor .cm-h3 { padding-block: var(--space-3) var(--space-1); font-size: var(--editor-h3-size); }
-.page .cm-editor .cm-h4 { padding-block: var(--space-2) 0; font-size: var(--editor-h4-size); }
+.page .cm-editor .cm-h1, .page .cm-editor .cm-h2, .page .cm-editor .cm-h3, .page .cm-editor .cm-h4 { color: var(--heading-color); font-family: var(--font-heading); line-height: var(--leading-tight); letter-spacing: var(--heading-letter-spacing); }
+.page .cm-editor .cm-h1 { padding-block: var(--space-5) var(--space-2); font-size: var(--editor-h1-size); font-weight: var(--editor-h1-weight); }
+.page .cm-editor .cm-h2 { padding-block: var(--space-3) var(--space-3); font-size: var(--editor-h2-size); font-weight: var(--editor-h2-weight); }
+.page .cm-editor .cm-h3 { padding-block: var(--space-3) var(--space-1); font-size: var(--editor-h3-size); font-weight: var(--editor-h3-weight); }
+.page .cm-editor .cm-h4 { padding-block: var(--space-2) 0; font-size: var(--editor-h4-size); font-weight: var(--editor-h4-weight); }
 
-/* 코드블록: 줄마다 배경, 첫 줄·끝 줄에 모서리와 안쪽 여백. 블록 위아래 8px 간격은 .cm-code-gap 위젯(줄의 margin은 쓰지 않는다) */
-.page .cm-editor .cm-code { padding-inline: var(--space-4); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--text-sm); }
+/* 코드블록: 줄마다 배경, 첫 줄·끝 줄에 모서리와 안쪽 여백. 블록 위아래 8px 간격은 .cm-code-gap 위젯(줄의 margin은 쓰지 않는다). 코드는 본문 자간을 따르지 않는다 */
+.page .cm-editor .cm-code { padding-inline: var(--space-4); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--code-block-size); letter-spacing: 0; }
 .page .cm-editor .cm-code-gap { height: var(--space-2); }
 .page .cm-editor .cm-hidden-line { height: 0; }
 .page .cm-editor .cm-code-first { padding-block-start: var(--space-3); border-start-start-radius: var(--radius-sm); border-start-end-radius: var(--radius-sm); }
@@ -39,13 +40,13 @@
 .page .cm-editor .cm-box[aria-checked="true"] { background: var(--color-text); border-color: var(--color-text); }
 .page .cm-editor .cm-box[aria-checked="true"]::after { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 3px; width: 5px; height: 9px; border: solid var(--color-surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 
-/* 인용: 왼쪽 2px 선과 보조 글자색. 구분선: 1px */
-.page .cm-editor .cm-quote { padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--color-border); color: var(--color-text-2); }
+/* 인용: 왼쪽 2px 선과 인용 글자색. 구분선: 1px */
+.page .cm-editor .cm-quote { padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--color-quote-line); color: var(--quote-color); }
 .page .cm-editor .cm-hr { display: inline-block; width: 100%; vertical-align: middle; border-top: var(--border-width) solid var(--color-border); }
 
-/* 인라인: 굵게·기울임·취소선(보조 글자색, 선 1.5px)·인라인 코드·링크(밑줄 색만) */
+/* 인라인: 굵게·기울임·취소선(취소선 글자색, 선 1.5px)·인라인 코드·링크(밑줄 색·굵기) */
 .page .cm-editor .cm-strong { font-weight: var(--weight-bold); }
 .page .cm-editor .cm-em { font-style: italic; }
-.page .cm-editor .cm-strike { color: var(--color-text-2); text-decoration-line: line-through; text-decoration-thickness: 1.5px; }
-.page .cm-editor .cm-inline-code { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--text-sm); }
-.page .cm-editor .cm-link { text-decoration: underline; text-decoration-color: var(--color-link-line); text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+.page .cm-editor .cm-strike { color: var(--strike-color); text-decoration-line: line-through; text-decoration-thickness: 1.5px; }
+.page .cm-editor .cm-inline-code { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--code-inline-size); letter-spacing: 0; }
+.page .cm-editor .cm-link { text-decoration: underline; text-decoration-color: var(--color-link-line); text-decoration-thickness: var(--link-underline); text-underline-offset: 0.2em; }

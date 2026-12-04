@@ -5,8 +5,10 @@
  * 규칙
  * - 색과 글꼴은 아래 역할 변수로만 쓴다. 화면 CSS에 색 값(#hex, rgb, oklch)이나 글꼴 이름을 직접 쓰지 않는다.
  * - 간격·글자 크기·모서리는 아래 단계에서만 고른다. 단계 밖의 값(13px, 18px 여백 등)을 만들지 않는다.
- * - 테마가 바꾸는 것은 [data-theme] 블록의 색·글꼴뿐이다. 간격·크기·모서리는 테마와 무관하다.
- * - 편집 영역의 글자 크기·줄간격·헤딩 크기는 --editor-* 변수로만 쓴다. 뒤 스토리의 서식 설정이 이 값을 바꾼다.
+ * - 테마가 바꾸는 것은 색·글꼴과 편집 영역의 크기·서식(--editor-*, --heading-*, --code-* 등)이다. 틀의 간격·크기·모서리는 테마와 무관하다.
+ * - 편집 영역의 글자 크기·줄간격·자간·헤딩·코드 크기는 아래 변수로만 쓴다. 설정(S005)이 `.app`의 인라인 변수로 이 값을 덮어쓴다.
+ * - 기본 제공 테마는 밝음(:root, light), 어두움(dark), 색 조합 여섯 개(sand·dawn·plum·ink·deepsea·forest)다. 테마는 `.app`에 건다.
+ *   loud는 확인용이고 제품의 테마 목록에 없다.
  */
 
 :root {
@@ -62,13 +64,24 @@
   --editor-h2-size: calc(var(--editor-font-size) * 1.25);
   --editor-h3-size: calc(var(--editor-font-size) * 1.125);
   --editor-h4-size: var(--editor-font-size);   /* 헤딩 4~6은 본문 크기에 굵게 */
+  --editor-letter-spacing: 0em;
+  --editor-h1-weight: var(--weight-bold);
+  --editor-h2-weight: var(--weight-bold);
+  --editor-h3-weight: var(--weight-bold);
+  --editor-h4-weight: var(--weight-bold);
+  --heading-letter-spacing: 0em;
+  --code-block-size: var(--text-sm);
+  --code-inline-size: var(--text-sm);
+  --link-underline: 2px;
 
   /* 글꼴 (테마가 바꿀 수 있다) */
   --font-body: "SUIT Variable", ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   --font-heading: var(--font-body);
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
 
-  /* 역할 색 (테마가 바꾼다) — 기본: 밝고 채도가 낮은 회녹색 */
+/* 역할 색 (테마가 바꾼다) — 기본 테마 '밝음': 밝고 채도가 낮은 회녹색. 다른 테마 안에서 밝음을 다시 쓸 때는 data-theme="light" */
+:root, [data-theme="light"] {
   --color-bg: oklch(95.5% 0.008 150);        /* 틀 바탕: 목록·상태 막대 */
   --color-surface: oklch(98.5% 0.005 150);   /* 편집 영역·창 바탕 */
   --color-surface-2: oklch(93% 0.010 150);   /* 눌린 영역·hover·코드 바탕 */
@@ -84,6 +97,8 @@
   --color-warning: oklch(50% 0.11 70);
   --color-danger: oklch(50% 0.17 27);
   --color-focus: oklch(50% 0.13 160);
+  --shadow-1: 0 1px 2px oklch(26% 0.02 160 / 0.08);
+  --shadow-2: 0 12px 28px -14px oklch(26% 0.02 160 / 0.35);
 }
 
 /* 위의 역할에서 끌어오는 색. 테마가 바뀌어도 따라가도록 값이 아니라 관계로 적는다. 테마 블록은 이 뒤에 두어 필요한 것만 덮어쓴다 */
@@ -94,6 +109,10 @@
   --color-code-bg: var(--color-surface-2);
   --color-line-active: color-mix(in oklab, var(--color-surface-2) 50%, var(--color-surface)); /* 커서 줄 띠 */
   --color-link-line: var(--color-accent);
+  --color-quote-line: var(--color-border);
+  --heading-color: var(--color-text);
+  --quote-color: var(--color-text-2);
+  --strike-color: var(--color-text-2);
   --color-select-bg: var(--color-accent-soft);
   --color-select-text: var(--color-text);
   --color-toast-bg: var(--color-text);
@@ -118,6 +137,113 @@
   --color-warning: #e2a03f;
   --color-danger: #ff7b72;
   --color-focus: #6ea0ff;
+  --shadow-1: 0 1px 2px oklch(5% 0.01 260 / 0.4);
+  --shadow-2: 0 12px 28px -14px oklch(5% 0.01 260 / 0.6);
+  --color-scrim: oklch(5% 0.01 260 / 0.6);
+}
+
+/* 색 조합 여섯 개(S005). 색만 바꾸고 글꼴·크기는 밝음과 같다. 밝은 것 셋(모래·새벽·매화), 어두운 것 셋(먹·심해·숲). 글자 대비는 모두 4.5:1 이상 */
+/* 모래 */
+[data-theme="sand"] {
+  --color-bg: #f3efe6;
+  --color-surface: #fbf8f1;
+  --color-surface-2: #e9e3d6;
+  --color-border: #d5ccba;
+  --color-text: #2b2620;
+  --color-text-2: #5a5145;
+  --color-text-3: #6b6254;
+  --color-accent: #8f5410;
+  --color-accent-hover: #74440b;
+  --color-accent-text: #fffaf0;
+  --color-accent-soft: #f0dcbc;
+  --color-danger: #b3261e;
+  --color-focus: #8f5410;
+}
+/* 새벽 */
+[data-theme="dawn"] {
+  --color-bg: #edf1f5;
+  --color-surface: #f8fafc;
+  --color-surface-2: #e1e7ee;
+  --color-border: #c9d2dd;
+  --color-text: #1c2530;
+  --color-text-2: #465363;
+  --color-text-3: #586575;
+  --color-accent: #2c5aa8;
+  --color-accent-hover: #214784;
+  --color-accent-text: #f8fafc;
+  --color-accent-soft: #d3e0f5;
+  --color-danger: #b3261e;
+  --color-focus: #2c5aa8;
+}
+/* 매화 */
+[data-theme="plum"] {
+  --color-bg: #f5eef2;
+  --color-surface: #fcf8fa;
+  --color-surface-2: #ecdfe6;
+  --color-border: #dccbd5;
+  --color-text: #2c2129;
+  --color-text-2: #5c4a56;
+  --color-text-3: #6d5a67;
+  --color-accent: #863a76;
+  --color-accent-hover: #6b2e5e;
+  --color-accent-text: #fff7fc;
+  --color-accent-soft: #ecd5e8;
+  --color-danger: #b3261e;
+  --color-focus: #863a76;
+}
+/* 먹 */
+[data-theme="ink"] {
+  --color-bg: #161514;
+  --color-surface: #1e1d1b;
+  --color-surface-2: #2a2826;
+  --color-border: #3a3734;
+  --color-text: #ece9e4;
+  --color-text-2: #b0aaa1;
+  --color-text-3: #989289;
+  --color-accent: #e0a458;
+  --color-accent-hover: #ecba7c;
+  --color-accent-text: #1a1408;
+  --color-accent-soft: #40321c;
+  --color-danger: #ff8a80;
+  --color-focus: #e0a458;
+  --shadow-1: 0 1px 2px oklch(5% 0.01 260 / 0.4);
+  --shadow-2: 0 12px 28px -14px oklch(5% 0.01 260 / 0.6);
+  --color-scrim: oklch(5% 0.01 260 / 0.6);
+}
+/* 심해 */
+[data-theme="deepsea"] {
+  --color-bg: #0f1620;
+  --color-surface: #151e2b;
+  --color-surface-2: #1e2a3a;
+  --color-border: #2c3b4f;
+  --color-text: #e6edf5;
+  --color-text-2: #a3b1c2;
+  --color-text-3: #8a9aad;
+  --color-accent: #5fb3c9;
+  --color-accent-hover: #86c8d9;
+  --color-accent-text: #06161b;
+  --color-accent-soft: #17384a;
+  --color-danger: #ff8a80;
+  --color-focus: #5fb3c9;
+  --shadow-1: 0 1px 2px oklch(5% 0.01 260 / 0.4);
+  --shadow-2: 0 12px 28px -14px oklch(5% 0.01 260 / 0.6);
+  --color-scrim: oklch(5% 0.01 260 / 0.6);
+}
+/* 숲 */
+[data-theme="forest"] {
+  --color-bg: #111814;
+  --color-surface: #18211c;
+  --color-surface-2: #223028;
+  --color-border: #314238;
+  --color-text: #e7efe9;
+  --color-text-2: #a5b5aa;
+  --color-text-3: #8c9d91;
+  --color-accent: #7cc49a;
+  --color-accent-hover: #9bd4b2;
+  --color-accent-text: #08170e;
+  --color-accent-soft: #1f3d2c;
+  --color-danger: #ff8a80;
+  --color-focus: #7cc49a;
   --shadow-1: 0 1px 2px oklch(5% 0.01 260 / 0.4);
   --shadow-2: 0 12px 28px -14px oklch(5% 0.01 260 / 0.6);
   --color-scrim: oklch(5% 0.01 260 / 0.6);
