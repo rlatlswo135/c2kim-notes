@@ -17,6 +17,8 @@ body { overflow: hidden; }
 .btn--block { width: 100%; justify-content: space-between; }
 .btn--primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-text); }
 .btn--danger { border-color: var(--color-danger); color: var(--color-danger); }
+/* 글자만 있는 버튼(뒤로·취소): 테두리 버튼과 같은 무게로 보이지 않게 */
+.btn--text { border-color: transparent; color: var(--color-text-2); }
 .btn--icon { width: 32px; min-height: 32px; padding: 0; border-color: var(--color-bg); border-radius: var(--radius-sm); color: var(--color-text-2); }
 .btn:active { translate: 0 1px; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; translate: none; }
@@ -24,6 +26,7 @@ body { overflow: hidden; }
   .btn:hover { background: var(--color-bg-2); }
   .btn--primary:hover { background: var(--color-accent-hover); border-color: var(--color-accent-hover); }
   .btn--icon:hover { color: var(--color-text); }
+  .btn--text:hover { color: var(--color-text); }
 }
 
 /* 목록 구역 */

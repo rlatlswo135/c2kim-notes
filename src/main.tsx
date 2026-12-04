@@ -6,6 +6,7 @@ import "./styles/app.css";
 import "./styles/tree.css";
 import "./styles/editor.css";
 import "./styles/overlay.css";
+import "./styles/onboarding.css";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
