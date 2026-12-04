@@ -72,6 +72,9 @@ export default function App() {
   const deferredOpen = useRef<TreeNode | null>(null);
   /** 목록 다시 읽기의 차례. 늦게 끝난 앞의 조회가 새 목록을 덮지 않게 마지막 조회만 반영한다. */
   const reloadSeq = useRef(0);
+  /** 휴지통의 항목. 노트 목록과 따로 읽는다: 휴지통을 읽지 못해도 노트 목록은 그대로다. */
+  const [trash, setTrash] = useState<TreeLoad>({ status: "loading" });
+  const trashSeq = useRef(0);
 
   // 노트는 열기에 성공했을 때만 선택된다(읽지 못하면 선택을 그대로 둔다).
   const session = useNoteSession(
@@ -114,9 +117,22 @@ export default function App() {
     return next.status === "ready";
   }, []);
 
+  /** 휴지통을 다시 읽는다. 마지막 조회만 반영하고, 읽지 못하면 휴지통 줄만 읽지 못한 상태가 된다. */
+  const reloadTrash = useCallback(async () => {
+    const seq = ++trashSeq.current;
+    let next: TreeLoad;
+    try {
+      next = { status: "ready", nodes: await store.listTrash() };
+    } catch {
+      next = { status: "error" };
+    }
+    if (seq === trashSeq.current) setTrash(next);
+  }, []);
+
   useEffect(() => {
     void reloadTree();
-  }, [reloadTree]);
+    void reloadTrash();
+  }, [reloadTree, reloadTrash]);
 
   /** 처리 구간을 끝낸다. 그동안 고른 노트가 있으면 이번 처리로 바뀐 경로(`change`)를 따라 연다. */
   const endBusy = useCallback(
@@ -340,6 +356,7 @@ export default function App() {
         </div>
         <Tree
           load={tree}
+          trash={trash}
           expanded={expanded}
           selected={selected}
           openNote={doc?.node.path ?? null}

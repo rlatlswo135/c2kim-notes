@@ -1,7 +1,9 @@
 /* 목록(트리): 줄 32px, 깊이마다 16px 들여쓰기(DESIGN.md 반복 패턴) */
 
 /* 맨 아래에는 줄이 많아도 늘 한 줄 높이 이상의 빈 곳이 있다(클릭하면 선택 풀기, 우클릭하면 최상위 메뉴) */
-.tree { min-height: 0; padding: 0 var(--space-2) var(--space-6); overflow-y: auto; }
+/* 목록 칸: 위에 노트 목록(남는 높이), 맨 아래에 휴지통 줄. 목록의 빈 곳은 마지막 줄과 휴지통 사이에 남는다 */
+.side-lists { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tree { flex: 1 1 0; min-height: 0; padding: 0 var(--space-2) var(--space-6); overflow-y: auto; }
 .tree ul { margin: 0; padding: 0; list-style: none; }
 .row { --d: 0; display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--row-h); padding-block: 0; padding-inline: calc(var(--space-2) + var(--space-4) * var(--d)) var(--space-2); border-radius: var(--radius-sm); color: var(--color-text); font-size: var(--text-sm); font-weight: var(--weight-normal); cursor: pointer; user-select: none; transition: background-color var(--dur-micro) var(--ease-out); }
 .row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -64,6 +66,35 @@
 .tree--msg strong { font-weight: var(--weight-bold); }
 .tree--msg p { color: var(--color-text-2); line-height: var(--leading-normal); }
 .tree--msg code { font-family: var(--font-mono); }
+
+/* 휴지통 줄: 목록 끝의 흐린 한 줄. 선도 바탕도 없다 */
+.trash { flex: none; display: flex; flex-direction: column; min-height: 0; padding-inline: var(--space-2); }
+.trash ul { margin: 0; padding: 0; list-style: none; }
+.row--trash { flex: none; color: var(--color-text-2); font-weight: var(--weight-normal); }
+.row--trash[aria-expanded="false"] { margin-block-end: var(--space-2); }
+.row--trash .count { font-variant-numeric: tabular-nums; }
+/* 휴지통을 읽지 못했을 때: 개수 없이 이름만, 펼쳐지지 않는다 */
+.row--trash[aria-disabled="true"] { color: var(--color-text-3); cursor: default; }
+.row--trash[aria-disabled="true"] .chev { color: var(--color-text-3); }
+.row--trash[aria-disabled="true"]:hover, .row--trash[aria-disabled="true"]:active { background: none; }
+/* 목록이 길어 휴지통 줄 위에서 잘릴 때만 경계선이 생긴다 */
+.side-lists.is-clipped .trash:not(.is-open) { padding-block-start: var(--space-1); border-top: var(--border-width) solid var(--color-border); }
+
+/* 펼친 휴지통: 목록 위로 떠오른다(종이 바탕, 위쪽 선). 목록은 줄지도 움직이지도 않고 아래쪽이 가려진다.
+   높이는 든 만큼이고, 내용은 목록 칸 높이의 절반까지만 차지한 뒤 그 안에서 스크롤한다 */
+.trash.is-open { --trash-head-h: calc(var(--row-h) + var(--space-1) + var(--border-width)); position: absolute; z-index: 200; inset-inline: 0; inset-block-end: 0; max-height: calc(50% + var(--trash-head-h)); padding-block-start: var(--space-1); border-top: var(--border-width) solid var(--color-border); background: var(--color-surface); }
+.trash-body { min-height: 0; padding-block-end: var(--space-2); overflow-y: auto; scrollbar-color: var(--color-text-3) var(--color-surface); }
+/* 내용을 스크롤해 위쪽이 잘리면 휴지통 줄 아래에 선이 생긴다 */
+.trash.is-scrolled .trash-body { margin-block-start: calc(var(--border-width) * -1); border-top: var(--border-width) solid var(--color-border); }
+/* 떠 있는 동안 가려진 줄까지 스크롤해 올릴 수 있게 목록 끝 여백을 휴지통 높이만큼 늘린다. 포커스가 간 줄도 휴지통 위에 오게 한다 */
+.side-lists.is-trash-open .tree { padding-block-end: calc(var(--trash-open-h, 0px) + var(--space-6)); scroll-padding-block-end: var(--trash-open-h, 0px); }
+
+/* 휴지통 안의 줄: 보조 글자색. 맨 위 단계는 끌 수 있고 메뉴가 있다. 그 아래 단계의 노트는 보기만 한다 */
+.trash-body .row { color: var(--color-text-2); }
+@media (hover: hover) { .trash-body .row:hover { background: var(--color-surface-2); } }
+.trash-body .row--view, .trash-body .row--empty { cursor: default; }
+.trash-body .row--view:hover, .trash-body .row--view:active, .trash-body .row--empty:hover { background: none; }
+.trash-hint { margin: 0; padding: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-2) + 20px); color: var(--color-text-2); font-size: var(--text-xs); line-height: var(--leading-tight); word-break: keep-all; }
 
 @media (prefers-reduced-motion: reduce) {
   .row, .chev { transition-duration: 0.01ms; }

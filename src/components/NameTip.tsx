@@ -1,6 +1,35 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const GAP = 4;
+
+/** 잘린 이름에 마우스를 올리거나 키보드 포커스가 온 지 이만큼 뒤에 전체 이름을 띄운다. */
+const TIP_DELAY_MS = 500;
+
+/**
+ * 줄의 전체 이름 표시. `schedule`은 0.5초 뒤 그 줄의 이름(`:scope > .name`)이 실제로 말줄임으로 잘려 있으면
+ * (⋯ 버튼 때문에 잘린 것도) 띄운다. `tip`이 있으면 `<NameTip {...tip} />`으로 그린다.
+ */
+export function useNameTip() {
+  const [tip, setTip] = useState<Props | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  const schedule = useCallback((row: HTMLElement, text: string) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      const name = row.querySelector<HTMLElement>(":scope > .name");
+      if (!name || !row.isConnected || name.scrollWidth <= name.clientWidth) return;
+      setTip({ text, row: row.getBoundingClientRect(), nameLeft: name.getBoundingClientRect().left });
+    }, TIP_DELAY_MS);
+  }, []);
+
+  const hide = useCallback(() => {
+    clearTimeout(timer.current);
+    setTip(null);
+  }, []);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return { tip, schedule, hide };
+}
 
 interface Props {
   text: string;

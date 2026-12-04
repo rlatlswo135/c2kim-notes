@@ -11,14 +11,18 @@ import {
 import type { TreeNode } from "../store";
 import { compareNames, dropDir } from "../store/rules";
 import { AlertIcon, ChevronIcon, MoreIcon } from "./Icons";
-import { NameTip } from "./NameTip";
+import { NameTip, useNameTip } from "./NameTip";
 import { RENAME_ERROR_TEXT, RenameField, type RenameError, type RenameResult } from "./RenameField";
 import { RowMenu, type MenuAnchor, type MenuItem } from "./RowMenu";
+import { Trash } from "./Trash";
+import { visibleRows, type Row } from "./treeRows";
 
 export type TreeLoad = { status: "loading" } | { status: "error" } | { status: "ready"; nodes: TreeNode[] };
 
 interface Props {
   load: TreeLoad;
+  /** 휴지통의 항목(경로는 휴지통 기준). */
+  trash: TreeLoad;
   expanded: ReadonlySet<string>;
   /** 선택 표시(폴더든 노트든 하나). */
   selected: string | null;
@@ -51,22 +55,51 @@ interface OpenMenu {
   keyboard: boolean;
 }
 
-interface Row {
-  node: TreeNode;
-  depth: number;
-  parent: string | null;
-}
-
-/** 잘린 이름에 마우스를 올리거나 키보드 포커스가 온 지 이만큼 뒤에 전체 이름을 띄운다. */
-const TIP_DELAY_MS = 500;
-
 /** 끄는 동안 넘기는 데이터의 종류. 목록 안에서만 받는다. */
 const DRAG_TYPE = "application/x-c2kim-note-path";
 
 /** 읽는 데 이만큼 넘게 걸릴 때만 읽는 중 표시를 보인다. */
 const LOADING_DELAY_MS = 200;
 
+/**
+ * 목록 구역의 목록 칸: 위에 노트 목록(남는 높이, 안에서 스크롤), 맨 아래에 휴지통 줄.
+ * 펼친 휴지통은 목록 위로 떠오르고, 목록은 가려진 줄까지 스크롤할 수 있게 끝 여백을 휴지통 높이만큼 늘린다.
+ */
 export function Tree(props: Props) {
+  const listsRef = useRef<HTMLDivElement>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
+  const [trashHeight, setTrashHeight] = useState<number | null>(null);
+  /** 목록이 넘쳐 휴지통 줄 위에서 잘린다(접힌 휴지통 위에 경계선을 그린다). */
+  const [clipped, setClipped] = useState(false);
+
+  useEffect(() => {
+    const nav = listsRef.current!.querySelector<HTMLElement>(".tree");
+    if (!nav) return;
+    // 줄이 늘거나 줄 때(목록 내용 크기), 창 크기가 바뀔 때(목록 칸 크기) 다시 본다.
+    const check = () => setClipped(nav.scrollHeight > nav.clientHeight);
+    const observer = new ResizeObserver(check);
+    observer.observe(nav);
+    if (nav.firstElementChild) observer.observe(nav.firstElementChild);
+    check();
+    return () => observer.disconnect();
+  }, [props.load]);
+
+  const classes = ["side-lists"];
+  if (trashOpen) classes.push("is-trash-open");
+  else if (clipped) classes.push("is-clipped");
+  return (
+    <div
+      ref={listsRef}
+      className={classes.join(" ")}
+      style={trashOpen && trashHeight !== null ? ({ "--trash-open-h": `${trashHeight}px` } as CSSProperties) : undefined}
+    >
+      <TreeList {...props} />
+      <Trash load={props.trash} open={trashOpen} onToggle={() => setTrashOpen((o) => !o)} onHeight={setTrashHeight} />
+    </div>
+  );
+}
+
+function TreeList(props: Props) {
   const { load } = props;
   const showLoading = useDelayed(load.status === "loading", LOADING_DELAY_MS);
 
@@ -110,30 +143,13 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   const [drag, setDrag] = useState<{ node: TreeNode; dir: string | null } | null>(null);
   /** 끄는 동안 마지막 포인터 자리. 자리 표시 줄이 끼어들어 줄이 밀려도 포인터가 그대로면 놓일 폴더를 다시 정하지 않는다. */
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
-  const [tip, setTip] = useState<{ text: string; row: DOMRect; nameLeft: number } | null>(null);
-  const tipTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { tip, schedule: scheduleTip, hide: hideTip } = useNameTip();
   const placeholder = useMemo(() => drag && placeholderAt(rows, nodes, expanded, drag), [rows, nodes, expanded, drag]);
 
   useEffect(() => setRenameError(null), [renaming]);
 
-  /** 0.5초 뒤 이름이 실제로 말줄임으로 잘려 있으면(⋯ 버튼 때문에 잘린 것도) 전체 이름을 띄운다. */
-  function scheduleTip(row: HTMLElement, text: string) {
-    clearTimeout(tipTimer.current);
-    tipTimer.current = setTimeout(() => {
-      const name = row.querySelector<HTMLElement>(":scope > .name");
-      if (!name || !row.isConnected || name.scrollWidth <= name.clientWidth) return;
-      setTip({ text, row: row.getBoundingClientRect(), nameLeft: name.getBoundingClientRect().left });
-    }, TIP_DELAY_MS);
-  }
-
-  function hideTip() {
-    clearTimeout(tipTimer.current);
-    setTip(null);
-  }
-
   // 메뉴·이름 입력·끌기가 시작되면 사라진다.
-  useEffect(hideTip, [menu, renaming, drag?.node]);
-  useEffect(() => () => clearTimeout(tipTimer.current), []);
+  useEffect(hideTip, [hideTip, menu, renaming, drag?.node]);
 
   useEffect(() => {
     if (focusRequest) focusRow(focusRequest.path);
@@ -480,16 +496,6 @@ function findChildren(nodes: TreeNode[], path: string): TreeNode[] | null {
     if (path.startsWith(`${node.path}/`)) return findChildren(node.children, path);
   }
   return null;
-}
-
-function visibleRows(nodes: TreeNode[], expanded: ReadonlySet<string>, depth = 0, parent: string | null = null): Row[] {
-  return nodes.flatMap((node) => {
-    const row: Row = { node, depth, parent };
-    if (node.kind === "folder" && expanded.has(node.path)) {
-      return [row, ...visibleRows(node.children, expanded, depth + 1, node.path)];
-    }
-    return [row];
-  });
 }
 
 function useDelayed(on: boolean, delayMs: number): boolean {
