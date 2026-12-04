@@ -59,6 +59,19 @@ export function newFolderName(exists: (name: string) => boolean): string {
   }
 }
 
+/** 휴지통 폴더(보관 폴더 맨 위). `.`으로 시작해 목록에 섞이지 않는다. */
+export const TRASH_DIR = ".trash";
+
+/** 휴지통 안의 이름: 원래 이름, 이미 있으면 `메모 2`·`메모 2.md` …(노트는 확장자 앞에 번호). */
+export function trashFileName(fileName: string, isFolder: boolean, exists: (name: string) => boolean): string {
+  const dot = isFolder ? -1 : fileName.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [fileName.slice(0, dot), fileName.slice(dot)] : [fileName, ""];
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? fileName : `${stem} ${n}${ext}`;
+    if (!exists(name)) return name;
+  }
+}
+
 /** 노트의 새 파일 이름: 원래 파일의 확장자(`.md`·`.MD` …)를 그대로 붙인다. */
 export function noteFileName(name: string, oldFileName: string): string {
   return `${name}${oldFileName.slice(oldFileName.lastIndexOf("."))}`;

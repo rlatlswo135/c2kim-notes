@@ -20,4 +20,9 @@ export const tauriStore: NoteStore = {
   createFolder: (dir) => call<string>("create_folder", { dir }),
   rename: (path, name) => call<string>("rename_entry", { path, name }),
   move: (path, dir) => call<string>("move_entry", { path, dir }),
+  listTrash: () => call<TreeNode[]>("list_trash"),
+  trash: (path) => call<string>("trash_entry", { path }),
+  restore: (name, dir) => call<string>("restore_entry", { name, dir }),
+  purge: (name) => call<void>("purge_entry", { name }),
+  emptyTrash: () => call<void>("empty_trash"),
 };

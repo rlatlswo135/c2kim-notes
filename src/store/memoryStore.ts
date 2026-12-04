@@ -11,6 +11,8 @@ import {
   noteStem,
   parentDir,
   remapPath,
+  TRASH_DIR,
+  trashFileName,
 } from "./rules";
 import { SEED_DIRS, SEED_FILES } from "./seed";
 import { StoreError, type NoteStore, type TreeNode } from "./types";
@@ -28,19 +30,20 @@ export function createMemoryStore({ failSave = false } = {}): NoteStore {
   const dirs = new Set(SEED_DIRS);
   const files = new Map(Object.entries(SEED_FILES));
 
-  function childrenOf(dir: string): TreeNode[] {
+  /** `dir` 아래의 트리. 경로는 `base`(휴지통이면 `.trash/`) 뒤의 상대 경로다. */
+  function childrenOf(dir: string, base = ""): TreeNode[] {
     const folders: TreeNode[] = [];
     const notes: TreeNode[] = [];
     for (const d of dirs) {
       const name = d.slice(dir ? dir.length + 1 : 0);
       if (parentDir(d) !== dir || isHidden(name)) continue;
-      folders.push({ kind: "folder", name, path: d, children: childrenOf(d) });
+      folders.push({ kind: "folder", name, path: d.slice(base.length), children: childrenOf(d, base) });
     }
     for (const f of files.keys()) {
       const fileName = f.slice(dir ? dir.length + 1 : 0);
       const stem = noteStem(fileName);
       if (parentDir(f) !== dir || isHidden(fileName) || stem === null) continue;
-      notes.push({ kind: "note", name: stem, path: f });
+      notes.push({ kind: "note", name: stem, path: f.slice(base.length) });
     }
     const byName = (a: TreeNode, b: TreeNode) => compareNames(a.name, b.name);
     return [...folders.sort(byName), ...notes.sort(byName)];
@@ -70,6 +73,21 @@ export function createMemoryStore({ failSave = false } = {}): NoteStore {
   /** `dir` 바로 아래에 `name`과 같은 이름(숨김·노트가 아닌 파일 포함)이 있는지. `except`는 자기 자신이다. */
   function nameTaken(dir: string, name: string, except?: string): boolean {
     return [...dirs, ...files.keys()].some((p) => parentDir(p) === dir && p !== except && isSameName(baseName(p), name));
+  }
+
+  /** 휴지통 바로 아래의 폴더나 노트(`name`은 숨김이 아닌 한 조각)의 실제 경로. Rust `trash_item`과 같은 규칙. */
+  function trashItem(name: string): string {
+    const path = `${TRASH_DIR}/${name}`;
+    if (name && !name.includes("/") && !isHidden(name)) {
+      if (dirs.has(path) || (files.has(path) && noteStem(name) !== null)) return path;
+    }
+    throw new StoreError("invalid", `휴지통에 없는 항목: ${name}`);
+  }
+
+  /** `path`와 그 아래 모든 항목을 지운다. */
+  function removeAll(path: string) {
+    for (const d of [...dirs]) if (remapPath(d, path, "") !== null) dirs.delete(d);
+    for (const f of [...files.keys()]) if (remapPath(f, path, "") !== null) files.delete(f);
   }
 
   /** `from`과 그 아래 모든 항목의 경로를 `to`로 바꾼다. */
@@ -138,6 +156,34 @@ export function createMemoryStore({ failSave = false } = {}): NoteStore {
       const to = joinPath(dir, baseName(path));
       relocate(path, to);
       return to;
+    },
+    async listTrash() {
+      return childrenOf(TRASH_DIR, `${TRASH_DIR}/`);
+    },
+    async trash(path) {
+      const kind = entry(path);
+      await new Promise((r) => setTimeout(r, MOVE_DELAY_MS));
+      dirs.add(TRASH_DIR);
+      const name = trashFileName(baseName(path), kind === "folder", (n) => nameTaken(TRASH_DIR, n));
+      relocate(path, `${TRASH_DIR}/${name}`);
+      return name;
+    },
+    async restore(name, dir) {
+      const from = trashItem(name);
+      if (!isVisibleDir(dir)) throw new StoreError("invalid", `되살릴 수 없는 곳: ${dir}`);
+      await new Promise((r) => setTimeout(r, MOVE_DELAY_MS));
+      if (nameTaken(dir, name)) throw new StoreError("exists", `같은 이름: ${name}`);
+      const to = joinPath(dir, name);
+      relocate(from, to);
+      return to;
+    },
+    async purge(name) {
+      removeAll(trashItem(name));
+    },
+    async emptyTrash() {
+      // 보이지 않는 파일까지 지우고 휴지통 폴더는 남긴다.
+      for (const d of [...dirs]) if (d.startsWith(`${TRASH_DIR}/`)) dirs.delete(d);
+      for (const f of [...files.keys()]) if (f.startsWith(`${TRASH_DIR}/`)) files.delete(f);
     },
   };
 }

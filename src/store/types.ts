@@ -44,4 +44,14 @@ export interface NoteStore {
   rename(path: string, name: string): Promise<string>;
   /** 노트·폴더를 `dir`로 옮기고 새 경로를 돌려준다. 같은 이름이 있으면 덮어쓰지 않고 `exists`. */
   move(path: string, dir: string): Promise<string>;
+  /** 휴지통의 항목(목록과 같은 규칙). 경로는 휴지통(`.trash`) 기준이다. */
+  listTrash(): Promise<TreeNode[]>;
+  /** 노트·폴더를 휴지통 바로 아래로 보내고 휴지통 안의 이름을 돌려준다. 같은 이름이 있으면 번호를 붙인다. */
+  trash(path: string): Promise<string>;
+  /** 휴지통 맨 위 단계의 항목(`name`)을 `dir`로 되살리고 새 경로를 돌려준다. 같은 이름이 있으면 덮어쓰지 않고 `exists`. */
+  restore(name: string, dir: string): Promise<string>;
+  /** 휴지통 맨 위 단계의 항목 하나를 영구 삭제한다. */
+  purge(name: string): Promise<void>;
+  /** 휴지통 안을 모두(보이지 않는 파일까지) 영구 삭제한다. */
+  emptyTrash(): Promise<void>;
 }
