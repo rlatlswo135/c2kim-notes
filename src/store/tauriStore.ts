@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { StoreError, type FileFormat, type NoteFile, type NoteStore, type StoreErrorKind, type TreeNode } from "./types";
 
 /** Rust 명령의 오류(`{kind, message}`)를 `StoreError`로 바꿔 던진다. */
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+export async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
     return await invoke<T>(command, args);
   } catch (e) {
