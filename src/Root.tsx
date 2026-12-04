@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import App from "./App";
 import { Onboarding } from "./components/Onboarding";
 import { connection } from "./connect";
@@ -12,6 +12,7 @@ type Screen = "loading" | "onboarding" | "notes";
  */
 export function Root() {
   const [screen, setScreen] = useState<Screen>("loading");
+  const showOnboarding = useCallback(() => setScreen("onboarding"), []);
 
   useEffect(() => {
     let alive = true;
@@ -26,5 +27,6 @@ export function Root() {
 
   if (screen === "loading") return null;
   if (screen === "onboarding") return <Onboarding boxed={isBrowserMode} onStart={() => setScreen("notes")} />;
-  return <App />;
+  // 연결을 해제하면 안내가 소개부터 다시 뜬다.
+  return <App onDisconnected={showOnboarding} />;
 }

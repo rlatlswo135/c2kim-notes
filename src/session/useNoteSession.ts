@@ -6,7 +6,12 @@ import { createSaver, type Saver } from "./saver";
 
 export type ToastKind = "save" | "open" | "create" | "createFolder" | "rename" | "move" | "moveExists" | "delete" | "restore" | "restoreExists" | "purge";
 /** 확인 창의 종류와 문구에 들어가는 값. */
-export type ConfirmRequest = { kind: "move" } | { kind: "close" } | { kind: "purge"; name: string } | { kind: "empty"; count: number };
+export type ConfirmRequest =
+  | { kind: "move" }
+  | { kind: "close" }
+  | { kind: "purge"; name: string }
+  | { kind: "empty"; count: number }
+  | { kind: "disconnect" };
 
 export interface OpenDoc {
   node: TreeNode;
@@ -291,6 +296,8 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     confirmId: confirm?.id ?? 0,
     ask,
     isAsking,
+    /** 기다리던 저장을 지금 한다(실패하면 `저장하지 못했습니다` 토스트를 띄우고 false). 확인 창으로 묻지 않는다. */
+    flush: saver.flush,
     answerConfirm,
     edit: saver.edit,
     requestOpen,

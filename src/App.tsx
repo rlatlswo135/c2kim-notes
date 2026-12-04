@@ -6,6 +6,7 @@ import { SideResizer } from "./components/SideResizer";
 import { StatusBar } from "./components/StatusBar";
 import { Toast } from "./components/Toast";
 import { Tree, type PurgeResult, type TreeLoad } from "./components/Tree";
+import { connection } from "./connect";
 import { Editor } from "./editor/Editor";
 import { hasModKey, shortcutLabel } from "./platform";
 import { useNoteSession } from "./session/useNoteSession";
@@ -47,7 +48,12 @@ function useWindowWidth(): number {
   return width;
 }
 
-export default function App() {
+interface Props {
+  /** 앱 메뉴의 `연결 해제…`로 연결을 해제했다(창은 이미 안내 창이 됐다). */
+  onDisconnected: () => void;
+}
+
+export default function App({ onDisconnected }: Props) {
   // 앱을 열면 늘 펴진 상태로 시작하고, 접힘 여부는 기억하지 않는다(story.md).
   const [sideOpen, setSideOpen] = useState(true);
   const toggleSide = useCallback(() => setSideOpen((open) => !open), []);
@@ -100,7 +106,7 @@ export default function App() {
     });
   }, []);
 
-  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask, isAsking } = session;
+  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask, isAsking, flush } = session;
 
   /**
    * 파일 쪽 일을 한 뒤 목록을 다시 읽는다. 읽지 못하면 목록을 읽기 실패 상태로 두고 false다:
@@ -405,6 +411,29 @@ export default function App() {
       }
     },
     [expanded, setFolderExpanded, requestOpen],
+  );
+
+  /**
+   * 앱 메뉴의 `연결 해제…`: 다른 확인 창이 떠 있거나 목록 작업이 진행 중이면 아무 일도 하지 않는다. 확인을 받으면
+   * 열린 노트를 먼저 저장하고, 저장하지 못하면(토스트 `저장하지 못했습니다`) 묻지 않고 그만둔다. 저장했을 때만 해제한다.
+   */
+  useEffect(
+    () =>
+      connection.onDisconnectRequested(async () => {
+        if (isAsking() || busy.current) return;
+        if (!(await ask({ kind: "disconnect" })) || busy.current) return;
+        busy.current = true;
+        try {
+          if (!(await flush())) return;
+          await connection.disconnect();
+        } catch {
+          return;
+        } finally {
+          busy.current = false;
+        }
+        onDisconnected();
+      }),
+    [ask, isAsking, flush, onDisconnected],
   );
 
   useEffect(() => {
