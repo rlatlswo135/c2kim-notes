@@ -59,14 +59,14 @@ pub fn prepare(target: &Target) -> io::Result<PathBuf> {
         open_same_repo(&folder, target.url)?
     };
     if remote_is_empty(&repo, target)? {
-        match local_history(&repo)? {
+        let first = match local_history(&repo)? {
             History::Nothing => commit_welcome(&repo, target)?,
-            History::OnlyWelcome => {}
+            History::OnlyWelcome(first) => first,
             History::Other => {
                 return Err(io::Error::other("올리지 않은 다른 이력이나 파일이 있어 첫 커밋을 올리지 않는다"));
             }
-        }
-        push_main(&repo, target)?;
+        };
+        push_first(&repo, target, first)?;
     }
     Ok(folder)
 }
@@ -109,7 +109,9 @@ fn clone_into_place(target: &Target, account: &Path, folder: &Path) -> io::Resul
     let mut fetch = FetchOptions::new();
     fetch.remote_callbacks(callbacks(target));
     let cloned = RepoBuilder::new().fetch_options(fetch).clone(target.url, &temp);
+    // 설정의 주소 바꾸기 때문에 다른 곳에서 받았으면 제자리에 두지 않는다.
     let placed = cloned.map_err(git_error).and_then(|repo| {
+        checked_remote(&repo, target)?;
         drop(repo);
         rename_no_replace(&temp, folder)
     });
@@ -144,9 +146,9 @@ pub fn same_remote(a: &str, b: &str) -> bool {
         let url = url.trim();
         let (scheme, rest) = url.split_once("://").map_or(("", url), |(s, r)| (s, r));
         let rest = rest.rsplit_once('@').filter(|(user, _)| !user.contains('/')).map_or(rest, |(_, host)| host);
-        let rest = rest.trim_end_matches('/');
-        let rest = rest.strip_suffix(".git").unwrap_or(rest);
-        format!("{scheme}://{rest}").to_lowercase()
+        let rest = rest.trim_end_matches('/').to_lowercase();
+        let rest = rest.strip_suffix(".git").unwrap_or(&rest);
+        format!("{}://{rest}", scheme.to_lowercase())
     }
     key(a) == key(b)
 }
@@ -173,22 +175,27 @@ fn callbacks<'a>(target: &'a Target) -> RemoteCallbacks<'a> {
     callbacks
 }
 
-/// 로컬 이력의 상태: 아무것도 없다(첫 커밋을 만들어도 된다) / 앱이 만든 첫 커밋만 있다 / 그 밖.
+/// 로컬 이력의 상태: 아무것도 없다(첫 커밋을 만들어도 된다) / 앱이 만든 첫 커밋(그 커밋)만 있다 / 그 밖.
 enum History {
     Nothing,
-    OnlyWelcome,
+    OnlyWelcome(git2::Oid),
     Other,
 }
 
+/// 읽다가 실패하면 오류다(모르는 상태를 '없다'로 보지 않는다).
 fn local_history(repo: &Repository) -> io::Result<History> {
-    let branches: Vec<String> = repo
-        .references_glob("refs/heads/*")
-        .map_err(git_error)?
-        .filter_map(|r| r.ok().and_then(|r| r.name().ok().map(str::to_string)))
-        .collect();
+    let mut branches = Vec::new();
+    for reference in repo.references_glob("refs/heads/*").map_err(git_error)? {
+        branches.push(reference.map_err(git_error)?.name().map_err(git_error)?.to_string());
+    }
     if branches.is_empty() {
         let workdir = repo.workdir().ok_or_else(|| io::Error::other("작업 폴더가 없는 저장소"))?;
-        let files = fs::read_dir(workdir)?.filter_map(Result::ok).filter(|e| e.file_name() != ".git").count();
+        let mut files = 0;
+        for entry in fs::read_dir(workdir)? {
+            if entry?.file_name() != ".git" {
+                files += 1;
+            }
+        }
         let staged = repo.index().map_err(git_error)?.len();
         return Ok(if files == 0 && staged == 0 { History::Nothing } else { History::Other });
     }
@@ -196,17 +203,33 @@ fn local_history(repo: &Repository) -> io::Result<History> {
         return Ok(History::Other);
     }
     let commit = repo.find_reference(MAIN).and_then(|r| r.peel_to_commit()).map_err(git_error)?;
-    let tree = commit.tree().map_err(git_error)?;
-    let only_welcome = commit.parent_count() == 0
-        && commit.message().ok() == Some(FIRST_COMMIT_MESSAGE)
-        && tree.len() == 1
-        && tree.get_name(WELCOME_FILE).is_some();
-    Ok(if only_welcome { History::OnlyWelcome } else { History::Other })
+    Ok(if is_welcome_commit(repo, &commit)? { History::OnlyWelcome(commit.id()) } else { History::Other })
 }
 
-/// 확인한 주소의 원격(폴더의 원격 설정·별도 푸시 주소를 쓰지 않는다).
+/// 앱이 만든 첫 커밋인지: 부모 없음, 메시지 `시작하기`, 트리에 보통 파일 `시작하기.md` 하나, 그 내용이 `WELCOME_TEXT` 그대로.
+fn is_welcome_commit(repo: &Repository, commit: &git2::Commit) -> io::Result<bool> {
+    if commit.parent_count() != 0 || commit.message().ok() != Some(FIRST_COMMIT_MESSAGE) {
+        return Ok(false);
+    }
+    let tree = commit.tree().map_err(git_error)?;
+    let Some(entry) = tree.get_name(WELCOME_FILE).filter(|_| tree.len() == 1) else { return Ok(false) };
+    if entry.kind() != Some(git2::ObjectType::Blob) || entry.filemode() != 0o100644 {
+        return Ok(false);
+    }
+    let blob = repo.find_blob(entry.id()).map_err(git_error)?;
+    Ok(blob.content() == WELCOME_TEXT.as_bytes())
+}
+
+/// 확인한 주소의 원격. 폴더의 원격 설정·별도 푸시 주소를 쓰지 않고, 설정의 주소 바꾸기로 실제 주소가
+/// 확인한 주소와 달라졌으면(가져오기든 올리기든) 아무것도 보내지 않고 실패한다.
 fn checked_remote<'r>(repo: &'r Repository, target: &Target) -> io::Result<git2::Remote<'r>> {
-    repo.remote_anonymous(target.url).map_err(git_error)
+    let remote = repo.remote_anonymous(target.url).map_err(git_error)?;
+    let fetch_ok = remote.url().is_ok_and(|url| same_remote(url, target.url));
+    let push_ok = remote.pushurl().map_err(git_error)?.is_none_or(|url| same_remote(url, target.url));
+    if !(fetch_ok && push_ok) {
+        return Err(io::Error::other("설정이 저장소 주소를 다른 곳으로 바꾼다"));
+    }
+    Ok(remote)
 }
 
 fn remote_is_empty(repo: &Repository, target: &Target) -> io::Result<bool> {
@@ -216,8 +239,8 @@ fn remote_is_empty(repo: &Repository, target: &Target) -> io::Result<bool> {
     Ok(empty)
 }
 
-/// `시작하기.md` 하나로 `main`의 첫 커밋을 만든다(만든 사람은 그 계정).
-fn commit_welcome(repo: &Repository, target: &Target) -> io::Result<()> {
+/// `시작하기.md` 하나로 `main`의 첫 커밋을 만들고 그 커밋을 돌려준다(만든 사람은 그 계정).
+fn commit_welcome(repo: &Repository, target: &Target) -> io::Result<git2::Oid> {
     let workdir = repo.workdir().ok_or_else(|| io::Error::other("작업 폴더가 없는 저장소"))?;
     fs::write(workdir.join(WELCOME_FILE), WELCOME_TEXT)?;
     let mut index = repo.index().map_err(git_error)?;
@@ -226,11 +249,20 @@ fn commit_welcome(repo: &Repository, target: &Target) -> io::Result<()> {
     let tree = repo.find_tree(index.write_tree().map_err(git_error)?).map_err(git_error)?;
     let who = Signature::now(target.login, target.email).map_err(git_error)?;
     repo.set_head(MAIN).map_err(git_error)?;
-    repo.commit(Some("HEAD"), &who, &who, FIRST_COMMIT_MESSAGE, &tree, &[]).map_err(git_error)?;
-    Ok(())
+    repo.commit(Some("HEAD"), &who, &who, FIRST_COMMIT_MESSAGE, &tree, &[]).map_err(git_error)
 }
 
-fn push_main(repo: &Repository, target: &Target) -> io::Result<()> {
+/// 확인한 첫 커밋(`first`)을 원격 `main`에 올린다. 확인한 뒤 `main`이 다른 커밋을 가리키게 돼도 그 커밋만 간다:
+/// 잠깐 쓰는 참조에 그 커밋을 박아 올리고 지운다.
+fn push_first(repo: &Repository, target: &Target, first: git2::Oid) -> io::Result<()> {
+    const PINNED: &str = "refs/c2kim/first-commit";
+    let mut pinned = repo.reference(PINNED, first, true, "첫 커밋 올리기").map_err(git_error)?;
+    let pushed = push_ref(repo, target, PINNED);
+    let _ = pinned.delete();
+    pushed
+}
+
+fn push_ref(repo: &Repository, target: &Target, local: &str) -> io::Result<()> {
     let mut remote = checked_remote(repo, target)?;
     let mut rejected: Option<String> = None;
     let mut callbacks = callbacks(target);
@@ -242,7 +274,7 @@ fn push_main(repo: &Repository, target: &Target) -> io::Result<()> {
     });
     let mut options = PushOptions::new();
     options.remote_callbacks(callbacks);
-    remote.push(&[format!("{MAIN}:{MAIN}")], Some(&mut options)).map_err(git_error)?;
+    remote.push(&[format!("{local}:{MAIN}")], Some(&mut options)).map_err(git_error)?;
     drop(options);
     match rejected {
         Some(message) => Err(io::Error::other(format!("푸시를 거절했다: {message}"))),
@@ -505,5 +537,50 @@ mod tests {
         assert!(prepare(&target(&base2, remote.to_str().unwrap())).is_err());
         assert_eq!(fs::read_to_string(folder2.join("시작하기.md")).unwrap(), "내가 쓴 시작하기");
         assert!(git2::Repository::open_bare(&remote).unwrap().find_reference("refs/heads/main").is_err());
+    }
+
+    #[test]
+    fn a_rewritten_address_is_refused_before_anything_is_sent() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        git2::Repository::init_bare(&remote).unwrap();
+        let elsewhere = t.path().join("elsewhere.git");
+        git2::Repository::init_bare(&elsewhere).unwrap();
+        let base = t.path().join("C2Kim Notes");
+        let folder = base.join("octocat/vaults-test");
+        let repo = git2::Repository::init(&folder).unwrap();
+        repo.remote("origin", remote.to_str().unwrap()).unwrap();
+        commit_welcome(&repo, &target(&base, remote.to_str().unwrap())).unwrap();
+        // 폴더 설정의 주소 바꾸기가 확인한 주소를 다른 곳으로 돌린다.
+        repo.config().unwrap().set_str(&format!("url.{}.insteadOf", elsewhere.to_str().unwrap()), remote.to_str().unwrap()).unwrap();
+
+        assert!(prepare(&target(&base, remote.to_str().unwrap())).is_err());
+        assert!(git2::Repository::open_bare(&elsewhere).unwrap().find_reference("refs/heads/main").is_err());
+        assert!(git2::Repository::open_bare(&remote).unwrap().find_reference("refs/heads/main").is_err());
+        // 대소문자만 다른 `.GIT`도 같은 주소다.
+        assert!(same_remote("https://github.com/octocat/vaults-test.GIT", "https://github.com/octocat/vaults-test"));
+    }
+
+    #[test]
+    fn a_first_commit_with_other_content_is_not_pushed() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        git2::Repository::init_bare(&remote).unwrap();
+        let base = t.path().join("C2Kim Notes");
+        let folder = base.join("octocat/vaults-test");
+        let repo = git2::Repository::init(&folder).unwrap();
+        repo.remote("origin", remote.to_str().unwrap()).unwrap();
+        // 이름·메시지·부모는 앱의 첫 커밋과 같지만 내용이 다르다.
+        fs::write(folder.join("시작하기.md"), "비밀 메모").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("시작하기.md")).unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let who = git2::Signature::now("octocat", "o@example.com").unwrap();
+        repo.set_head("refs/heads/main").unwrap();
+        repo.commit(Some("HEAD"), &who, &who, "시작하기", &tree, &[]).unwrap();
+
+        assert!(prepare(&target(&base, remote.to_str().unwrap())).is_err());
+        assert!(git2::Repository::open_bare(&remote).unwrap().find_reference("refs/heads/main").is_err());
+        assert_eq!(fs::read_to_string(folder.join("시작하기.md")).unwrap(), "비밀 메모");
     }
 }

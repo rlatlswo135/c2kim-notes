@@ -171,8 +171,13 @@ impl Connect {
 
     /// 진행 중인 로그인을 끝낸다(받은 토큰도 버린다). 진행 중인 준비는 끝나도 연결을 확정하지 못한다.
     fn reset(&self) {
-        let mut login = self.login();
-        *login = Login { attempt: login.attempt + 1, preparing: login.preparing, ..Login::default() };
+        self.login().reset();
+    }
+}
+
+impl Login {
+    fn reset(&mut self) {
+        *self = Login { attempt: self.attempt + 1, preparing: self.preparing, ..Login::default() };
     }
 }
 
@@ -189,8 +194,10 @@ pub fn connection_status(vault: State<'_, Vault>) -> &'static str {
 /// `다음에`로 안내를 끝낸다: 로컬 노트 폴더를 쓰고 그렇게 남긴다. GitHub와는 통신하지 않는다.
 #[tauri::command]
 pub fn use_local(connect: State<'_, Connect>, vault: State<'_, Vault>) -> CommandResult<()> {
+    // 연결 상태 바꾸기(로그인 무효화 → 연결 정보 → 노트 폴더)는 로그인 상태를 잡은 채 한다: 준비 확정·해제와 엇갈리지 않는다.
+    let mut login = connect.login();
     connection::save(&connect.dirs.config, &Saved::Local)?;
-    connect.reset();
+    login.reset();
     vault.set(Some(Root { path: connect.dirs.local_folder(), create: true, login: None }));
     Ok(())
 }
@@ -210,7 +217,7 @@ pub struct LoginCode {
 pub async fn auth_start(app: AppHandle, connect: State<'_, Connect>) -> CommandResult<LoginCode> {
     let attempt = {
         let mut login = connect.login();
-        *login = Login { attempt: login.attempt + 1, preparing: login.preparing, ..Login::default() };
+        login.reset();
         login.attempt
     };
     let code = tauri::async_runtime::spawn_blocking(github::request_device_code)
@@ -327,8 +334,16 @@ pub async fn prepare_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, 
     if login.attempt != attempt {
         return Err(CommandError::other("취소된 로그인"));
     }
+    // 연결 정보를 쓰지 못하면 키체인도 되돌린다(성공한 연결만 남긴다). 그 계정의 앞선 토큰이 있었으면 그것으로.
+    let previous = keychain::read(&account).ok();
     keychain::store(&account, &token).map_err(|_| CommandError::other("키체인에 넣지 못했다"))?;
-    connection::save(&connect.dirs.config, &Saved::Github { login: account.clone(), folder: folder.clone() })?;
+    if let Err(e) = connection::save(&connect.dirs.config, &Saved::Github { login: account.clone(), folder: folder.clone() }) {
+        let _ = match previous {
+            Some(old) => keychain::store(&account, &old),
+            None => keychain::delete(&account),
+        };
+        return Err(e.into());
+    }
     *login = Login { attempt: login.attempt + 1, ..Login::default() };
     vault.set(Some(Root { path: folder, create: false, login: Some(account) }));
     Ok(())
@@ -347,13 +362,15 @@ pub fn start_notes(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<()>
 /// 창은 안내 창 크기로 돌아가고 `연결 해제…`는 흐려진다. 노트 폴더와 GitHub 쪽 승인은 그대로 둔다. 열린 노트 저장은 화면이 먼저 한다.
 #[tauri::command]
 pub fn disconnect(app: AppHandle, connect: State<'_, Connect>, vault: State<'_, Vault>) -> CommandResult<()> {
-    // 연결 정보부터 지운다: 지우지 못하면 아무것도 바꾸지 않고 실패한다.
+    // 로그인 상태를 잡은 채 한다(준비 확정·`다음에`와 엇갈리지 않는다). 연결 정보부터 지운다: 지우지 못하면 아무것도 바꾸지 않는다.
+    let mut login = connect.login();
     connection::clear(&connect.dirs.config)?;
-    if let Some(Root { login: Some(login), .. }) = vault.current() {
-        let _ = keychain::delete(&login);
+    if let Some(Root { login: Some(account), .. }) = vault.current() {
+        let _ = keychain::delete(&account);
     }
-    connect.reset();
+    login.reset();
     vault.set(None);
+    drop(login);
     // 창을 맞추지 못해도 해제는 끝났다: 화면은 안내로 간다.
     let _ = window::apply(&app, window::Mode::Onboarding);
     Ok(())

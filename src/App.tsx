@@ -97,6 +97,10 @@ export default function App({ onDisconnected }: Props) {
   const { doc } = session;
   /** 연결 해제 중: 편집기가 입력을 받지 않는다. */
   const [editorLocked, setEditorLocked] = useState(false);
+  /** 연결 해제가 진행 중이다. 그동안 새 노트를 만들지 않는다. */
+  const disconnecting = useRef(false);
+  /** 새 노트를 만드는 중이다. 그동안 연결 해제 요청은 무시한다. */
+  const creating = useRef(false);
 
 
   const setFolderExpanded = useCallback((path: string, open: boolean) => {
@@ -351,21 +355,28 @@ export default function App({ onDisconnected }: Props) {
    * 목록이 접혀 있으면 접힌 채 둔다.
    */
   const createNoteIn = useCallback(async (dir: string) => {
-    deferredOpen.current = null;
-    const turn = await leaveCurrent();
-    if (turn === null) return;
-    let path: string;
+    // 연결 해제와 겹치지 않는다(버튼·단축키·메뉴 모두 여기를 지난다).
+    if (disconnecting.current) return;
+    creating.current = true;
     try {
-      path = await store.createNote(dir);
-    } catch {
-      showToast("create");
-      return;
+      deferredOpen.current = null;
+      const turn = await leaveCurrent();
+      if (turn === null) return;
+      let path: string;
+      try {
+        path = await store.createNote(dir);
+      } catch {
+        showToast("create");
+        return;
+      }
+      const fileName = path.slice(path.lastIndexOf("/") + 1);
+      const node: TreeNode = { kind: "note", name: noteStem(fileName) ?? fileName, path };
+      if (await reloadTree()) expandTo(dir);
+      // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
+      await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, true);
+    } finally {
+      creating.current = false;
     }
-    const fileName = path.slice(path.lastIndexOf("/") + 1);
-    const node: TreeNode = { kind: "note", name: noteStem(fileName) ?? fileName, path };
-    if (await reloadTree()) expandTo(dir);
-    // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
-    await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, true);
   }, [leaveCurrent, switchTo, showToast, reloadTree, expandTo]);
 
   const createNote = useCallback(() => createNoteIn(targetDir()), [createNoteIn, targetDir]);
@@ -423,9 +434,10 @@ export default function App({ onDisconnected }: Props) {
   useEffect(
     () =>
       connection.onDisconnectRequested(async () => {
-        if (isAsking() || busy.current) return;
-        if (!(await ask({ kind: "disconnect" })) || busy.current) return;
+        if (isAsking() || busy.current || creating.current) return;
+        if (!(await ask({ kind: "disconnect" })) || busy.current || creating.current) return;
         busy.current = true;
+        disconnecting.current = true;
         // 마지막 저장부터 해제가 끝날 때까지 편집을 막는다: 그사이 입력한 것이 저장되지 않은 채 노트가 닫히지 않게.
         flushSync(() => setEditorLocked(true));
         let done = false;
@@ -433,6 +445,7 @@ export default function App({ onDisconnected }: Props) {
           done = (await flush()) && (await connection.disconnect().then(() => true, () => false));
         } finally {
           busy.current = false;
+          disconnecting.current = false;
           if (!done) setEditorLocked(false);
         }
         if (done) onDisconnected();

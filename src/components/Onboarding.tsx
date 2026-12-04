@@ -151,7 +151,9 @@ export function Onboarding({ boxed, onStart }: Props) {
     else void connect();
   }
 
+  /** 클립보드에 넣었을 때만 `복사됨`을 보인다. */
   async function copyCode(code: string) {
+    let ok = true;
     try {
       await navigator.clipboard.writeText(code);
     } catch {
@@ -160,9 +162,10 @@ export function Onboarding({ boxed, onStart }: Props) {
       field.value = code;
       document.body.appendChild(field);
       field.select();
-      document.execCommand("copy");
+      ok = document.execCommand("copy");
       field.remove();
     }
+    if (!ok) return;
     setCopied(true);
     clearTimeout(copiedTimer.current);
     copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS);
