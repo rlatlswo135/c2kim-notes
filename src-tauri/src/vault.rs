@@ -1574,6 +1574,20 @@ mod file_tests {
     }
 
     #[test]
+    #[cfg(not(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
+    fn purge_and_empty_are_refused_where_removal_cannot_be_pinned_to_the_trash() {
+        let t = TempDir::new();
+        // 휴지통이 없으면 비울 것도 없다.
+        empty_trash(t.path()).unwrap();
+        t.file(".trash/메모.md", b"memo");
+        t.file(".trash/폴더/안.md", b"in");
+        assert_eq!(purge_entry(t.path(), "메모.md").unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert_eq!(empty_trash(t.path()).unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert_eq!(fs::read(t.path().join(".trash/메모.md")).unwrap(), b"memo");
+        assert_eq!(fs::read(t.path().join(".trash/폴더/안.md")).unwrap(), b"in");
+    }
+
+    #[test]
     fn purge_refuses_anything_but_a_name_directly_under_the_trash() {
         let t = TempDir::new();
         t.file(".trash/메모.md", b"memo");
@@ -1590,6 +1604,7 @@ mod file_tests {
     }
 
     #[test]
+    #[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn purge_removes_one_trash_item_with_its_contents() {
         let t = TempDir::new();
         t.file(".trash/메모.md", b"memo");
@@ -1603,6 +1618,7 @@ mod file_tests {
     }
 
     #[test]
+    #[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn empty_trash_removes_hidden_and_non_note_files_and_nothing_else() {
         let t = TempDir::new();
         // 휴지통이 없으면 비울 것도 없다.
@@ -1620,7 +1636,7 @@ mod file_tests {
     }
 
     #[test]
-    #[cfg(unix)]
+    #[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn trash_links_are_removed_without_following_them() {
         let t = TempDir::new();
         let root = t.path().join("vault");

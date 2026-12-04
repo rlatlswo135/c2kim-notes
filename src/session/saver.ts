@@ -32,24 +32,27 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
   /** 저장과 경로 바꾸기의 차례. 앞의 일이 실패해도 다음 일은 한다. */
   let queue: Promise<unknown> = Promise.resolve();
   /**
-   * 지우기가 실패했을 때의 입력 차례. 이때까지의 입력을 담은 저장이 뒤이어 실패해도 토스트로 알리지 않는다(상태만 `저장 안 됨`):
-   * 지우기와 엮인 저장의 실패가 `삭제하지 못했습니다`를 덮지 않게. 그 뒤의 새 입력을 담은 저장의 실패는 평소대로 알린다.
+   * 지우기가 실패했을 때 기다리던 자동 저장(지우기를 요청한 뒤의 입력)이 있었다. 그 자동 저장 한 번은 실패해도 토스트로 알리지 않는다
+   * (상태만 `저장 안 됨`): 지우기와 엮인 저장의 실패가 `삭제하지 못했습니다`를 덮지 않게. 새 입력이나 flush의 저장 실패는 평소대로 알린다.
    */
-  let quietUpTo = -1;
+  let quietAutoSave = false;
 
-  function save(): Promise<boolean> {
+  /**
+   * 지금 화면 내용을 저장 차례 끝에 넣는다. 내용은 넣을 때 정한다: 앞의 저장을 기다리는 동안 들어온 입력(예: 지우기를 요청한 뒤의 입력)을
+   * 이 저장이 대신 쓰지 않는다. 그 입력은 그 입력의 자동 저장이 쓴다. 차례가 왔을 때 다른 노트가 열려 있거나 노트가 닫혔으면 쓰지 않는다.
+   */
+  function save(quiet = false): Promise<boolean> {
+    const note = opened;
+    const content = latest;
     const run = queue.then(async () => {
       const target = path;
-      const note = opened;
-      const content = latest;
-      const edits = version;
-      if (target === null || content === saved) return true;
+      if (opened !== note || target === null || content === saved) return true;
       try {
         await store.writeNote(target, content, format);
       } catch {
         if (opened === note) {
           events.onStatus("failed");
-          if (edits > quietUpTo) events.onSaveFailed();
+          if (!quiet) events.onSaveFailed();
         }
         return false;
       }
@@ -116,10 +119,13 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
       latest = content;
       version++;
       events.onStatus("saving");
+      quietAutoSave = false;
       clearTimeout(timer);
       timer = setTimeout(() => {
         timer = undefined;
-        void save().then((ok) => ok && markSavedIfClean(note));
+        const quiet = quietAutoSave;
+        quietAutoSave = false;
+        void save(quiet).then((ok) => ok && markSavedIfClean(note));
       }, delayMs);
     },
 
@@ -165,13 +171,13 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
       const content = latest;
       const run = queue.then(async () => {
         if (!(await writePending(note, content))) {
-          quietUpTo = version;
+          quietAutoSave = timer !== undefined;
           return "saveFailed" as const;
         }
         try {
           await remove();
         } catch (e) {
-          quietUpTo = version;
+          quietAutoSave = timer !== undefined;
           markSavedIfClean(note);
           throw e;
         }
@@ -198,6 +204,7 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
       do {
         clearTimeout(timer);
         timer = undefined;
+        quietAutoSave = false;
         ok = await save();
       } while (ok && opened === note && latest !== saved);
       if (path !== null) markSavedIfClean(note);
