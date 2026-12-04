@@ -3,9 +3,11 @@
 use crate::connection::{self, Dirs, Root, Saved, keychain};
 use crate::github::{self, GithubError, PollOutcome, REPO_NAME};
 use crate::repo;
+use crate::settings::{self, Edit};
 use crate::vault::{self, FileFormat, NoteFile, TreeNode};
 use crate::window;
 use serde::Serialize;
+use serde_json::{Map, Value};
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError, RwLock};
@@ -141,6 +143,24 @@ pub async fn purge_entry(vault: State<'_, Vault>, name: String) -> CommandResult
 #[tauri::command]
 pub async fn empty_trash(vault: State<'_, Vault>) -> CommandResult<()> {
     vault::empty_trash(&vault.path()?).map_err(CommandError::from)
+}
+
+/// 노트 폴더의 설정(`.c2kim/settings.json`). 없으면 None. 읽을 수 없으면(JSON 객체가 아님) 실패한다.
+#[tauri::command]
+pub async fn read_settings(vault: State<'_, Vault>) -> CommandResult<Option<Map<String, Value>>> {
+    settings::read_settings(&vault.path()?).map_err(CommandError::from)
+}
+
+/// 설정 파일의 바뀐 자리만 고쳐 쓴다(처음이면 만든다). 읽을 수 없는 파일은 덮어쓰지 않고 실패한다.
+#[tauri::command]
+pub async fn update_settings(vault: State<'_, Vault>, edits: Vec<Edit>) -> CommandResult<()> {
+    settings::update_settings(&vault.path()?, &edits).map_err(CommandError::from)
+}
+
+/// `기본값으로 다시 만들기`: 설정 파일을 `settings`로 덮어쓴다.
+#[tauri::command]
+pub async fn reset_settings(vault: State<'_, Vault>, settings: Map<String, Value>) -> CommandResult<()> {
+    settings::reset_settings(&vault.path()?, &settings).map_err(CommandError::from)
 }
 
 /// 연결 진행 상태. 로그인 중 받은 토큰은 여기에만 두고 화면에는 결과만 준다.

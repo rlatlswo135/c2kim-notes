@@ -2,6 +2,7 @@ mod commands;
 mod connection;
 mod github;
 mod repo;
+mod settings;
 mod vault;
 mod window;
 
@@ -64,6 +65,9 @@ pub fn run() {
             commands::restore_entry,
             commands::purge_entry,
             commands::empty_trash,
+            commands::read_settings,
+            commands::update_settings,
+            commands::reset_settings,
             commands::connection_status,
             commands::use_local,
             commands::auth_start,

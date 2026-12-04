@@ -264,7 +264,7 @@ fn split_with_endings(text: &str) -> Vec<(&str, &str)> {
 /// 같은 폴더에 이번 저장만의 숨김 임시 파일을 새로 만들어 다 쓰고 디스크에 내린 뒤 이름을 바꿔 넣는다.
 /// 임시 파일은 다른 사용자가 읽을 수 없게 만들고, 바꿔 넣기 직전에 기존 파일의 권한을 입힌다.
 /// 실패하면 이번에 만든 임시 파일만 지운다.
-fn replace_file(path: &Path, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<()> {
+pub(crate) fn replace_file(path: &Path, bytes: &[u8], permissions: Option<fs::Permissions>) -> io::Result<()> {
     let (tmp, mut file) = create_temp_beside(path)?;
     let result = (|| {
         file.write_all(bytes)?;
