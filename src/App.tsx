@@ -157,8 +157,25 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     if (focusEditor.current) focusEditor.current();
     else settingsButton.current?.focus();
   }, []);
-  /** 설정 창에서 끝날 때까지 기다려야 하는 일(노트를 저장하고 연결하는 중). 그동안 창을 닫지 않는다. */
+  /** 설정 창에서 끝날 때까지 기다려야 하는 일(노트를 저장하고 연결하는 중). 그동안 설정 창을 닫지 않는다. */
   const [settingsBusy, setSettingsBusy] = useState(false);
+  const busyWork = useRef<Promise<unknown> | null>(null);
+  // 그 일이 진행 중에 앱 창을 닫으면(빨간 버튼·⌘Q) 끝날 때까지(연결 또는 되돌림) 기다린 뒤 닫는다: 반쯤 복사된 채 끝나지 않는다.
+  useEffect(
+    () =>
+      addCloseFlush(
+        async () => {
+          await busyWork.current?.catch(() => {});
+          return true;
+        },
+        () => {},
+      ),
+    [addCloseFlush],
+  );
+  const onSettingsBusy = useCallback((work: Promise<unknown> | null) => {
+    busyWork.current = work;
+    setSettingsBusy(work !== null);
+  }, []);
   const toggleSettings = useCallback(() => {
     if (settingsBusy) return;
     if (settingsOpen) closeSettings();
@@ -629,7 +646,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
               leaveFolder={leaveFolder}
               stayInFolder={look.stay}
               onFolderChanged={onFolderChanged}
-              onBusy={(work) => setSettingsBusy(work !== null)}
+              onBusy={onSettingsBusy}
               focusTitle={folderChange !== undefined}
             />
           )}
