@@ -4,8 +4,9 @@ import { store, StoreError, type NoteFile, type TreeNode } from "../store";
 import { baseName, noteStem, remapPath } from "../store/rules";
 import { createSaver, type Saver } from "./saver";
 
-export type ToastKind = "save" | "open" | "create" | "createFolder" | "rename" | "move" | "moveExists" | "delete" | "restore" | "restoreExists";
-export type ConfirmKind = "move" | "close";
+export type ToastKind = "save" | "open" | "create" | "createFolder" | "rename" | "move" | "moveExists" | "delete" | "restore" | "restoreExists" | "purge";
+/** 확인 창의 종류와 문구에 들어가는 값. */
+export type ConfirmRequest = { kind: "move" } | { kind: "close" } | { kind: "purge"; name: string } | { kind: "empty"; count: number };
 
 export interface OpenDoc {
   node: TreeNode;
@@ -23,7 +24,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
   const [doc, setDoc] = useState<OpenDoc | null>(null);
   const [status, setStatus] = useState<SaveStatus | null>(null);
   const [toast, setToast] = useState<{ kind: ToastKind; id: number } | null>(null);
-  const [confirm, setConfirm] = useState<{ kind: ConfirmKind; resolve: (ok: boolean) => void } | null>(null);
+  const [confirm, setConfirm] = useState<{ request: ConfirmRequest; resolve: (ok: boolean) => void } | null>(null);
 
   const showToast = useCallback((kind: ToastKind) => setToast({ kind, id: Date.now() }), []);
   const saverRef = useRef<Saver | null>(null);
@@ -37,17 +38,28 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
   onOpenedRef.current = onOpened;
 
   const ask = useCallback(
-    (kind: ConfirmKind) => new Promise<boolean>((resolve) => setConfirm({ kind, resolve })),
+    (request: ConfirmRequest) => new Promise<boolean>((resolve) => setConfirm({ request, resolve })),
     [],
   );
 
+  /** 창이 닫힌 뒤에 돌려줄 답. 창이 닫히며 포커스를 되돌린 다음이어야 답을 받은 쪽이 포커스를 옮길 수 있다. */
+  const answer = useRef<{ resolve: (ok: boolean) => void; ok: boolean } | null>(null);
+
   const answerConfirm = useCallback(
     (ok: boolean) => {
-      confirm?.resolve(ok);
+      if (!confirm) return;
+      answer.current = { resolve: confirm.resolve, ok };
       setConfirm(null);
     },
     [confirm],
   );
+
+  useEffect(() => {
+    if (confirm !== null || !answer.current) return;
+    const { resolve, ok } = answer.current;
+    answer.current = null;
+    resolve(ok);
+  }, [confirm]);
 
   /**
    * 확인 창에서 `이동`을 고른 전환과 그때의 편집 상태. 그 전환이 끝날 때만 저장하지 못한 내용을 버린다.
@@ -66,7 +78,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
       const approved = discardApproved.current;
       if (approved?.turn !== turn || approved.version !== saver.version) {
         const version = saver.version;
-        if (!(await ask("move"))) return false;
+        if (!(await ask({ kind: "move" }))) return false;
         discardApproved.current = { turn, version };
       }
       return turn === navigation.current;
@@ -239,7 +251,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
       const off = await win.onCloseRequested(async (event) => {
         if (await saver.flush()) return;
         event.preventDefault();
-        if (await ask("close")) await win.destroy();
+        if (await ask({ kind: "close" })) await win.destroy();
       });
       if (disposed) off();
       else unlisten = off;
@@ -255,7 +267,8 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     status,
     toast,
     dismissToast: useCallback(() => setToast(null), []),
-    confirm: confirm?.kind ?? null,
+    confirm: confirm?.request ?? null,
+    ask,
     answerConfirm,
     edit: saver.edit,
     requestOpen,

@@ -20,12 +20,15 @@
 .menu-item:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 /* 구분선: 메뉴 좌우 끝까지, 위아래 4px */
 .menu-sep { height: var(--border-width); margin: var(--space-1) calc(var(--space-1) * -1); background: var(--color-border); }
+/* 되돌릴 수 없는 항목만 위험색 */
+.menu-item--danger { color: var(--color-danger); }
 
 /* 확인 창: 화면 가운데, 너비 최대 420px. 뒤 화면은 scrim으로 덮는다 */
 .dialog { display: grid; gap: var(--space-2); width: min(420px, calc(100% - var(--space-6))); margin: auto; padding: var(--space-5); border: 0; border-radius: var(--radius-lg); background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-2); font-family: var(--font-body); font-size: var(--text-sm); }
 .dialog:not([open]) { display: none; }
 .dialog::backdrop { background: var(--color-scrim); }
-.dialog h2 { font-size: var(--text-md); }
+/* 긴 이름은 제목이 여러 줄로 넘어간다 */
+.dialog h2 { font-size: var(--text-md); word-break: keep-all; overflow-wrap: anywhere; }
 .dialog p { color: var(--color-text-2); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-block-start: var(--space-4); }
 .dialog .btn { min-width: 72px; }

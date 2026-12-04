@@ -54,7 +54,14 @@ interface Props {
   onDelete: (node: TreeNode) => Promise<boolean>;
   /** 휴지통의 맨 위 단계 항목을 목록으로 끌어 놓았다: `dir`(최상위는 "")로 되살린다. */
   onRestore: (node: TreeNode, dir: string) => void;
+  /** 휴지통의 맨 위 단계 항목을 묻고 영구 삭제한다. */
+  onPurge: (node: TreeNode) => Promise<PurgeResult>;
+  /** 휴지통을 묻고 비운다(`count`: 확인 창에 보일 항목 수). */
+  onEmptyTrash: (count: number) => Promise<PurgeResult>;
 }
+
+/** 영구 삭제·비우기의 결과: 확인 창에서 취소했다 / 지웠다 / 지우지 못했다. */
+export type PurgeResult = "cancel" | "done" | "failed";
 
 /**
  * 끌고 있는 항목. `from`: 목록의 줄(옮기기·지우기)인지 휴지통의 맨 위 단계 항목(되살리기)인지.
@@ -127,6 +134,8 @@ export function Tree(props: Props) {
         drag={drag}
         setDrag={setDrag}
         onDelete={props.onDelete}
+        onPurge={props.onPurge}
+        onEmpty={props.onEmptyTrash}
       />
     </div>
   );

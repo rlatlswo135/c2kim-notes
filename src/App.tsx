@@ -5,7 +5,7 @@ import type { RenameResult } from "./components/RenameField";
 import { SideResizer } from "./components/SideResizer";
 import { StatusBar } from "./components/StatusBar";
 import { Toast } from "./components/Toast";
-import { Tree, type TreeLoad } from "./components/Tree";
+import { Tree, type PurgeResult, type TreeLoad } from "./components/Tree";
 import { Editor } from "./editor/Editor";
 import { hasModKey, shortcutLabel } from "./platform";
 import { useNoteSession } from "./session/useNoteSession";
@@ -100,7 +100,7 @@ export default function App() {
     });
   }, []);
 
-  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast } = session;
+  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask } = session;
 
   /**
    * 파일 쪽 일을 한 뒤 목록을 다시 읽는다. 읽지 못하면 목록을 읽기 실패 상태로 두고 false다:
@@ -252,6 +252,34 @@ export default function App() {
       }
     },
     [reloadTree, reloadTrash, expandTo, requestFocus, showToast, endBusy],
+  );
+
+  /**
+   * 휴지통의 것을 묻고 영구 삭제한다(`purge`: 맨 위 단계 항목 하나, 없으면 비우기). 확인 창이 닫힌 뒤에 결과를 돌려준다:
+   * 취소면 `cancel`, 지웠으면 `done`, 실패하면 토스트를 띄우고 `failed`. 실패해도 휴지통을 다시 읽어 남은 것을 그대로 보인다.
+   */
+  const purgeTrash = useCallback(
+    async (purge: { node: TreeNode } | { count: number }): Promise<PurgeResult> => {
+      if (busy.current) return "cancel";
+      const ok = await ask("node" in purge ? { kind: "purge", name: purge.node.name } : { kind: "empty", count: purge.count });
+      if (!ok || busy.current) return "cancel";
+      busy.current = true;
+      try {
+        let result: PurgeResult = "done";
+        try {
+          await ("node" in purge ? store.purge(purge.node.path) : store.emptyTrash());
+        } catch {
+          showToast("purge");
+          result = "failed";
+        }
+        await reloadTrash();
+        return result;
+      } finally {
+        deferredOpen.current = null;
+        endBusy();
+      }
+    },
+    [ask, reloadTrash, showToast, endBusy],
   );
 
   const startRename = useCallback((node: TreeNode) => {
@@ -439,6 +467,8 @@ export default function App() {
           onMove={(node, dir) => void moveEntry(node, dir)}
           onDelete={deleteEntry}
           onRestore={(node, dir) => void restoreEntry(node, dir)}
+          onPurge={(node) => purgeTrash({ node })}
+          onEmptyTrash={(count) => purgeTrash({ count })}
         />
       </aside>
       {/* 좁은 창에서는 CSS가 숨긴다. 목록을 접은 동안에는 없다 */}
@@ -476,7 +506,7 @@ export default function App() {
         saveStatus={session.status}
       />
       {session.toast && <Toast kind={session.toast.kind} id={session.toast.id} onClose={session.dismissToast} />}
-      {session.confirm && <ConfirmDialog kind={session.confirm} onResult={session.answerConfirm} />}
+      {session.confirm && <ConfirmDialog request={session.confirm} onResult={session.answerConfirm} />}
     </div>
   );
 }

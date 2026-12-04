@@ -5,6 +5,8 @@ export interface MenuItem {
   shortcut?: string;
   /** 이 항목 앞에 구분선을 긋는다(화살표 이동에서는 건너뛴다). */
   separatorBefore?: boolean;
+  /** 되돌릴 수 없는 동작(위험색). */
+  danger?: boolean;
   run: () => void;
 }
 
@@ -129,7 +131,7 @@ export function RowMenu({ label, items, anchor, keyboard, onClose }: Props) {
             type="button"
             role="menuitem"
             tabIndex={-1}
-            className="menu-item"
+            className={item.danger ? "menu-item menu-item--danger" : "menu-item"}
             onClick={() => {
               onClose(false);
               item.run();

@@ -9,9 +9,11 @@ import {
   type KeyboardEvent,
 } from "react";
 import type { TreeNode } from "../store";
-import { ChevronIcon } from "./Icons";
+import { createPortal } from "react-dom";
+import { ChevronIcon, MoreIcon } from "./Icons";
 import { NameTip, useNameTip } from "./NameTip";
-import type { Drag, TreeLoad } from "./Tree";
+import { RowMenu, type MenuAnchor, type MenuItem } from "./RowMenu";
+import type { Drag, PurgeResult, TreeLoad } from "./Tree";
 import { beginDrag, visibleRows, type Row } from "./treeRows";
 
 interface Props {
@@ -25,6 +27,17 @@ interface Props {
   setDrag: (drag: Drag | null) => void;
   /** 목록의 줄을 휴지통 위에 놓았다. */
   onDelete: (node: TreeNode) => Promise<boolean>;
+  /** 맨 위 단계 항목의 메뉴 `영구 삭제`. */
+  onPurge: (node: TreeNode) => Promise<PurgeResult>;
+  /** 휴지통 줄의 메뉴 `휴지통 비우기`. */
+  onEmpty: (count: number) => Promise<PurgeResult>;
+}
+
+/** 열린 메뉴: 휴지통 줄(`node` 없음) 또는 맨 위 단계 항목. */
+interface OpenMenu {
+  node: TreeNode | null;
+  anchor: MenuAnchor;
+  keyboard: boolean;
 }
 
 /** 휴지통 줄 자신의 포커스 자리. 휴지통 안 항목의 경로는 빈 문자열이 아니다. */
@@ -35,7 +48,7 @@ const HEAD = "";
  * 바깥을 누르거나 Esc를 눌러도 접히지 않는다: 떠 있는 동안 목록을 써서 되살려야 한다.
  * 휴지통 안의 노트는 열리지 않고 선택 표시도 없다. 키보드 탭 정지는 휴지통 줄과 그 안의 줄을 합쳐 하나다.
  */
-export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete }: Props) {
+export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete, onPurge, onEmpty }: Props) {
   const nodes = load.status === "ready" ? load.nodes : null;
   const count = nodes?.length ?? 0;
   /** 휴지통을 읽지 못했다: 개수 없이 흐린 줄, 펼쳐지지 않는다. */
@@ -48,6 +61,10 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete 
   const headRef = useRef<HTMLDivElement>(null);
   const hintId = useId();
   const { tip, schedule: scheduleTip, hide: hideTip } = useNameTip();
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+
+  // 메뉴·끌기가 시작되면 전체 이름 표시는 사라진다.
+  useEffect(hideTip, [hideTip, menu, drag]);
 
   // 접으면 안의 폴더 펼침과 스크롤 경계를 잊는다.
   useEffect(() => {
@@ -88,6 +105,46 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete 
     });
   }
 
+  /**
+   * 메뉴를 연다: 지운 것이 있을 때의 휴지통 줄(`휴지통 비우기`)과 맨 위 단계 항목(`영구 삭제`)에만 있다.
+   * 메뉴는 목록 칸 안에 띄우고 아래에 자리가 없으면(접힌 휴지통 줄) 위로 연다.
+   */
+  function openMenu(node: TreeNode | null, row: HTMLElement, keyboard: boolean) {
+    if (node === null ? disabled || count === 0 : !nodes?.includes(node)) return;
+    const listRect = sectionRef.current!.parentElement!.getBoundingClientRect();
+    setMenu({ node, anchor: { kind: "row", rect: row.getBoundingClientRect(), listRect }, keyboard });
+  }
+
+  function closeMenu(restoreFocus: boolean) {
+    const node = menu?.node;
+    setMenu(null);
+    if (restoreFocus) focusRow(node?.path ?? HEAD);
+  }
+
+  /**
+   * 확인 창이 닫힌 뒤 포커스: 취소·실패면 메뉴를 열었던 줄, 영구 삭제했으면 휴지통 안의 다음 줄(없으면 앞 줄,
+   * 그것도 없으면 휴지통 줄), 비웠으면 휴지통 줄.
+   */
+  function menuItems(node: TreeNode | null): MenuItem[] {
+    if (!node) {
+      return [{ label: "휴지통 비우기", danger: true, run: () => void onEmpty(count).then(() => focusRow(HEAD)) }];
+    }
+    return [
+      {
+        label: "영구 삭제",
+        danger: true,
+        run: async () => {
+          const index = rows.findIndex((r) => r.node.path === node.path);
+          let next = index + 1;
+          while (next < rows.length && rows[next].depth > 0) next++;
+          const target = rows[next] ?? rows[index - 1];
+          const result = await onPurge(node);
+          focusRow(result !== "done" ? node.path : (target?.node.path ?? HEAD));
+        },
+      },
+    ];
+  }
+
   /** 휴지통 줄(`row` 없음)이나 휴지통 안의 폴더를 펼치거나 접는다. */
   function toggle(row: Row | null) {
     if (!row) {
@@ -100,6 +157,11 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete 
   /** `index`: 0은 휴지통 줄, 그 뒤는 `rows[index - 1]`. `Delete`·`⌘⌫`는 휴지통 안에서 아무 일도 하지 않는다. */
   function onKeyDown(e: KeyboardEvent, index: number) {
     const row = index > 0 ? rows[index - 1] : null;
+    if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
+      e.preventDefault();
+      if (!row || row.depth === 0) openMenu(row?.node ?? null, e.currentTarget as HTMLElement, true);
+      return;
+    }
     const canOpen = row ? row.node.kind === "folder" : !disabled;
     const isOpen = row ? expanded.has(row.node.path) : open;
     switch (e.key) {
@@ -133,6 +195,7 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete 
     e.preventDefault();
   }
 
+  const hasMenu = !disabled && count > 0;
   const classes = ["trash"];
   if (open) classes.push("is-open");
   if (open && scrolled) classes.push("is-scrolled");
@@ -173,7 +236,7 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete 
       <div
         ref={headRef}
         role="treeitem"
-        className="row row--folder row--trash"
+        className={menu && !menu.node ? "row row--folder row--trash is-menu" : "row row--folder row--trash"}
         tabIndex={tabStop === HEAD ? 0 : -1}
         aria-expanded={open}
         aria-disabled={disabled || undefined}
@@ -185,12 +248,16 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete 
         onFocus={() => setFocused(HEAD)}
         onKeyDown={(e) => onKeyDown(e, 0)}
         // 지운 것이 없으면 메뉴가 없다. 브라우저 기본 메뉴도 띄우지 않는다.
-        onContextMenu={(e) => e.preventDefault()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenu(null, e.currentTarget, false);
+        }}
       >
         <ChevronIcon />
         <span className="name">
           휴지통{count > 0 && <span className="count"> ({count})</span>}
         </span>
+        {hasMenu && <MoreButton label="휴지통" pressed={menu?.node === null} onOpen={(el, kb) => openMenu(null, el, kb)} />}
       </div>
       {open && (
         <div className="trash-body" role="group" onScroll={(e) => {
@@ -216,6 +283,8 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete 
               // 맨 위 단계 아래의 노트는 보기만 한다(올림 바탕 없음). 맨 위 단계만 끌어서 되살린다.
               if (!isFolder && depth > 0) classes.push("row--view");
               if (drag?.from === "trash" && drag.node.path === node.path) classes.push("is-dragging");
+              const menuHere = menu?.node?.path === node.path;
+              if (menuHere) classes.push("is-menu");
               const item = (
                 <li
                   key={node.path}
@@ -240,7 +309,10 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete 
                   }}
                   onMouseLeave={hideTip}
                   onKeyDown={(e) => onKeyDown(e, i + 1)}
-                  onContextMenu={(e) => e.preventDefault()}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (depth === 0) openMenu(node, e.currentTarget, false);
+                  }}
                   draggable={depth === 0}
                   onDragStart={(e) => {
                     hideTip();
@@ -251,6 +323,7 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete 
                 >
                   {isFolder && <ChevronIcon />}
                   <span className="name">{node.name}</span>
+                  {depth === 0 && <MoreButton label={node.name} pressed={menuHere} onOpen={(el, kb) => openMenu(node, el, kb)} />}
                 </li>
               );
               if (isOpen && node.kind === "folder" && node.children.length === 0) {
@@ -266,7 +339,33 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete 
           </ul>
         </div>
       )}
-      {tip && <NameTip {...tip} />}
+      {/* 펼친 휴지통은 쌓임 맥락(z-index)을 만들므로 메뉴·전체 이름은 목록 구역에 띄운다 */}
+      {tip && createPortal(<NameTip {...tip} />, sectionRef.current!.closest(".side")!)}
+      {menu &&
+        createPortal(
+          <RowMenu label={menu.node?.name ?? "휴지통"} items={menuItems(menu.node)} anchor={menu.anchor} keyboard={menu.keyboard} onClose={closeMenu} />,
+          sectionRef.current!.closest(".side")!,
+        )}
     </section>
+  );
+}
+
+/** 줄 끝의 ⋯ 버튼. 줄의 클릭(펼치기)이 함께 일어나지 않게 한다. 키보드(Enter·Space)로 눌렀으면 첫 항목에 포커스. */
+function MoreButton({ label, pressed, onOpen }: { label: string; pressed: boolean; onOpen: (row: HTMLElement, keyboard: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      className="row-more"
+      tabIndex={-1}
+      aria-label={`${label} 더 보기`}
+      aria-haspopup="menu"
+      aria-expanded={pressed}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen(e.currentTarget.parentElement!, e.detail === 0);
+      }}
+    >
+      <MoreIcon />
+    </button>
   );
 }
