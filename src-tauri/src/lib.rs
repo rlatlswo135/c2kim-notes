@@ -14,6 +14,8 @@ pub fn run() {
     repo::set_timeouts();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        // 테마 가져오기의 파일 고르기 창. Rust 명령만 띄운다(화면에 권한을 주지 않는다).
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // 노트 폴더는 연결했는지·로컬로 쓰는지에 따라 정해진다. 옛 `~/Documents/c2kim-notes`는 더 이상 쓰지 않는다.
             let dirs = connection::Dirs {
@@ -71,6 +73,9 @@ pub fn run() {
             commands::list_themes,
             commands::save_theme,
             commands::delete_theme,
+            commands::import_theme,
+            commands::open_settings_file,
+            commands::open_themes_folder,
             commands::connection_status,
             commands::use_local,
             commands::auth_start,

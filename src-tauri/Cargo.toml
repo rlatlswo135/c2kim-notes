@@ -25,6 +25,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 unicode-normalization = "0.1.26"
 git2 = { version = "0.21.0", default-features = false, features = ["https", "vendored-libgit2"] }
 ureq = { version = "3.5.2", features = ["json"] }
+tauri-plugin-dialog = "2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

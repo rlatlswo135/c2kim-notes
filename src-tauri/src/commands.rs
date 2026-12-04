@@ -12,6 +12,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError, RwLock};
 use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 /// 노트 폴더. 정해지기 전(첫 실행 안내 중)에는 None이고 노트 파일 명령이 모두 실패한다(어떤 폴더도 만들거나 건드리지 않는다).
@@ -178,6 +179,43 @@ pub async fn save_theme(vault: State<'_, Vault>, name: String, theme: Map<String
 #[tauri::command]
 pub async fn delete_theme(vault: State<'_, Vault>, name: String) -> CommandResult<()> {
     settings::delete_theme(&vault.path()?, &name).map_err(CommandError::from)
+}
+
+/// `테마 가져오기…`: 파일 고르기 창을 여기서 띄우고, 고른 파일이 테마(JSON 객체)면 `.c2kim/themes`로 복사해 그 이름을 돌려준다.
+/// 고르지 않았으면 None. 경로는 화면과 주고받지 않는다: 화면이 아무 파일이나 노트 폴더(저장소)로 복사시킬 수 없다.
+#[tauri::command]
+pub async fn import_theme(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<Option<String>> {
+    let root = vault.path()?;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().add_filter("테마", &["json"]).blocking_pick_file()
+    })
+    .await
+    .map_err(|_| CommandError::other("파일 고르기 창을 띄우지 못했다"))?;
+    let Some(picked) = picked else { return Ok(None) };
+    let path = picked.into_path().map_err(|e| CommandError::other(e.to_string()))?;
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+    let bytes = settings::read_limited(&path)?;
+    Ok(Some(settings::import_theme(&root, &stem, &bytes)?))
+}
+
+/// `settings.json 열기`: 이 Mac의 기본 편집기로 연다. 없으면 `settings`(지금 설정)로 만든 뒤 연다.
+#[tauri::command]
+pub async fn open_settings_file(app: AppHandle, vault: State<'_, Vault>, settings: Map<String, Value>) -> CommandResult<()> {
+    let path = settings::settings_file(&vault.path()?, &settings)?;
+    open_path(&app, path)
+}
+
+/// `테마 폴더 열기`: Finder에서 `.c2kim/themes`를 연다(없으면 만든 뒤).
+#[tauri::command]
+pub async fn open_themes_folder(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<()> {
+    let path = settings::ensure_themes_dir(&vault.path()?)?;
+    open_path(&app, path)
+}
+
+/// 노트 폴더 안의 정해진 경로만 연다(화면에는 임의 경로를 여는 권한이 없다).
+fn open_path(app: &AppHandle, path: PathBuf) -> CommandResult<()> {
+    let path = path.into_os_string().into_string().map_err(|_| CommandError::other("경로가 글자가 아니다"))?;
+    app.opener().open_path(path, None::<&str>).map_err(|e| CommandError::other(e.to_string()))
 }
 
 /// 연결 진행 상태. 로그인 중 받은 토큰은 여기에만 두고 화면에는 결과만 준다.
