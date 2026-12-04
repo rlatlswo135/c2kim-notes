@@ -59,11 +59,7 @@
   --editor-leading: 1.7;
   --editor-measure: 68ch;
   --editor-pad-x: var(--space-7);
-  /* 헤딩은 본문 크기의 배수다(글자 단계의 예외). 본문 크기를 바꾸면 함께 따라간다: 16px일 때 24 / 20 / 18 / 16 */
-  --editor-h1-size: calc(var(--editor-font-size) * 1.5);
-  --editor-h2-size: calc(var(--editor-font-size) * 1.25);
-  --editor-h3-size: calc(var(--editor-font-size) * 1.125);
-  --editor-h4-size: var(--editor-font-size);   /* 헤딩 4~6은 본문 크기에 굵게 */
+  /* 헤딩 크기는 아래 '끌어오는 값' 블록에 있다(본문 크기를 따라가야 한다) */
   --editor-letter-spacing: 0em;
   --editor-h1-weight: var(--weight-bold);
   --editor-h2-weight: var(--weight-bold);
@@ -76,7 +72,6 @@
 
   /* 글꼴 (테마가 바꿀 수 있다) */
   --font-body: "SUIT Variable", ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  --font-heading: var(--font-body);
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
@@ -101,8 +96,17 @@
   --shadow-2: 0 12px 28px -14px oklch(26% 0.02 160 / 0.35);
 }
 
-/* 위의 역할에서 끌어오는 색. 테마가 바뀌어도 따라가도록 값이 아니라 관계로 적는다. 테마 블록은 이 뒤에 두어 필요한 것만 덮어쓴다 */
+/*
+ * 위의 값에서 끌어오는 값. 테마가 바뀌어도 따라가도록 값이 아니라 관계로 적는다. 테마 블록은 이 뒤에 두어 필요한 것만 덮어쓴다.
+ * 설정은 `.app`(늘 data-theme가 있다)에 값을 덮어쓰므로 관계도 여기서 다시 계산돼야 한다: :root에만 두면 :root의 값으로 굳는다.
+ */
 :root, [data-theme] {
+  /* 헤딩은 본문 크기의 배수다(글자 단계의 예외). 본문 크기를 바꾸면 함께 따라간다: 16px일 때 24 / 20 / 18 / 16 */
+  --editor-h1-size: calc(var(--editor-font-size) * 1.5);
+  --editor-h2-size: calc(var(--editor-font-size) * 1.25);
+  --editor-h3-size: calc(var(--editor-font-size) * 1.125);
+  --editor-h4-size: var(--editor-font-size);   /* 헤딩 4~6은 본문 크기에 굵게 */
+  --font-heading: var(--font-body);
   --color-bg-2: var(--color-surface-2);        /* 틀 바탕 위의 hover */
   --color-mark: var(--color-text-2);           /* 커서 줄의 원문 기호 */
   --color-caret: var(--color-text);

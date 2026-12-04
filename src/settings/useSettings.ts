@@ -18,7 +18,8 @@ export type SaveThemeResult = "done" | "exists" | "invalid" | "failed";
  * 노트 폴더의 설정과 내 테마(노트 화면에만 있다: 안내로 돌아가면 사라지고 기본 모습이 된다).
  * - 바꾸면 화면에 바로 걸고 파일 쓰기를 차례에 넣는다. 쓰는 동안 바뀐 값은 자리마다 마지막 것만 다음 쓰기에 넣는다.
  *   쓰지 못하면 화면은 그대로 두고 알리며, 그 값은 다음 쓰기에 다시 넣는다.
- * - 창이 다시 앞으로 오면 남은 쓰기가 끝난 뒤 파일을 다시 읽는다(밖에서 고친 것을 적용).
+ * - 창이 다시 앞으로 오면 남은 쓰기가 끝난 뒤 파일을 다시 읽는다(밖에서 고친 것을 적용). 아직 쓰지 못한 값은 읽은 것 위에 그대로 둔다.
+ * - 노트 화면을 떠나기 전(연결 해제·창 닫기)에는 `flush`로 남은 쓰기를 마친다. 떠난 뒤에는 쓰지 않는다(다른 노트 폴더에 쓰지 않게).
  * - 읽을 수 없는 설정 파일은 마지막으로 읽힌 설정을 그대로 쓰고 알린다(`broken`). 파일은 덮어쓰지 않는다.
  */
 export function useSettings(showToast: (kind: ToastKind) => void) {
@@ -38,10 +39,14 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
   const version = useRef(0);
   const brokenRef = useRef(false);
   brokenRef.current = broken;
+  /** 다시 읽기의 차례. 늦게 끝난 앞의 읽기는 버린다. */
+  const readSeq = useRef(0);
+  /** 노트 화면을 떠났다(훅이 사라졌다). 남은 쓰기는 보내지 않는다. */
+  const disposed = useRef(false);
 
   const flushWrites = useCallback(() => {
     writing.current = writing.current.then(async () => {
-      if (pending.current.size === 0) return;
+      if (pending.current.size === 0 || disposed.current) return;
       const edits = [...pending.current.values()];
       pending.current.clear();
       try {
@@ -78,15 +83,24 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
     [flushWrites],
   );
 
-  /** 파일을 다시 읽는다. 남은 쓰기가 끝난 뒤에 읽고, 그사이 화면에서 바꿨으면 버린다. */
+  /**
+   * 파일을 다시 읽는다. 남은 쓰기가 끝난 뒤에 읽고, 그사이 화면에서 바꿨거나 뒤에 시작한 읽기가 있으면 버린다.
+   * 쓰지 못해 남아 있는 값(다음 쓰기에 다시 넣을 값)은 읽은 설정 위에 다시 얹는다: 화면에 걸린 값이 사라지지 않는다.
+   */
   const reload = useCallback(async () => {
     await writing.current;
     const at = version.current;
+    const seq = ++readSeq.current;
     const [read, listed] = await Promise.allSettled([settingsStore.read(), settingsStore.listThemes()]);
-    if (at !== version.current) return;
+    if (at !== version.current || seq !== readSeq.current || disposed.current) return;
     if (listed.status === "fulfilled") setThemes(listed.value);
     if (read.status === "fulfilled") {
-      setFile(read.value);
+      let next = read.value;
+      if (pending.current.size > 0) {
+        next = structuredClone(next ?? {});
+        for (const edit of pending.current.values()) applyEdit(next, edit);
+      }
+      setFile(next);
       setBroken(false);
     } else {
       setBroken(true);
@@ -95,9 +109,20 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
   }, []);
 
   useEffect(() => {
+    disposed.current = false;
     void reload();
-    return settingsStore.onWindowFocus(() => void reload());
+    const stop = settingsStore.onWindowFocus(() => void reload());
+    return () => {
+      disposed.current = true;
+      stop();
+    };
   }, [reload]);
+
+  /** 남은 쓰기를 지금 마친다. 모두 썼으면 true(쓰지 못한 값이 남으면 이미 알렸고 false). */
+  const flush = useCallback(async () => {
+    await flushWrites();
+    return pending.current.size === 0;
+  }, [flushWrites]);
 
   useEffect(() => {
     const onChange = () => setSystemDark(systemDarkQuery.matches);
@@ -219,6 +244,8 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
       showToastRef.current("settingsSave");
       return false;
     }
+    // 다시 만들기 전에 쓰지 못했던 값은 버린다(사용자가 기본값으로 덮어쓰기를 골랐다).
+    pending.current.clear();
     version.current++;
     setFile(defaults);
     setBroken(false);
@@ -228,6 +255,7 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
   return {
     settings,
     appearance,
+    flush,
     themes,
     broken,
     setOverride,

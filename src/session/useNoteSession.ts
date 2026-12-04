@@ -282,7 +282,14 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     [saver, track],
   );
 
-  // 창을 닫을 때(빨간 버튼·⌘Q): 저장한 뒤 닫고, 실패하면 묻는다.
+  /** 창을 닫기 전에 함께 마칠 다른 저장(설정 파일 쓰기). 모두 마쳤으면 true. */
+  const closeFlushes = useRef(new Set<() => Promise<boolean>>());
+  const addCloseFlush = useCallback((flush: () => Promise<boolean>) => {
+    closeFlushes.current.add(flush);
+    return () => void closeFlushes.current.delete(flush);
+  }, []);
+
+  // 창을 닫을 때(빨간 버튼·⌘Q): 노트와 설정을 저장한 뒤 닫고, 하나라도 실패하면 묻는다.
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     let unlisten: (() => void) | undefined;
@@ -290,7 +297,9 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
       const win = getCurrentWindow();
       const off = await win.onCloseRequested(async (event) => {
-        if (await saver.flush()) return;
+        const saved = await saver.flush();
+        const others = await Promise.all([...closeFlushes.current].map((flush) => flush()));
+        if (saved && others.every(Boolean)) return;
         event.preventDefault();
         if (await ask({ kind: "close" })) await win.destroy();
       });
@@ -315,6 +324,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     isAsking,
     /** 기다리던 저장을 지금 한다(실패하면 `저장하지 못했습니다` 토스트를 띄우고 false). 확인 창으로 묻지 않는다. */
     flush: saver.flush,
+    addCloseFlush,
     answerConfirm,
     edit: saver.edit,
     requestOpen,

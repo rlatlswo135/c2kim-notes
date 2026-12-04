@@ -119,10 +119,12 @@ export default function App({ onDisconnected }: Props) {
     });
   }, []);
 
-  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask, isAsking, flush } = session;
+  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask, isAsking, flush, addCloseFlush } = session;
   /** 이 노트 폴더의 설정과 테마. 노트 화면을 떠나면(연결 해제) 함께 사라져 안내는 늘 기본 모습이다. */
   const look = useSettings(showToast);
   const { appearance } = look;
+  // 창을 닫을 때 설정 파일 쓰기도 마친다.
+  useEffect(() => addCloseFlush(look.flush), [addCloseFlush, look.flush]);
   /** 편집기의 글자 자리를 다시 재야 하는 때: 테마나 값이 바뀌었다. */
   const layoutKey = `${appearance.dataTheme} ${JSON.stringify(appearance.vars)}`;
   /** 설정 창. 열려 있는 동안 뒤의 노트 화면은 닿지 않고(`inert`) 노트 단축키도 듣지 않는다. 편집기는 내리지 않는다. */
@@ -133,11 +135,15 @@ export default function App({ onDisconnected }: Props) {
   const settingsButton = useRef<HTMLButtonElement>(null);
   /** 닫으면 열린 노트의 편집 영역(커서 자리 그대로), 열린 노트가 없으면 설정 버튼으로 포커스가 간다. */
   const closeSettings = useCallback(() => {
+    // 숫자·글꼴 칸은 떠날 때 값을 확정한다: 칸이 사라지기 전에 먼저 떠난다.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     flushSync(() => setSettingsOpen(false));
     if (focusEditor.current) focusEditor.current();
     else settingsButton.current?.focus();
   }, []);
   const toggleSettings = useCallback(() => {
+    // 연결 해제 중에는 열지 않는다(그사이 바꾼 설정이 해제 뒤에 쓰이지 않게).
+    if (disconnecting.current) return;
     if (settingsOpen) closeSettings();
     else setSettingsOpen(true);
   }, [settingsOpen, closeSettings]);
@@ -466,10 +472,17 @@ export default function App({ onDisconnected }: Props) {
         busy.current = true;
         disconnecting.current = true;
         // 마지막 저장부터 해제가 끝날 때까지 편집을 막는다: 그사이 입력한 것이 저장되지 않은 채 노트가 닫히지 않게.
-        flushSync(() => setEditorLocked(true));
+        // 설정 창도 닫는다(그사이 바꾼 설정이 해제 뒤 다른 노트 폴더에 쓰이지 않게).
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        flushSync(() => {
+          setEditorLocked(true);
+          setSettingsOpen(false);
+        });
         let done = false;
         try {
-          done = (await flush()) && (await connection.disconnect().then(() => true, () => false));
+          // 노트와 설정을 모두 저장했을 때만 해제한다.
+          done =
+            (await flush()) && (await look.flush()) && (await connection.disconnect().then(() => true, () => false));
         } finally {
           busy.current = false;
           disconnecting.current = false;
@@ -477,7 +490,7 @@ export default function App({ onDisconnected }: Props) {
         }
         if (done) onDisconnected();
       }),
-    [ask, isAsking, flush, onDisconnected],
+    [ask, isAsking, flush, look.flush, onDisconnected],
   );
 
   // 앱 메뉴의 `설정…`(⌘,). 확인 창이 떠 있는 동안에는 듣지 않는다(키로 누른 것과 같다).

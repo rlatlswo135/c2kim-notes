@@ -48,11 +48,14 @@ pub fn reset_settings(root: &Path, settings: &Map<String, Value>) -> io::Result<
     write_settings(root, settings)
 }
 
-/// 설정 파일의 경로. 없으면 `settings`로 만든다(`settings.json 열기`).
+/// 설정 파일의 경로. 없으면 `settings`로 만든다(`settings.json 열기`). 링크·폴더 같은 일반 파일이 아닌 것은 열지 않는다.
 pub fn settings_file(root: &Path, settings: &Map<String, Value>) -> io::Result<PathBuf> {
     let path = ensure_dir(root)?.join(SETTINGS_FILE);
-    if fs::symlink_metadata(&path).is_err() {
-        write_settings(root, settings)?;
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_file() => {}
+        Ok(_) => return Err(io::Error::other("설정 파일이 파일이 아니거나 링크다")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => write_settings(root, settings)?,
+        Err(e) => return Err(e),
     }
     Ok(path)
 }
@@ -167,17 +170,20 @@ pub fn save_theme(root: &Path, name: &str, theme: &Map<String, Value>) -> io::Re
     create_new(&dir.join(format!("{name}{THEME_EXT}")), text.as_bytes())
 }
 
-/// 테마 파일을 지운다. `themes` 바로 아래의 그 이름 파일만 지우고 그 밖은 거절한다.
+/// 테마 파일을 지운다. 목록에 보인 그 파일(`themes` 바로 아래, 확장자 대소문자 그대로)만 지우고 그 밖은 거절한다.
 pub fn delete_theme(root: &Path, name: &str) -> io::Result<()> {
     if !is_theme_name(name) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "쓸 수 없는 테마 이름"));
     }
     let dir = themes_dir(root)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-    let path = dir.join(format!("{name}{THEME_EXT}"));
-    if !fs::symlink_metadata(&path)?.is_file() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "테마 파일이 아니다"));
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let Ok(file_name) = entry.file_name().into_string() else { continue };
+        if theme_stem(&file_name) == Some(name) && entry.file_type()?.is_file() {
+            return fs::remove_file(entry.path());
+        }
     }
-    fs::remove_file(path)
+    Err(io::Error::from(io::ErrorKind::NotFound))
 }
 
 /// 가져온 파일의 내용(`bytes`)을 그대로 `themes`에 복사하고 그 테마의 이름을 돌려준다. 이름은 원래 파일 이름(`stem`)이고,
@@ -188,8 +194,9 @@ pub fn import_theme(root: &Path, stem: &str, bytes: &[u8]) -> io::Result<String>
     let stem = if vault::valid_name(stem) { stem } else { "테마" };
     let dir = ensure_themes_dir(root)?;
     for n in 1..=9999 {
-        let name = if n == 1 { stem.to_string() } else { vault::numbered_name(stem, n, "") };
-        let file_name = format!("{name}{THEME_EXT}");
+        // 번호를 붙일 때는 확장자 자리까지 남겨 이름을 줄인다(파일 이름 길이 제한).
+        let file_name = if n == 1 { format!("{stem}{THEME_EXT}") } else { vault::numbered_name(stem, n, THEME_EXT) };
+        let name = file_name[..file_name.len() - THEME_EXT.len()].to_string();
         if is_builtin(&name) || theme_taken(&dir, &name)? || file_name.len() > 255 {
             continue;
         }
@@ -474,6 +481,33 @@ mod tests {
         assert!(!t.path().join(".c2kim/themes/깨짐.json").exists());
     }
 
+    #[test]
+    fn a_long_name_is_shortened_to_fit_its_number_and_extension() {
+        let t = TempDir::new();
+        let stem = "a".repeat(250);
+        assert_eq!(import_theme(t.path(), &stem, b"{}").unwrap(), stem);
+        let second = import_theme(t.path(), &stem, b"{}").unwrap();
+        assert_eq!(second, format!("{} 2", "a".repeat(248)));
+        assert_eq!(format!("{second}.json").len(), 255);
+        delete_theme(t.path(), &second).unwrap();
+    }
+
+    #[test]
+    fn a_theme_listed_with_an_upper_case_extension_can_be_deleted() {
+        let t = TempDir::new();
+        t.file(".c2kim/themes/Bold.JSON", b"{}");
+        assert_eq!(theme_names(t.path()), [("Bold".into(), true)]);
+        delete_theme(t.path(), "Bold").unwrap();
+        assert!(theme_names(t.path()).is_empty());
+    }
+
+    #[test]
+    fn opening_refuses_a_settings_path_that_is_not_a_file() {
+        let t = TempDir::new();
+        t.dir(".c2kim/settings.json");
+        assert!(settings_file(t.path(), &Map::new()).is_err());
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_linked_settings_folder_or_file_is_not_followed() {
@@ -483,6 +517,10 @@ mod tests {
         std::os::unix::fs::symlink(t.path().join("outside"), t.path().join("vault/.c2kim")).unwrap();
         let vault = t.path().join("vault");
         assert!(read_settings(&vault).is_err());
+        assert!(settings_file(&vault, &Map::new()).is_err());
+        t.dir("other/.c2kim");
+        std::os::unix::fs::symlink(t.path().join("outside/settings.json"), t.path().join("other/.c2kim/settings.json")).unwrap();
+        assert!(settings_file(&t.path().join("other"), &Map::new()).is_err());
         assert!(update_settings(&vault, &[set(&["theme"], json!("light"))]).is_err());
         assert_eq!(fs::read_to_string(t.path().join("outside/settings.json")).unwrap(), r#"{"theme":"dark"}"#);
     }

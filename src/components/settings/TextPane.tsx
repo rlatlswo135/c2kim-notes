@@ -20,14 +20,17 @@ export function TextPane({ look, disabled, layoutKey }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const headings = useRef(new Map<string, HTMLHeadingElement>());
   const [current, setCurrent] = useState(TEXT_SECTIONS[0].id);
+  /** 건너뛰기로 간 구역. 사용자가 직접 스크롤하기 전까지는 스크롤이 끝에 닿아도 이 구역을 표시한다. */
+  const jumped = useRef<string | null>(null);
   const shown = useShownColors(host, ALL, layoutKey);
 
   useEffect(() => {
-    const scroller = host.current?.closest(".set-body");
-    const jump = host.current?.querySelector(".set-jump");
-    if (!scroller || !jump) return;
+    const scroller = host.current?.closest<HTMLElement>(".set-body");
+    if (!scroller) return;
     const onScroll = () => {
-      const line = jump.getBoundingClientRect().bottom + 8;
+      if (jumped.current) return;
+      // 구역 제목이 건너뛰기 줄 바로 아래(스크롤 여백 자리)에 닿으면 그 구역이다.
+      const line = scroller.getBoundingClientRect().top + (parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0) + 2;
       let at = TEXT_SECTIONS[0].id;
       for (const { id } of TEXT_SECTIONS) {
         const h = headings.current.get(id);
@@ -37,13 +40,21 @@ export function TextPane({ look, disabled, layoutKey }: Props) {
       if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1) at = TEXT_SECTIONS[TEXT_SECTIONS.length - 1].id;
       setCurrent(at);
     };
+    const userScroll = () => {
+      jumped.current = null;
+    };
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => scroller.removeEventListener("scroll", onScroll);
+    for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) scroller.addEventListener(type, userScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener("scroll", onScroll);
+      for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) scroller.removeEventListener(type, userScroll);
+    };
   }, []);
 
   function jumpTo(id: string) {
     const heading = headings.current.get(id);
     if (!heading) return;
+    jumped.current = id;
     heading.scrollIntoView({ block: "start" });
     setCurrent(id);
     heading.nextElementSibling?.querySelector<HTMLElement>("input, select")?.focus({ preventScroll: true });
