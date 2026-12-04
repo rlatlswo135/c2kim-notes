@@ -24,7 +24,9 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
   const [doc, setDoc] = useState<OpenDoc | null>(null);
   const [status, setStatus] = useState<SaveStatus | null>(null);
   const [toast, setToast] = useState<{ kind: ToastKind; id: number } | null>(null);
-  const [confirm, setConfirm] = useState<{ request: ConfirmRequest; resolve: (ok: boolean) => void } | null>(null);
+  const [confirm, setConfirm] = useState<{ request: ConfirmRequest; resolve: (ok: boolean) => void; id: number } | null>(
+    null,
+  );
 
   const showToast = useCallback((kind: ToastKind) => setToast({ kind, id: Date.now() }), []);
   const saverRef = useRef<Saver | null>(null);
@@ -37,25 +39,40 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
   const onOpenedRef = useRef(onOpened);
   onOpenedRef.current = onOpened;
 
+  /** 떠 있는 확인 창의 답을 기다리는 쪽. */
+  const waiting = useRef<((ok: boolean) => void) | null>(null);
+  const confirmSeq = useRef(0);
+
+  /**
+   * 확인 창으로 묻는다. 앞의 확인 창이 아직 떠 있으면(예: 영구 삭제를 묻는 중에 창 닫기) 앞 요청은 취소(false)로 끝내고
+   * 새 창으로 바꾼다. 요청마다 새 창이라 처음 포커스(`취소`)도 다시 잡는다.
+   */
   const ask = useCallback(
-    (request: ConfirmRequest) => new Promise<boolean>((resolve) => setConfirm({ request, resolve })),
+    (request: ConfirmRequest) =>
+      new Promise<boolean>((resolve) => {
+        waiting.current?.(false);
+        waiting.current = resolve;
+        setConfirm({ request, resolve, id: ++confirmSeq.current });
+      }),
     [],
   );
 
   /** 창이 닫힌 뒤에 돌려줄 답. 창이 닫히며 포커스를 되돌린 다음이어야 답을 받은 쪽이 포커스를 옮길 수 있다. */
-  const answer = useRef<{ resolve: (ok: boolean) => void; ok: boolean } | null>(null);
+  const answer = useRef<{ id: number; resolve: (ok: boolean) => void; ok: boolean } | null>(null);
 
   const answerConfirm = useCallback(
     (ok: boolean) => {
       if (!confirm) return;
-      answer.current = { resolve: confirm.resolve, ok };
+      if (waiting.current === confirm.resolve) waiting.current = null;
+      answer.current = { id: confirm.id, resolve: confirm.resolve, ok };
       setConfirm(null);
     },
     [confirm],
   );
 
   useEffect(() => {
-    if (confirm !== null || !answer.current) return;
+    // 답한 창이 닫혔으면(그사이 새 확인이 떴어도) 답을 돌려준다.
+    if (!answer.current || confirm?.id === answer.current.id) return;
     const { resolve, ok } = answer.current;
     answer.current = null;
     resolve(ok);
@@ -268,6 +285,8 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     toast,
     dismissToast: useCallback(() => setToast(null), []),
     confirm: confirm?.request ?? null,
+    /** 확인 요청마다 바뀌는 값. 창을 요청마다 새로 만드는 데 쓴다. */
+    confirmId: confirm?.id ?? 0,
     ask,
     answerConfirm,
     edit: saver.edit,

@@ -506,7 +506,9 @@ export default function App() {
         saveStatus={session.status}
       />
       {session.toast && <Toast kind={session.toast.kind} id={session.toast.id} onClose={session.dismissToast} />}
-      {session.confirm && <ConfirmDialog request={session.confirm} onResult={session.answerConfirm} />}
+      {session.confirm && (
+        <ConfirmDialog key={session.confirmId} request={session.confirm} onResult={session.answerConfirm} />
+      )}
     </div>
   );
 }

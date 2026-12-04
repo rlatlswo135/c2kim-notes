@@ -62,12 +62,30 @@ export function newFolderName(exists: (name: string) => boolean): string {
 /** 휴지통 폴더(보관 폴더 맨 위). `.`으로 시작해 목록에 섞이지 않는다. */
 export const TRASH_DIR = ".trash";
 
-/** 휴지통 안의 이름: 원래 이름, 이미 있으면 `메모 2`·`메모 2.md` …(노트는 확장자 앞에 번호). */
+/** 파일 이름 길이 제한(UTF-8 바이트). macOS·Linux의 한 경로 조각 한도. */
+const NAME_MAX_BYTES = 255;
+
+/**
+ * 휴지통 안의 이름: 원래 이름, 이미 있으면 `메모 2`·`메모 2.md` …(노트는 확장자 앞에 번호).
+ * 번호를 붙여 길이 제한을 넘으면 이름 부분을 글자 경계에서 줄인다.
+ */
 export function trashFileName(fileName: string, isFolder: boolean, exists: (name: string) => boolean): string {
   const dot = isFolder ? -1 : fileName.lastIndexOf(".");
   const [stem, ext] = dot > 0 ? [fileName.slice(0, dot), fileName.slice(dot)] : [fileName, ""];
+  const encoder = new TextEncoder();
   for (let n = 1; ; n++) {
-    const name = n === 1 ? fileName : `${stem} ${n}${ext}`;
+    let name = fileName;
+    if (n > 1) {
+      const suffix = ` ${n}${ext}`;
+      let room = NAME_MAX_BYTES - encoder.encode(suffix).length;
+      let cut = "";
+      for (const ch of stem) {
+        room -= encoder.encode(ch).length;
+        if (room < 0) break;
+        cut += ch;
+      }
+      name = cut + suffix;
+    }
     if (!exists(name)) return name;
   }
 }

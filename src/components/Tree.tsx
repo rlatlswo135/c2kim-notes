@@ -109,7 +109,13 @@ const LOADING_DELAY_MS = 200;
  */
 export function Tree(props: Props) {
   const listsRef = useRef<HTMLDivElement>(null);
-  const [trashOpen, setTrashOpen] = useState(false);
+  const [trashOpenState, setTrashOpen] = useState(false);
+  // 휴지통을 읽지 못하게 되면(펼쳐 둔 채 다시 읽다 실패한 경우 포함) 접는다: 빈 패널이 목록을 가린 채 남지 않는다.
+  const trashError = props.trash.status === "error";
+  const trashOpen = trashOpenState && !trashError;
+  useEffect(() => {
+    if (trashError) setTrashOpen(false);
+  }, [trashError]);
   const [trashHeight, setTrashHeight] = useState<number | null>(null);
   /** 목록이 넘쳐 휴지통 줄 위에서 잘린다(접힌 휴지통 위에 경계선을 그린다). */
   const [clipped, setClipped] = useState(false);
@@ -458,7 +464,8 @@ function TreeRows(props: Props & DragState & { nodes: TreeNode[] }) {
       }}
     >
       <ul role="tree" aria-label="노트 목록" ref={listRef}>
-        {rows.map((row, index) => {
+        {/* 줄마다 배열이 아니라 key가 붙은 평평한 목록으로 둔다: 배열로 두면 앞 줄이 사라질 때 뒤 줄이 모두 새로 만들어져 포커스를 잃는다 */}
+        {rows.flatMap((row, index) => {
           const { node, depth } = row;
           const isFolder = node.kind === "folder";
           const isOpen = isFolder && expanded.has(node.path);

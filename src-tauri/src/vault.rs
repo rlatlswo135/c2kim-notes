@@ -398,11 +398,7 @@ fn trash_dir(root: &Path) -> io::Result<Option<PathBuf>> {
 
 /// 휴지통 바로 아래 항목(`name`은 `.`으로 시작하지 않는 한 조각)의 실제 경로. 그 밖의 경로는 거절한다.
 fn trash_item(root: &Path, name: &str) -> io::Result<PathBuf> {
-    let mut parts = Path::new(name).components();
-    let single = matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none();
-    if !single || name.contains('/') || name.starts_with('.') {
-        return Err(invalid_path());
-    }
+    check_trash_name(name)?;
     let dir = trash_dir(root)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
     let path = dir.join(name);
     fs::symlink_metadata(&path)?;
@@ -437,7 +433,7 @@ pub fn trash_entry(root: &Path, rel: &str) -> io::Result<String> {
         _ => (file_name.as_str(), String::new()),
     };
     for n in 1..=9999 {
-        let name = if n == 1 { file_name.clone() } else { format!("{stem} {n}{ext}") };
+        let name = if n == 1 { file_name.clone() } else { numbered_name(stem, n, &ext) };
         if name_taken(&dir, &name, None)? {
             continue;
         }
@@ -448,6 +444,19 @@ pub fn trash_entry(root: &Path, rel: &str) -> io::Result<String> {
         }
     }
     Err(already_exists())
+}
+
+/// 파일 이름 길이 제한(바이트). macOS·Linux의 한 경로 조각 한도.
+const NAME_MAX: usize = 255;
+
+/// 번호 붙인 이름 `{stem} {n}{ext}`. 길이 제한을 넘으면 `stem`을 글자 경계에서 줄여 번호와 확장자 자리를 남긴다.
+fn numbered_name(stem: &str, n: u32, ext: &str) -> String {
+    let suffix = format!(" {n}{ext}");
+    let mut end = stem.len().min(NAME_MAX.saturating_sub(suffix.len()));
+    while !stem.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}{suffix}", &stem[..end])
 }
 
 /// 휴지통 바로 아래 항목(`name`)을 `dest_dir`(최상위는 빈 문자열)로 되살리고 새 경로를 돌려준다.
@@ -471,25 +480,192 @@ pub fn restore_entry(root: &Path, name: &str, dest_dir: &str) -> io::Result<Stri
 
 /// 휴지통 바로 아래 항목 하나를 영구히 지운다. 폴더는 안의 것과 함께, 링크는 따라가지 않고 링크만 지운다.
 pub fn purge_entry(root: &Path, name: &str) -> io::Result<()> {
-    remove_any(&trash_item(root, name)?)
+    check_trash_name(name)?;
+    let trash = TrashDir::open(root)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    trash.remove(std::ffi::OsStr::new(name))
 }
 
 /// 휴지통 안을 모두 지운다(숨김 파일·노트가 아닌 파일까지). `.trash` 폴더는 남긴다.
 /// 하나를 지우지 못해도 나머지는 지우고 첫 오류를 돌려준다. 남은 것은 휴지통에 그대로 보인다.
 pub fn empty_trash(root: &Path) -> io::Result<()> {
-    let Some(dir) = trash_dir(root)? else { return Ok(()) };
+    let Some(trash) = TrashDir::open(root)? else { return Ok(()) };
     let mut first_error = None;
-    for entry in fs::read_dir(&dir)? {
-        if let Err(e) = entry.and_then(|e| remove_any(&e.path())) {
+    for name in trash.names()? {
+        if let Err(e) = trash.remove(&name) {
             first_error.get_or_insert(e);
         }
     }
     first_error.map_or(Ok(()), Err)
 }
 
-/// 폴더면 안의 것과 함께, 그 밖(파일·링크)은 그것만 지운다. 링크를 따라가지 않는다.
-fn remove_any(path: &Path) -> io::Result<()> {
-    if fs::symlink_metadata(path)?.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
+/// 휴지통 바로 아래 항목의 이름: `.`으로 시작하지 않는 한 조각. 그 밖의 경로는 거절한다.
+fn check_trash_name(name: &str) -> io::Result<()> {
+    let mut parts = Path::new(name).components();
+    let single = matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none();
+    if !single || name.contains('/') || name.starts_with('.') {
+        return Err(invalid_path());
+    }
+    Ok(())
+}
+
+/// 영구 삭제의 기준이 되는 열어 둔 휴지통 폴더. 지우기는 연 폴더 서술자를 기준으로 하고 경로를 다시 풀지 않는다:
+/// 확인한 뒤에 `.trash` 경로가 다른 폴더나 링크로 바뀌어도 그 밖을 지우지 않는다. 시스템 함수를 직접 선언해 쓴다(새 의존성 없음).
+#[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+struct TrashDir(std::os::fd::OwnedFd);
+
+#[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+mod trash_fd {
+    use super::TrashDir;
+    use std::ffi::{CStr, CString, OsStr, OsString, c_char, c_int, c_void};
+    use std::io;
+    use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    use std::path::Path;
+
+    #[cfg(target_os = "macos")]
+    mod c {
+        pub const AT_FDCWD: i32 = -2;
+        pub const O_NOFOLLOW: i32 = 0x0100;
+        pub const O_DIRECTORY: i32 = 0x0010_0000;
+        pub const O_CLOEXEC: i32 = 0x0100_0000;
+        pub const AT_REMOVEDIR: i32 = 0x0080;
+        pub const ELOOP: i32 = 62;
+        /// `struct dirent`의 `d_name` 자리(d_ino 8, d_seekoff 8, d_reclen 2, d_namlen 2, d_type 1).
+        pub const NAME_OFFSET: usize = 21;
+    }
+    #[cfg(target_os = "linux")]
+    mod c {
+        pub const AT_FDCWD: i32 = -100;
+        #[cfg(target_arch = "x86_64")]
+        pub const O_NOFOLLOW: i32 = 0o400000;
+        #[cfg(target_arch = "x86_64")]
+        pub const O_DIRECTORY: i32 = 0o200000;
+        #[cfg(target_arch = "aarch64")]
+        pub const O_NOFOLLOW: i32 = 0o100000;
+        #[cfg(target_arch = "aarch64")]
+        pub const O_DIRECTORY: i32 = 0o40000;
+        pub const O_CLOEXEC: i32 = 0o2000000;
+        pub const AT_REMOVEDIR: i32 = 0x200;
+        pub const ELOOP: i32 = 40;
+        /// 64비트 `struct dirent`의 `d_name` 자리(d_ino 8, d_off 8, d_reclen 2, d_type 1).
+        pub const NAME_OFFSET: usize = 19;
+    }
+    const ENOTDIR: i32 = 20;
+
+    unsafe extern "C" {
+        fn openat(dirfd: c_int, path: *const c_char, flags: c_int, ...) -> c_int;
+        fn unlinkat(dirfd: c_int, path: *const c_char, flags: c_int) -> c_int;
+        #[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), link_name = "fdopendir$INODE64")]
+        fn fdopendir(fd: c_int) -> *mut c_void;
+        #[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), link_name = "readdir$INODE64")]
+        fn readdir(dir: *mut c_void) -> *const u8;
+        fn closedir(dir: *mut c_void) -> c_int;
+    }
+
+    fn c_name(name: &OsStr) -> io::Result<CString> {
+        CString::new(name.as_bytes()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))
+    }
+
+    /// `dirfd` 기준의 `name` 폴더를 연다. `name`이 링크면 따라가지 않고 실패한다(ELOOP), 폴더가 아니면 ENOTDIR.
+    fn open_dir_at(dirfd: RawFd, name: &CStr) -> io::Result<OwnedFd> {
+        // SAFETY: name은 이 호출 동안 살아 있는 NUL로 끝나는 문자열이다. 만들지 않으므로 mode 인자는 없다.
+        let fd = unsafe { openat(dirfd, name.as_ptr(), c::O_NOFOLLOW | c::O_DIRECTORY | c::O_CLOEXEC) };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: 방금 연 서술자이고 다른 곳이 갖고 있지 않다.
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+
+    /// 열어 둔 폴더 바로 아래의 이름들(`.`·`..` 제외). 따로 연 서술자로 읽어 읽기 위치를 나누지 않는다.
+    fn names_in(dir: &OwnedFd) -> io::Result<Vec<OsString>> {
+        let reader = open_dir_at(dir.as_raw_fd(), c".")?;
+        // SAFETY: 성공하면 서술자는 DIR이 갖는다(closedir이 닫는다). 실패하면 그대로 우리 것이다.
+        let handle = unsafe { fdopendir(reader.as_raw_fd()) };
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let _ = reader.into_raw_fd();
+        let mut names = Vec::new();
+        loop {
+            // SAFETY: handle은 열린 DIR이다. 돌려준 항목은 다음 readdir 전까지 유효하다.
+            let entry = unsafe { readdir(handle) };
+            if entry.is_null() {
+                break;
+            }
+            // SAFETY: d_name은 NAME_OFFSET에서 시작하는 NUL로 끝나는 이름이다.
+            let name = unsafe { CStr::from_ptr(entry.add(c::NAME_OFFSET).cast()) }.to_bytes();
+            if name != b"." && name != b".." {
+                names.push(OsString::from_vec(name.to_vec()));
+            }
+        }
+        // SAFETY: handle은 열린 DIR이고 이 뒤로 쓰지 않는다.
+        unsafe { closedir(handle) };
+        Ok(names)
+    }
+
+    /// `dir` 바로 아래의 `name`을 지운다. 폴더면 안의 것부터, 그 밖(파일·링크)은 그것만. 링크를 따라가지 않는다.
+    fn remove_at(dir: &OwnedFd, name: &OsStr) -> io::Result<()> {
+        let c_name = c_name(name)?;
+        let flags = match open_dir_at(dir.as_raw_fd(), &c_name) {
+            Ok(child) => {
+                for entry in names_in(&child)? {
+                    remove_at(&child, &entry)?;
+                }
+                c::AT_REMOVEDIR
+            }
+            Err(e) if matches!(e.raw_os_error(), Some(ENOTDIR) | Some(c::ELOOP)) => 0,
+            Err(e) => return Err(e),
+        };
+        // SAFETY: c_name은 이 호출 동안 살아 있는 NUL로 끝나는 문자열이다.
+        if unsafe { unlinkat(dir.as_raw_fd(), c_name.as_ptr(), flags) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+
+    impl TrashDir {
+        /// 휴지통 폴더를 연다. 아직 없으면 None. `.trash`가 링크거나 폴더가 아니면 오류다.
+        pub(super) fn open(root: &Path) -> io::Result<Option<TrashDir>> {
+            match open_dir_at(c::AT_FDCWD, &c_name(root.join(super::TRASH_DIR).as_os_str())?) {
+                Ok(fd) => Ok(Some(TrashDir(fd))),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(e) if matches!(e.raw_os_error(), Some(ENOTDIR) | Some(c::ELOOP)) => {
+                    Err(io::Error::other("휴지통이 폴더가 아니거나 링크다"))
+                }
+                Err(e) => Err(e),
+            }
+        }
+
+        pub(super) fn names(&self) -> io::Result<Vec<OsString>> {
+            names_in(&self.0)
+        }
+
+        pub(super) fn remove(&self, name: &OsStr) -> io::Result<()> {
+            remove_at(&self.0, name)
+        }
+    }
+}
+
+/// 서술자 기준으로 지울 수 없는 플랫폼에서는 확인한 경로로 지운다(확인과 지우기 사이에 경로가 바뀌는 것은 막지 못한다).
+#[cfg(not(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
+struct TrashDir(PathBuf);
+
+#[cfg(not(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
+impl TrashDir {
+    fn open(root: &Path) -> io::Result<Option<TrashDir>> {
+        Ok(trash_dir(root)?.map(TrashDir))
+    }
+
+    fn names(&self) -> io::Result<Vec<std::ffi::OsString>> {
+        fs::read_dir(&self.0)?.map(|e| e.map(|e| e.file_name())).collect()
+    }
+
+    fn remove(&self, name: &std::ffi::OsStr) -> io::Result<()> {
+        let path = self.0.join(name);
+        if fs::symlink_metadata(&path)?.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
+    }
 }
 
 /// `src`를 `dst`로 옮기되 `dst`에 무엇이 있으면 덮어쓰지 않고 `AlreadyExists`다. 이름을 미리 비교한 뒤에
@@ -1260,6 +1436,24 @@ mod file_tests {
     }
 
     #[test]
+    fn numbered_trash_names_fit_the_file_name_limit() {
+        // 이름 251바이트 + `.md` = 254바이트. 번호 ` 2`를 그대로 붙이면 256바이트라 만들 수 없다.
+        let stem = format!("{}ab", "가".repeat(83));
+        let t = TempDir::new();
+        for dir in ["a", "b", "c"] {
+            t.file(&format!("{dir}/{stem}.md"), dir.as_bytes());
+        }
+        assert_eq!(trash_entry(t.path(), &format!("a/{stem}.md")).unwrap(), format!("{stem}.md"));
+        // 글자 경계에서 줄인다: `ab`의 `b`가 빠지고 번호가 붙는다(250 + ` 2.md` = 255바이트).
+        let cut = format!("{}a", "가".repeat(83));
+        assert_eq!(trash_entry(t.path(), &format!("b/{stem}.md")).unwrap(), format!("{cut} 2.md"));
+        assert_eq!(trash_entry(t.path(), &format!("c/{stem}.md")).unwrap(), format!("{cut} 3.md"));
+        assert_eq!(fs::read(t.path().join(format!(".trash/{cut} 3.md"))).unwrap(), b"c");
+        // 한글 가운데에서 자르지 않는다.
+        assert_eq!(numbered_name(&"가".repeat(85), 2, ".md"), format!("{} 2.md", "가".repeat(83)));
+    }
+
+    #[test]
     fn trash_list_follows_the_list_rules_with_trash_relative_paths() {
         let t = TempDir::new();
         assert!(list_trash(t.path()).unwrap().is_empty());
@@ -1416,6 +1610,29 @@ mod file_tests {
         empty_trash(&root).unwrap();
         assert!(fs::read_dir(root.join(".trash")).unwrap().next().is_none());
         assert_eq!(fs::read(t.path().join("밖/소중함.md")).unwrap(), b"keep");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn removal_stays_in_the_opened_trash_even_if_the_trash_path_is_swapped() {
+        // 휴지통을 확인하고 연 뒤에 `.trash`가 바깥을 가리키는 링크로 바뀌어도 바깥의 같은 이름을 지우지 않는다.
+        let t = TempDir::new();
+        let root = t.path().join("vault");
+        t.file("vault/.trash/메모.md", b"trashed");
+        t.file("vault/.trash/폴더/안.md", b"in");
+        t.file("밖/메모.md", b"outside");
+        t.file("밖/폴더/안.md", b"outside in");
+        let trash = TrashDir::open(&root).unwrap().unwrap();
+        fs::rename(root.join(".trash"), root.join(".trash-moved")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("밖"), root.join(".trash")).unwrap();
+
+        trash.remove(std::ffi::OsStr::new("메모.md")).unwrap();
+        trash.remove(std::ffi::OsStr::new("폴더")).unwrap();
+        assert!(fs::read_dir(root.join(".trash-moved")).unwrap().next().is_none());
+        assert_eq!(fs::read(t.path().join("밖/메모.md")).unwrap(), b"outside");
+        assert_eq!(fs::read(t.path().join("밖/폴더/안.md")).unwrap(), b"outside in");
+        // 바뀐 뒤에 새로 열면 링크라 거절한다.
+        assert!(TrashDir::open(&root).is_err());
     }
 
     #[test]

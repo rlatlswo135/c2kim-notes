@@ -275,7 +275,7 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete,
                 비어 있음
               </li>
             )}
-            {rows.map((row, i) => {
+            {rows.flatMap((row, i) => {
               const { node, depth } = row;
               const isFolder = node.kind === "folder";
               const isOpen = isFolder && expanded.has(node.path);
@@ -334,7 +334,7 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete,
                   </li>,
                 ];
               }
-              return item;
+              return [item];
             })}
           </ul>
         </div>

@@ -55,15 +55,18 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
   }
 
   /**
-   * 경로를 바꾸거나 지우기 전에, 저장 차례 안에서 저장하지 않은 내용을 지금 경로에 쓴다. 쓰지 못하면 실패를 알리고 false.
-   * 기다리던 저장은 여기서 한다. 실패해도 그 타이머가 뒤에 다시 실패해 이 결과의 알림을 덮지 않게 한다.
+   * 경로를 바꾸거나 지우기 전에, 저장 차례 안에서 저장하지 않은 내용(`content`, 기본은 화면의 최신 내용)을 지금 경로에 쓴다.
+   * 쓰지 못하면 실패를 알리고 false. 그사이 다른 노트가 열렸으면 쓰지 않는다.
+   * 최신 내용을 쓸 때는 기다리던 저장을 여기서 한다: 실패해도 그 타이머가 뒤에 다시 실패해 이 결과의 알림을 덮지 않게 한다.
+   * 그보다 앞의 내용을 쓸 때는 타이머를 남겨, 뒤의 입력이 (지우기가 실패하면) 이어서 저장되게 한다.
    */
-  async function writePending(note: number): Promise<boolean> {
+  async function writePending(note: number, content = latest): Promise<boolean> {
     const target = path;
-    if (target === null || latest === saved) return true;
-    clearTimeout(timer);
-    timer = undefined;
-    const content = latest;
+    if (opened !== note || target === null || content === saved) return true;
+    if (content === latest) {
+      clearTimeout(timer);
+      timer = undefined;
+    }
     try {
       await store.writeNote(target, content, format);
     } catch {
@@ -145,14 +148,17 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
     },
 
     /**
-     * 열린 노트나 그 노트가 든 폴더(`entry`)를 지운다(`remove`). relocate처럼 먼저 저장하고, 쓰지 못하면 지우지 않고 `saveFailed`.
-     * 지운 뒤 열린 노트가 그 안에 있었으면 그 노트를 닫는다: 지우는 동안 입력한 내용은 어디에도 저장하지 않고 버린다.
+     * 열린 노트나 그 노트가 든 폴더(`entry`)를 지운다(`remove`). 요청한 때의 내용을 먼저 저장하고, 쓰지 못하면 지우지 않고 `saveFailed`.
+     * 지운 뒤 열린 노트가 그 안에 있었으면 그 노트를 닫는다: 요청한 뒤 입력한 내용은 어디에도 저장하지 않고 버린다.
+     * 지우지 못했으면 그 입력은 화면에 남아 평소처럼 저장된다.
      * `remove`의 오류는 그대로 던진다.
      */
     remove(entry: string, remove: () => Promise<unknown>): Promise<"removed" | "saveFailed"> {
+      // 지우기를 요청한 때의 내용으로 고정한다. 앞의 저장을 기다리는 동안 입력한 것이 휴지통의 파일에 들어가지 않게.
+      const note = opened;
+      const content = latest;
       const run = queue.then(async () => {
-        const note = opened;
-        if (!(await writePending(note))) return "saveFailed" as const;
+        if (!(await writePending(note, content))) return "saveFailed" as const;
         try {
           await remove();
         } catch (e) {
