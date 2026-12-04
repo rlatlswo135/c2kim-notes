@@ -64,8 +64,11 @@ export default function App() {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [focusRequest, setFocusRequest] = useState<{ path: string; seq: number } | null>(null);
-  const requestFocus = useCallback((path: string) => setFocusRequest((r) => ({ path, seq: (r?.seq ?? 0) + 1 })), []);
+  const [focusRequest, setFocusRequest] = useState<{ path: string; seq: number; scrollOnly?: boolean } | null>(null);
+  const requestFocus = useCallback(
+    (path: string, scrollOnly = false) => setFocusRequest((r) => ({ path, seq: (r?.seq ?? 0) + 1, scrollOnly })),
+    [],
+  );
   /** 이름 바꾸기·이동·새 폴더는 한 번에 하나만 처리한다. 처리하는 동안 들어온 다른 요청은 무시한다. */
   const busy = useRef(false);
   /** 처리하는 동안 고른 노트. 처리가 끝나면(경로가 바뀌었으면 바뀐 경로로) 연다. */
@@ -219,6 +222,36 @@ export default function App() {
       }
     },
     [removePath, reloadTree, reloadTrash, showToast, endBusy],
+  );
+
+  /**
+   * 휴지통의 맨 위 단계 항목(`node`, 경로는 휴지통 기준)을 끌어 놓은 `dir`로 되살린다. 놓인 폴더를 펼치고 되살린 항목을 선택하며,
+   * 떠 있는 휴지통에 가려져 있으면 보이게 스크롤한다(포커스는 옮기지 않는다). 같은 이름이 있거나 다른 이유로 실패하면
+   * 되살리지 않고 토스트로 알린다. 처리하는 동안 고른 노트 열기는 취소한다.
+   */
+  const restoreEntry = useCallback(
+    async (node: TreeNode, dir: string) => {
+      if (busy.current) return;
+      busy.current = true;
+      try {
+        let to: string;
+        try {
+          to = await store.restore(node.path, dir);
+        } catch (e) {
+          showToast(errorKind(e) === "exists" ? "restoreExists" : "restore");
+          return;
+        }
+        const [listed] = await Promise.all([reloadTree(), reloadTrash()]);
+        if (!listed) return;
+        expandTo(dir);
+        setSelected(to);
+        requestFocus(to, true);
+      } finally {
+        deferredOpen.current = null;
+        endBusy();
+      }
+    },
+    [reloadTree, reloadTrash, expandTo, requestFocus, showToast, endBusy],
   );
 
   const startRename = useCallback((node: TreeNode) => {
@@ -405,6 +438,7 @@ export default function App() {
           }}
           onMove={(node, dir) => void moveEntry(node, dir)}
           onDelete={deleteEntry}
+          onRestore={(node, dir) => void restoreEntry(node, dir)}
         />
       </aside>
       {/* 좁은 창에서는 CSS가 숨긴다. 목록을 접은 동안에는 없다 */}

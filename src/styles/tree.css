@@ -96,6 +96,12 @@
 .trash-body .row--view:hover, .trash-body .row--view:active, .trash-body .row--empty:hover { background: none; }
 .trash-hint { margin: 0; padding: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-2) + 20px); color: var(--color-text-2); font-size: var(--text-xs); line-height: var(--leading-tight); word-break: keep-all; }
 
+/* 줄을 휴지통으로 끌어 올렸을 때: 휴지통 줄이 놓일 폴더 줄과 같은 모양이 된다(펼친 내용 위에 있어도 줄만) */
+.trash.is-drop .row--trash { background: var(--color-select-bg); outline: 2px solid var(--color-accent); outline-offset: -2px; color: var(--color-text); }
+/* 휴지통이 떠 있는 동안 최상위에 놓을 때의 테두리는 보이는 목록(휴지통 위)까지만 두른다. 위·좌우는 목록 테두리와 같이 4px 안쪽 */
+.side-lists.is-trash-open .tree.is-drop-root { outline: none; }
+.side-lists.is-trash-open.is-drop-root::before { content: ""; position: absolute; z-index: 100; inset: var(--space-1) var(--space-1) calc(var(--trash-open-h, 0px) + var(--space-1)); border: 2px solid var(--color-accent); border-radius: var(--radius-md); pointer-events: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .row, .chev { transition-duration: 0.01ms; }
 }

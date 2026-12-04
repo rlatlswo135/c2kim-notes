@@ -10,13 +10,13 @@ import {
 } from "react";
 import { hasModKey, isMac } from "../platform";
 import type { TreeNode } from "../store";
-import { compareNames, dropDir } from "../store/rules";
+import { compareNames, dropDir, restoreDir } from "../store/rules";
 import { AlertIcon, ChevronIcon, MoreIcon } from "./Icons";
 import { NameTip, useNameTip } from "./NameTip";
 import { RENAME_ERROR_TEXT, RenameField, type RenameError, type RenameResult } from "./RenameField";
 import { RowMenu, type MenuAnchor, type MenuItem } from "./RowMenu";
 import { Trash } from "./Trash";
-import { visibleRows, type Row } from "./treeRows";
+import { beginDrag, visibleRows, type Row } from "./treeRows";
 
 export type TreeLoad = { status: "loading" } | { status: "error" } | { status: "ready"; nodes: TreeNode[] };
 
@@ -38,8 +38,11 @@ interface Props {
   onRenameStart: (node: TreeNode) => void;
   onRenameSubmit: (node: TreeNode, name: string) => Promise<RenameResult>;
   onRenameCancel: (node: TreeNode) => void;
-  /** 이 줄로 키보드 포커스를 옮긴다(`seq`가 바뀔 때마다). 이름을 바꾸거나 옮겨 경로가 바뀐 줄에 쓴다. */
-  focusRequest: { path: string; seq: number } | null;
+  /**
+   * 이 줄로 키보드 포커스를 옮긴다(`seq`가 바뀔 때마다). 이름을 바꾸거나 옮겨 경로가 바뀐 줄에 쓴다.
+   * `scrollOnly`면 포커스는 그대로 두고 그 줄이 보이게(떠 있는 휴지통에 가려지지 않게) 스크롤만 한다.
+   */
+  focusRequest: { path: string; seq: number; scrollOnly?: boolean } | null;
   /** 메뉴의 `새 노트`·`새 폴더`: 폴더 줄이면 그 폴더, 빈 곳이면 최상위("")에 만든다. */
   onNewNote: (dir: string) => void;
   onNewFolder: (dir: string) => void;
@@ -49,6 +52,25 @@ interface Props {
   onMove: (node: TreeNode, dir: string) => void;
   /** 휴지통으로 지운다. 지웠으면 true. */
   onDelete: (node: TreeNode) => Promise<boolean>;
+  /** 휴지통의 맨 위 단계 항목을 목록으로 끌어 놓았다: `dir`(최상위는 "")로 되살린다. */
+  onRestore: (node: TreeNode, dir: string) => void;
+}
+
+/**
+ * 끌고 있는 항목. `from`: 목록의 줄(옮기기·지우기)인지 휴지통의 맨 위 단계 항목(되살리기)인지.
+ * `dir`: 지금 놓으면 들어갈 목록의 폴더(최상위는 "", 놓을 수 없으면 null). `toTrash`: 목록의 줄이 휴지통 위에 있다.
+ */
+export interface Drag {
+  from: "tree" | "trash";
+  node: TreeNode;
+  dir: string | null;
+  toTrash: boolean;
+}
+
+/** 목록과 휴지통이 함께 쓰는 끌기 상태. */
+interface DragState {
+  drag: Drag | null;
+  setDrag: (drag: Drag | null) => void;
 }
 
 /** 열린 메뉴: 줄(`node`) 또는 빈 곳(`node` 없음). */
@@ -58,8 +80,6 @@ interface OpenMenu {
   keyboard: boolean;
 }
 
-/** 끄는 동안 넘기는 데이터의 종류. 목록 안에서만 받는다. */
-const DRAG_TYPE = "application/x-c2kim-note-path";
 
 /** 읽는 데 이만큼 넘게 걸릴 때만 읽는 중 표시를 보인다. */
 const LOADING_DELAY_MS = 200;
@@ -74,6 +94,7 @@ export function Tree(props: Props) {
   const [trashHeight, setTrashHeight] = useState<number | null>(null);
   /** 목록이 넘쳐 휴지통 줄 위에서 잘린다(접힌 휴지통 위에 경계선을 그린다). */
   const [clipped, setClipped] = useState(false);
+  const [drag, setDrag] = useState<Drag | null>(null);
 
   useEffect(() => {
     const nav = listsRef.current!.querySelector<HTMLElement>(".tree");
@@ -90,19 +111,28 @@ export function Tree(props: Props) {
   const classes = ["side-lists"];
   if (trashOpen) classes.push("is-trash-open");
   else if (clipped) classes.push("is-clipped");
+  if (drag?.dir === "") classes.push("is-drop-root");
   return (
     <div
       ref={listsRef}
       className={classes.join(" ")}
       style={trashOpen && trashHeight !== null ? ({ "--trash-open-h": `${trashHeight}px` } as CSSProperties) : undefined}
     >
-      <TreeList {...props} />
-      <Trash load={props.trash} open={trashOpen} onToggle={() => setTrashOpen((o) => !o)} onHeight={setTrashHeight} />
+      <TreeList {...props} drag={drag} setDrag={setDrag} />
+      <Trash
+        load={props.trash}
+        open={trashOpen}
+        onToggle={() => setTrashOpen((o) => !o)}
+        onHeight={setTrashHeight}
+        drag={drag}
+        setDrag={setDrag}
+        onDelete={props.onDelete}
+      />
     </div>
   );
 }
 
-function TreeList(props: Props) {
+function TreeList(props: Props & DragState) {
   const { load } = props;
   const showLoading = useDelayed(load.status === "loading", LOADING_DELAY_MS);
 
@@ -133,8 +163,8 @@ function TreeList(props: Props) {
   return <TreeRows {...props} nodes={load.nodes} />;
 }
 
-function TreeRows(props: Props & { nodes: TreeNode[] }) {
-  const { nodes, expanded, selected, openNote, onActivate, onSetExpanded, renaming, focusRequest } = props;
+function TreeRows(props: Props & DragState & { nodes: TreeNode[] }) {
+  const { nodes, expanded, selected, openNote, onActivate, onSetExpanded, renaming, focusRequest, drag, setDrag } = props;
   const rows = useMemo(() => visibleRows(nodes, expanded), [nodes, expanded]);
   const [focused, setFocused] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -143,7 +173,6 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   const navRef = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   /** 끌고 있는 항목과, 지금 놓으면 들어갈 폴더(최상위는 "", 놓을 수 없으면 null). */
-  const [drag, setDrag] = useState<{ node: TreeNode; dir: string | null } | null>(null);
   /** 끄는 동안 마지막 포인터 자리. 자리 표시 줄이 끼어들어 줄이 밀려도 포인터가 그대로면 놓일 폴더를 다시 정하지 않는다. */
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
   const { tip, schedule: scheduleTip, hide: hideTip } = useNameTip();
@@ -151,11 +180,19 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
 
   useEffect(() => setRenameError(null), [renaming]);
 
+  // 끌기가 시작되거나 끝나면(휴지통에서 시작한 것도) 지난 포인터 자리를 잊는다.
+  const dragging = drag !== null;
+  useEffect(() => {
+    lastPointer.current = null;
+  }, [dragging]);
+
   // 메뉴·이름 입력·끌기가 시작되면 사라진다.
   useEffect(hideTip, [hideTip, menu, renaming, drag?.node]);
 
   useEffect(() => {
-    if (focusRequest) focusRow(focusRequest.path);
+    if (!focusRequest) return;
+    if (!focusRequest.scrollOnly) focusRow(focusRequest.path);
+    else rowElement(focusRequest.path)?.scrollIntoView({ block: "nearest" });
     // 요청마다 한 번만 옮긴다.
   }, [focusRequest]);
 
@@ -163,9 +200,13 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
   const tabStop =
     [focused, selected].find((p) => p !== null && rows.some((r) => r.node.path === p)) ?? rows[0]?.node.path ?? null;
 
+  function rowElement(path: string) {
+    return listRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`);
+  }
+
   function focusRow(path: string) {
     setFocused(path);
-    listRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)?.focus();
+    rowElement(path)?.focus();
   }
 
   /** 줄의 메뉴를 연다. 줄을 선택하거나 열지 않는다. */
@@ -223,32 +264,22 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
     if (!drag) return;
     const still = lastPointer.current?.x === e.clientX && lastPointer.current?.y === e.clientY;
     lastPointer.current = { x: e.clientX, y: e.clientY };
-    const dir = still ? drag.dir : over === undefined ? null : dropDir(drag.node, over);
+    // 휴지통 항목은 어느 폴더로든(최상위 포함) 되살린다. 목록의 줄은 지금 든 폴더와 자기 아래로는 옮기지 않는다.
+    const dir = still ? drag.dir : over === undefined ? null : drag.from === "trash" ? restoreDir(over) : dropDir(drag.node, over);
     if (dir !== null) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
     } else {
       e.dataTransfer.dropEffect = "none";
     }
-    if (dir !== drag.dir) setDrag({ ...drag, dir });
+    if (dir !== drag.dir || drag.toTrash) setDrag({ ...drag, dir, toTrash: false });
   }
 
   function startDrag(e: DragEvent, node: TreeNode) {
     setMenu(null);
-    setDrag({ node, dir: null });
+    setDrag({ from: "tree", node, dir: null, toTrash: false });
     lastPointer.current = null;
-    e.dataTransfer.effectAllowed = "move";
-    // 글자(text/plain)로 넘기지 않는다: 편집 영역에 놓으면 이름이 본문에 들어간다. 목록 밖에 놓으면 아무 일도 없어야 한다.
-    e.dataTransfer.setData(DRAG_TYPE, node.path);
-    // 포인터 옆에는 줄 전체가 아니라 이름만 있는 작은 조각이 따라온다.
-    const ghost = document.createElement("div");
-    ghost.className = "drag-ghost";
-    ghost.textContent = node.name;
-    ghost.style.left = `${e.clientX}px`;
-    ghost.style.top = `${e.clientY}px`;
-    navRef.current!.appendChild(ghost);
-    e.dataTransfer.setDragImage(ghost, -12, -8);
-    setTimeout(() => ghost.remove());
+    beginDrag(e, node, navRef.current!);
   }
 
   function onKeyDown(e: KeyboardEvent, index: number) {
@@ -339,11 +370,14 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
         // WebKit은 relatedTarget을 비워 보낼 때가 있어 포인터가 목록 칸을 벗어났는지로 본다.
         const r = navRef.current!.getBoundingClientRect();
         const outside = e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom;
-        if (drag && outside) setDrag({ ...drag, dir: null });
+        if (drag && outside && drag.dir !== null) setDrag({ ...drag, dir: null });
       }}
       onDrop={(e) => {
         e.preventDefault();
-        if (drag && drag.dir !== null) props.onMove(drag.node, drag.dir);
+        if (drag && drag.dir !== null) {
+          if (drag.from === "trash") props.onRestore(drag.node, drag.dir);
+          else props.onMove(drag.node, drag.dir);
+        }
         setDrag(null);
       }}
       onClick={(e) => {
@@ -370,7 +404,7 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
           if (node.path === selected) classes.push("is-selected");
           if (isRenaming) classes.push("is-renaming");
           if (menuHere) classes.push("is-menu");
-          if (drag?.node.path === node.path) classes.push("is-dragging");
+          if (drag?.from === "tree" && drag.node.path === node.path) classes.push("is-dragging");
           if (drag?.dir === node.path) classes.push("is-drop");
           const item = (
             <li
@@ -495,7 +529,7 @@ function placeholderAt(
   rows: Row[],
   nodes: TreeNode[],
   expanded: ReadonlySet<string>,
-  drag: { node: TreeNode; dir: string | null },
+  drag: Drag,
 ): Placeholder | null {
   const { node, dir } = drag;
   if (dir === null || (dir !== "" && !expanded.has(dir))) return null;

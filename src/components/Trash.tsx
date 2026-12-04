@@ -8,10 +8,11 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from "react";
+import type { TreeNode } from "../store";
 import { ChevronIcon } from "./Icons";
 import { NameTip, useNameTip } from "./NameTip";
-import type { TreeLoad } from "./Tree";
-import { visibleRows, type Row } from "./treeRows";
+import type { Drag, TreeLoad } from "./Tree";
+import { beginDrag, visibleRows, type Row } from "./treeRows";
 
 interface Props {
   load: TreeLoad;
@@ -19,6 +20,11 @@ interface Props {
   onToggle: () => void;
   /** 펼친 휴지통의 높이(px). 목록이 가려진 줄까지 스크롤할 끝 여백에 쓴다. 접으면 null. */
   onHeight: (height: number | null) => void;
+  /** 목록과 함께 쓰는 끌기 상태. */
+  drag: Drag | null;
+  setDrag: (drag: Drag | null) => void;
+  /** 목록의 줄을 휴지통 위에 놓았다. */
+  onDelete: (node: TreeNode) => Promise<boolean>;
 }
 
 /** 휴지통 줄 자신의 포커스 자리. 휴지통 안 항목의 경로는 빈 문자열이 아니다. */
@@ -29,7 +35,7 @@ const HEAD = "";
  * 바깥을 누르거나 Esc를 눌러도 접히지 않는다: 떠 있는 동안 목록을 써서 되살려야 한다.
  * 휴지통 안의 노트는 열리지 않고 선택 표시도 없다. 키보드 탭 정지는 휴지통 줄과 그 안의 줄을 합쳐 하나다.
  */
-export function Trash({ load, open, onToggle, onHeight }: Props) {
+export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete }: Props) {
   const nodes = load.status === "ready" ? load.nodes : null;
   const count = nodes?.length ?? 0;
   /** 휴지통을 읽지 못했다: 개수 없이 흐린 줄, 펼쳐지지 않는다. */
@@ -130,6 +136,8 @@ export function Trash({ load, open, onToggle, onHeight }: Props) {
   const classes = ["trash"];
   if (open) classes.push("is-open");
   if (open && scrolled) classes.push("is-scrolled");
+  // 목록의 줄을 휴지통 위에 올렸다: 휴지통 줄이 놓일 폴더 줄과 같은 모양이 된다(펼쳐져 있어도 줄만).
+  if (drag?.toTrash) classes.push("is-drop");
 
   return (
     <section
@@ -138,6 +146,29 @@ export function Trash({ load, open, onToggle, onHeight }: Props) {
       role="tree"
       aria-label="휴지통"
       aria-describedby={open && count > 0 ? hintId : undefined}
+      onDragOver={(e) => {
+        if (!drag) return;
+        // 목록의 줄은 휴지통 어디에 놓아도 지운다. 휴지통 항목은 휴지통 위에 놓아도 아무 일이 없다.
+        const toTrash = drag.from === "tree";
+        if (toTrash) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+        } else {
+          e.dataTransfer.dropEffect = "none";
+        }
+        // 떠 있는 휴지통은 목록 칸 안에 있어 목록이 끌기가 떠난 것을 모른다. 목록 쪽 놓일 곳을 여기서 지운다.
+        if (drag.toTrash !== toTrash || drag.dir !== null) setDrag({ ...drag, dir: null, toTrash });
+      }}
+      onDragLeave={(e) => {
+        const r = sectionRef.current!.getBoundingClientRect();
+        const outside = e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom;
+        if (drag?.toTrash && outside) setDrag({ ...drag, toTrash: false });
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (drag?.toTrash) void onDelete(drag.node);
+        setDrag(null);
+      }}
     >
       <div
         ref={headRef}
@@ -182,8 +213,9 @@ export function Trash({ load, open, onToggle, onHeight }: Props) {
               const isFolder = node.kind === "folder";
               const isOpen = isFolder && expanded.has(node.path);
               const classes = ["row", isFolder ? "row--folder" : "row--note"];
-              // 맨 위 단계 아래의 노트는 보기만 한다(올림 바탕 없음).
+              // 맨 위 단계 아래의 노트는 보기만 한다(올림 바탕 없음). 맨 위 단계만 끌어서 되살린다.
               if (!isFolder && depth > 0) classes.push("row--view");
+              if (drag?.from === "trash" && drag.node.path === node.path) classes.push("is-dragging");
               const item = (
                 <li
                   key={node.path}
@@ -203,10 +235,19 @@ export function Trash({ load, open, onToggle, onHeight }: Props) {
                     if (e.currentTarget.matches(":focus-visible")) scheduleTip(e.currentTarget, node.name);
                   }}
                   onBlur={hideTip}
-                  onMouseEnter={(e) => scheduleTip(e.currentTarget, node.name)}
+                  onMouseEnter={(e) => {
+                    if (!drag) scheduleTip(e.currentTarget, node.name);
+                  }}
                   onMouseLeave={hideTip}
                   onKeyDown={(e) => onKeyDown(e, i + 1)}
                   onContextMenu={(e) => e.preventDefault()}
+                  draggable={depth === 0}
+                  onDragStart={(e) => {
+                    hideTip();
+                    setDrag({ from: "trash", node, dir: null, toTrash: false });
+                    beginDrag(e, node, sectionRef.current!);
+                  }}
+                  onDragEnd={() => setDrag(null)}
                 >
                   {isFolder && <ChevronIcon />}
                   <span className="name">{node.name}</span>

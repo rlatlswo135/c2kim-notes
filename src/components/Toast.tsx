@@ -11,6 +11,8 @@ const TEXT: Record<ToastKind, { title: string; detail?: string }> = {
   move: { title: "옮기지 못했습니다" },
   moveExists: { title: "같은 이름이 이미 있어 옮기지 못했습니다" },
   delete: { title: "삭제하지 못했습니다" },
+  restore: { title: "되살리지 못했습니다" },
+  restoreExists: { title: "같은 이름이 이미 있어 되살리지 못했습니다" },
 };
 
 /** 이만큼 지나면 사라진다. 마우스를 올리거나 포커스가 있으면 멈춘다. */
