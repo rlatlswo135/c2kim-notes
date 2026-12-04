@@ -335,14 +335,18 @@ pub async fn prepare_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, 
         return Err(CommandError::other("취소된 로그인"));
     }
     // 연결 정보를 쓰지 못하면 키체인도 되돌린다(성공한 연결만 남긴다). 그 계정의 앞선 토큰이 있었으면 그것으로.
-    let previous = keychain::read(&account).ok();
+    // 앞선 토큰을 읽지 못하면(없음이 아니라 읽지 못함) 되돌릴 수 없으므로 바꾸지 않고 실패한다.
+    let previous = keychain::read(&account).map_err(|_| CommandError::other("키체인의 기존 토큰을 읽지 못해 바꾸지 않는다"))?;
     keychain::store(&account, &token).map_err(|_| CommandError::other("키체인에 넣지 못했다"))?;
     if let Err(e) = connection::save(&connect.dirs.config, &Saved::Github { login: account.clone(), folder: folder.clone() }) {
-        let _ = match previous {
+        let restored = match previous {
             Some(old) => keychain::store(&account, &old),
             None => keychain::delete(&account),
         };
-        return Err(e.into());
+        return Err(match restored {
+            Ok(()) => e.into(),
+            Err(_) => CommandError::other("연결 정보를 쓰지 못했고 키체인도 되돌리지 못했다"),
+        });
     }
     *login = Login { attempt: login.attempt + 1, ..Login::default() };
     vault.set(Some(Root { path: folder, create: false, login: Some(account) }));

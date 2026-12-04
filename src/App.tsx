@@ -99,8 +99,8 @@ export default function App({ onDisconnected }: Props) {
   const [editorLocked, setEditorLocked] = useState(false);
   /** 연결 해제가 진행 중이다. 그동안 새 노트를 만들지 않는다. */
   const disconnecting = useRef(false);
-  /** 새 노트를 만드는 중이다. 그동안 연결 해제 요청은 무시한다. */
-  const creating = useRef(false);
+  /** 진행 중인 새 노트 만들기의 수. 하나라도 있으면 연결 해제 요청은 무시한다. */
+  const creating = useRef(0);
 
 
   const setFolderExpanded = useCallback((path: string, open: boolean) => {
@@ -357,7 +357,7 @@ export default function App({ onDisconnected }: Props) {
   const createNoteIn = useCallback(async (dir: string) => {
     // 연결 해제와 겹치지 않는다(버튼·단축키·메뉴 모두 여기를 지난다).
     if (disconnecting.current) return;
-    creating.current = true;
+    creating.current++;
     try {
       deferredOpen.current = null;
       const turn = await leaveCurrent();
@@ -375,7 +375,7 @@ export default function App({ onDisconnected }: Props) {
       // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
       await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, true);
     } finally {
-      creating.current = false;
+      creating.current--;
     }
   }, [leaveCurrent, switchTo, showToast, reloadTree, expandTo]);
 
@@ -434,8 +434,8 @@ export default function App({ onDisconnected }: Props) {
   useEffect(
     () =>
       connection.onDisconnectRequested(async () => {
-        if (isAsking() || busy.current || creating.current) return;
-        if (!(await ask({ kind: "disconnect" })) || busy.current || creating.current) return;
+        if (isAsking() || busy.current || creating.current > 0) return;
+        if (!(await ask({ kind: "disconnect" })) || busy.current || creating.current > 0) return;
         busy.current = true;
         disconnecting.current = true;
         // 마지막 저장부터 해제가 끝날 때까지 편집을 막는다: 그사이 입력한 것이 저장되지 않은 채 노트가 닫히지 않게.

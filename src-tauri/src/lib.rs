@@ -19,7 +19,7 @@ pub fn run() {
                 config: app.path().app_config_dir()?,
                 notes: app.path().document_dir()?.join("C2Kim Notes"),
             };
-            let root = connection::resolve(&dirs, |login| connection::keychain::read(login).is_ok());
+            let root = connection::resolve(&dirs, |login| matches!(connection::keychain::read(login), Ok(Some(_))));
             let mode = match &root {
                 None => window::Mode::Onboarding,
                 Some(root) => window::Mode::Notes { connected: root.login.is_some() },

@@ -66,6 +66,11 @@ pub fn prepare(target: &Target) -> io::Result<PathBuf> {
                 return Err(io::Error::other("올리지 않은 다른 이력이나 파일이 있어 첫 커밋을 올리지 않는다"));
             }
         };
+        // 새로 만든 커밋도 다시 올리는 커밋과 같은 검사를 거친 뒤에만 올린다.
+        let commit = repo.find_commit(first).map_err(git_error)?;
+        if !is_welcome_commit(&repo, &commit)? {
+            return Err(io::Error::other("첫 커밋이 예상한 내용이 아니다"));
+        }
         push_first(&repo, target, first)?;
     }
     Ok(folder)
@@ -240,26 +245,40 @@ fn remote_is_empty(repo: &Repository, target: &Target) -> io::Result<bool> {
 }
 
 /// `시작하기.md` 하나로 `main`의 첫 커밋을 만들고 그 커밋을 돌려준다(만든 사람은 그 계정).
+/// 트리는 저장소의 인덱스가 아니라 정해 둔 내용 하나로 직접 만든다: 그사이 인덱스에 무엇이 들어와도 커밋에 섞이지 않는다.
+/// 그다음 작업 폴더와 인덱스를 그 커밋에 맞춘다.
 fn commit_welcome(repo: &Repository, target: &Target) -> io::Result<git2::Oid> {
+    let blob = repo.blob(WELCOME_TEXT.as_bytes()).map_err(git_error)?;
+    let mut builder = repo.treebuilder(None).map_err(git_error)?;
+    builder.insert(WELCOME_FILE, blob, 0o100644).map_err(git_error)?;
+    let tree = repo.find_tree(builder.write().map_err(git_error)?).map_err(git_error)?;
+    let who = Signature::now(target.login, target.email).map_err(git_error)?;
+    let first = repo.commit(Some(MAIN), &who, &who, FIRST_COMMIT_MESSAGE, &tree, &[]).map_err(git_error)?;
+    repo.set_head(MAIN).map_err(git_error)?;
     let workdir = repo.workdir().ok_or_else(|| io::Error::other("작업 폴더가 없는 저장소"))?;
     fs::write(workdir.join(WELCOME_FILE), WELCOME_TEXT)?;
     let mut index = repo.index().map_err(git_error)?;
-    index.add_path(Path::new(WELCOME_FILE)).map_err(git_error)?;
+    index.read_tree(&tree).map_err(git_error)?;
     index.write().map_err(git_error)?;
-    let tree = repo.find_tree(index.write_tree().map_err(git_error)?).map_err(git_error)?;
-    let who = Signature::now(target.login, target.email).map_err(git_error)?;
-    repo.set_head(MAIN).map_err(git_error)?;
-    repo.commit(Some("HEAD"), &who, &who, FIRST_COMMIT_MESSAGE, &tree, &[]).map_err(git_error)
+    Ok(first)
 }
 
 /// 확인한 첫 커밋(`first`)을 원격 `main`에 올린다. 확인한 뒤 `main`이 다른 커밋을 가리키게 돼도 그 커밋만 간다:
-/// 잠깐 쓰는 참조에 그 커밋을 박아 올리고 지운다.
+/// 이번만 쓰는 새 참조에 그 커밋을 박아 올리고 지운다. 이미 있는 참조는 덮거나 지우지 않는다.
+/// 올렸는데 그 참조를 지우지 못했으면 따로 실패로 알린다(다음 준비는 원격에 커밋이 있어 아무것도 올리지 않는다).
 fn push_first(repo: &Repository, target: &Target, first: git2::Oid) -> io::Result<()> {
-    const PINNED: &str = "refs/c2kim/first-commit";
-    let mut pinned = repo.reference(PINNED, first, true, "첫 커밋 올리기").map_err(git_error)?;
-    let pushed = push_ref(repo, target, PINNED);
-    let _ = pinned.delete();
-    pushed
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let pinned_name = loop {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let name = format!("refs/c2kim/first-commit-{}-{n}", std::process::id());
+        if repo.find_reference(&name).is_err() {
+            break name;
+        }
+    };
+    let mut pinned = repo.reference(&pinned_name, first, false, "첫 커밋 올리기").map_err(git_error)?;
+    let pushed = push_ref(repo, target, &pinned_name);
+    let cleaned = pinned.delete().map_err(|e| io::Error::other(format!("첫 커밋을 올리고 임시 참조를 지우지 못했다: {}", e.message())));
+    pushed.and(cleaned)
 }
 
 fn push_ref(repo: &Repository, target: &Target, local: &str) -> io::Result<()> {
@@ -583,4 +602,26 @@ mod tests {
         assert!(git2::Repository::open_bare(&remote).unwrap().find_reference("refs/heads/main").is_err());
         assert_eq!(fs::read_to_string(folder.join("시작하기.md")).unwrap(), "비밀 메모");
     }
+
+    #[test]
+    fn the_first_push_leaves_no_temporary_ref_and_keeps_other_refs() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        git2::Repository::init_bare(&remote).unwrap();
+        let base = t.path().join("C2Kim Notes");
+        let folder = base.join("octocat/vaults-test");
+        let repo = git2::Repository::init(&folder).unwrap();
+        repo.remote("origin", remote.to_str().unwrap()).unwrap();
+        let first = commit_welcome(&repo, &target(&base, remote.to_str().unwrap())).unwrap();
+        // 누군가 쓰던 같은 모양의 참조는 덮거나 지우지 않는다.
+        repo.reference("refs/c2kim/first-commit", first, false, "다른 것").unwrap();
+
+        prepare(&target(&base, remote.to_str().unwrap())).unwrap();
+        let mut left: Vec<String> =
+            repo.references_glob("refs/c2kim/*").unwrap().map(|r| r.unwrap().name().unwrap().to_string()).collect();
+        left.sort();
+        assert_eq!(left, ["refs/c2kim/first-commit"]);
+        assert_eq!(commit_count(&remote), 1);
+    }
 }
+

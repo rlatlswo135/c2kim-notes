@@ -91,10 +91,16 @@ pub mod keychain {
         security_framework::passwords::set_generic_password(SERVICE, login, token.as_bytes()).map_err(io::Error::other)
     }
 
+    /// 항목이 없으면 `Ok(None)`. 그 밖에 읽지 못한 것(접근 거부, 값이 글자가 아님)은 오류다.
     #[cfg(target_os = "macos")]
-    pub fn read(login: &str) -> io::Result<String> {
-        let bytes = security_framework::passwords::get_generic_password(SERVICE, login).map_err(io::Error::other)?;
-        String::from_utf8(bytes).map_err(io::Error::other)
+    pub fn read(login: &str) -> io::Result<Option<String>> {
+        /// macOS `errSecItemNotFound`.
+        const ITEM_NOT_FOUND: i32 = -25300;
+        match security_framework::passwords::get_generic_password(SERVICE, login) {
+            Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(io::Error::other),
+            Err(e) if e.code() == ITEM_NOT_FOUND => Ok(None),
+            Err(e) => Err(io::Error::other(e)),
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -113,7 +119,7 @@ pub mod keychain {
     }
 
     #[cfg(not(target_os = "macos"))]
-    pub fn read(_: &str) -> io::Result<String> {
+    pub fn read(_: &str) -> io::Result<Option<String>> {
         Err(unsupported())
     }
 

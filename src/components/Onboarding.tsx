@@ -54,6 +54,8 @@ export function Onboarding({ boxed, onStart }: Props) {
   const turn = useRef(0);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** 복사 요청의 차례. 늦게 끝난 앞의 복사가 지금 표시를 바꾸지 않는다. */
+  const copySeq = useRef(0);
 
   useEffect(
     () => () => {
@@ -151,21 +153,22 @@ export function Onboarding({ boxed, onStart }: Props) {
     else void connect();
   }
 
-  /** 클립보드에 넣었을 때만 `복사됨`을 보인다. */
+  /**
+   * 클립보드에 넣었을 때만 `복사됨`을 보인다. 누르는 순간 앞의 `복사됨`은 지운다. 그사이 취소·새 코드·다음 복사가
+   * 있었으면 이 결과는 버린다.
+   */
   async function copyCode(code: string) {
+    const mine = ++copySeq.current;
+    const atTurn = turn.current;
+    clearTimeout(copiedTimer.current);
+    setCopied(false);
     let ok = true;
     try {
       await navigator.clipboard.writeText(code);
     } catch {
-      // 클립보드 API를 쓸 수 없는 웹뷰에서는 선택해 복사한다.
-      const field = document.createElement("textarea");
-      field.value = code;
-      document.body.appendChild(field);
-      field.select();
-      ok = document.execCommand("copy");
-      field.remove();
+      ok = copyBySelection(code);
     }
-    if (!ok) return;
+    if (!ok || mine !== copySeq.current || atTurn !== turn.current) return;
     setCopied(true);
     clearTimeout(copiedTimer.current);
     copiedTimer.current = setTimeout(() => setCopied(false), COPIED_MS);
@@ -285,6 +288,21 @@ export function Onboarding({ boxed, onStart }: Props) {
     </div>
   );
   return boxed ? <div className="ob-desk">{sheet}</div> : sheet;
+}
+
+/** 클립보드 API를 쓸 수 없는 웹뷰에서는 보이지 않는 칸을 잠깐 만들어 선택해 복사한다. 실패해도 그 칸은 지운다. */
+function copyBySelection(text: string): boolean {
+  const field = document.createElement("textarea");
+  field.value = text;
+  document.body.appendChild(field);
+  try {
+    field.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    field.remove();
+  }
 }
 
 interface GithubStepProps {
