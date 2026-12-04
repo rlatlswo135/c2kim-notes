@@ -88,6 +88,22 @@ export default function App({ folderChange, onFolderChanged }: Props) {
   );
   /** 이름 바꾸기·이동·새 폴더는 한 번에 하나만 처리한다. 처리하는 동안 들어온 다른 요청은 무시한다. */
   const busy = useRef(false);
+  /** 진행 중인 목록 작업(만들기·이름 바꾸기·옮기기·지우기·되살리기·영구 삭제). 노트 폴더를 떠나기 전에 끝을 기다린다. */
+  const noteWork = useRef(new Set<Promise<unknown>>());
+  const tracked = useCallback(
+    <A extends unknown[], R>(work: (...args: A) => Promise<R>) =>
+      (...args: A): Promise<R> => {
+        const running = work(...args);
+        noteWork.current.add(running);
+        void running.finally(() => noteWork.current.delete(running)).catch(() => {});
+        return running;
+      },
+    [],
+  );
+  /** 진행 중인 목록 작업이 모두 끝날 때까지(기다리는 동안 시작된 것까지) 기다린다. */
+  const settleNotes = useCallback(async () => {
+    while (noteWork.current.size > 0) await Promise.allSettled([...noteWork.current]);
+  }, []);
   /** 처리하는 동안 고른 노트. 처리가 끝나면(경로가 바뀌었으면 바뀐 경로로) 연다. */
   const deferredOpen = useRef<TreeNode | null>(null);
   /** 목록 다시 읽기의 차례. 늦게 끝난 앞의 조회가 새 목록을 덮지 않게 마지막 조회만 반영한다. */
@@ -140,13 +156,15 @@ export default function App({ folderChange, onFolderChanged }: Props) {
    * 떠난 뒤 폴더가 바뀌지 않았으면(연결 실패) `look.stay`.
    */
   const leaveFolder = useCallback(async () => {
+    // 이미 시작한 목록 작업(새 노트 만들기 등)이 이 폴더에서 끝난 뒤에 떠난다: 합치기가 그 결과까지 가져간다.
+    await settleNotes();
     const left = (await look.flush()) && (await flush());
     if (!left) {
       look.stay();
       showToast("connect");
     }
     return left;
-  }, [look.flush, look.stay, flush, showToast]);
+  }, [settleNotes, look.flush, look.stay, flush, showToast]);
   const focusEditor = useRef<(() => void) | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   /** 닫으면 열린 노트의 편집 영역(커서 자리 그대로), 열린 노트가 없으면 설정 버튼으로 포커스가 간다. */
@@ -251,7 +269,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
    * 같은 이름이 있거나 다른 이유로 실패하면 옮기지 않고 토스트로 알린다. 열린 노트를 먼저 저장하지 못해도 옮기지 않는다.
    */
   const moveEntry = useCallback(
-    async (node: TreeNode, dir: string) => {
+    tracked(async (node: TreeNode, dir: string) => {
       if (busy.current) return;
       busy.current = true;
       let change: { from: string; to: string } | undefined;
@@ -270,7 +288,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       } finally {
         endBusy(change);
       }
-    },
+    }),
     [changePath, reloadTree, followPath, expandTo, showToast, endBusy],
   );
 
@@ -280,7 +298,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
    * 처리하는 동안 고른 노트 열기는 취소한다(끝난 뒤 다시 고른다). 지웠으면 true.
    */
   const deleteEntry = useCallback(
-    async (node: TreeNode) => {
+    tracked(async (node: TreeNode) => {
       if (busy.current) return false;
       busy.current = true;
       try {
@@ -300,7 +318,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
         deferredOpen.current = null;
         endBusy();
       }
-    },
+    }),
     [removePath, reloadTree, reloadTrash, showToast, endBusy],
   );
 
@@ -310,7 +328,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
    * 되살리지 않고 토스트로 알린다. 처리하는 동안 고른 노트 열기는 취소한다.
    */
   const restoreEntry = useCallback(
-    async (node: TreeNode, dir: string) => {
+    tracked(async (node: TreeNode, dir: string) => {
       if (busy.current) return;
       busy.current = true;
       try {
@@ -330,7 +348,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
         deferredOpen.current = null;
         endBusy();
       }
-    },
+    }),
     [reloadTree, reloadTrash, expandTo, requestFocus, showToast, endBusy],
   );
 
@@ -340,7 +358,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
    * 실패해도 휴지통을 다시 읽어 남은 것을 그대로 보인다.
    */
   const purgeTrash = useCallback(
-    async (purge: { node: TreeNode } | { count: number }): Promise<PurgeResult> => {
+    tracked(async (purge: { node: TreeNode } | { count: number }): Promise<PurgeResult> => {
       if (busy.current) return "cancel";
       const ok = await ask("node" in purge ? { kind: "purge", name: purge.node.name } : { kind: "empty", count: purge.count });
       if (!ok) return isAsking() ? "superseded" : "cancel";
@@ -360,7 +378,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
         deferredOpen.current = null;
         endBusy();
       }
-    },
+    }),
     [ask, isAsking, reloadTrash, showToast, endBusy],
   );
 
@@ -381,7 +399,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
    * 토스트를 띄우고 원래 이름으로 둔다. 바꾸면 새 정렬 자리의 그 줄을 선택하고 포커스를 준다.
    */
   const renameEntry = useCallback(
-    async (node: TreeNode, name: string): Promise<RenameResult> => {
+    tracked(async (node: TreeNode, name: string): Promise<RenameResult> => {
       if (busy.current) return "busy";
       busy.current = true;
       let change: { from: string; to: string } | undefined;
@@ -406,7 +424,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       } finally {
         endBusy(change);
       }
-    },
+    }),
     [changePath, reloadTree, followPath, requestFocus, showToast, endBusy],
   );
   const confirmOpen = session.confirm !== null;
@@ -421,7 +439,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
    * 새 노트를 `dir`에 만든다. 대상 폴더를 펼치고, 만든 노트를 선택해 열어 본문에 커서를 둔다.
    * 목록이 접혀 있으면 접힌 채 둔다.
    */
-  const createNoteIn = useCallback(async (dir: string) => {
+  const createNoteIn = useCallback(tracked(async (dir: string) => {
     deferredOpen.current = null;
     const turn = await leaveCurrent();
     if (turn === null) return;
@@ -437,7 +455,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     if (await reloadTree()) expandTo(dir);
     // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
     await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, true);
-  }, [leaveCurrent, switchTo, showToast, reloadTree, expandTo]);
+  }), [leaveCurrent, switchTo, showToast, reloadTree, expandTo]);
 
   const createNote = useCallback(() => createNoteIn(targetDir()), [createNoteIn, targetDir]);
 
@@ -446,7 +464,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
    * 바로 이름 바꾸기 상태로 들어간다. 열린 노트와 저장에는 영향이 없다.
    */
   const createFolderIn = useCallback(
-    async (dir: string) => {
+    tracked(async (dir: string) => {
       if (busy.current) return;
       busy.current = true;
       // 만들기부터 목록 반영·선택·이름 입력까지 한 처리 구간이다. 그동안 다른 요청은 무시한다.
@@ -465,7 +483,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       } finally {
         endBusy();
       }
-    },
+    }),
     [showToast, reloadTree, expandTo, endBusy],
   );
 
@@ -643,6 +661,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
             <GithubPane
               ask={ask}
               showToast={showToast}
+              settleNotes={settleNotes}
               leaveFolder={leaveFolder}
               stayInFolder={look.stay}
               onFolderChanged={onFolderChanged}

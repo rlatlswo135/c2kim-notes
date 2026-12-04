@@ -16,7 +16,9 @@ type Merge =
 interface Props {
   ask: (request: ConfirmRequest) => Promise<boolean>;
   showToast: (kind: ToastKind) => void;
-  /** 노트 폴더를 떠나기 전: 열린 노트 저장과 설정 쓰기 마침. 못 하면 알리고 false. */
+  /** 진행 중인 목록 작업(새 노트 만들기 등)이 끝날 때까지 기다린다. 저장소 준비가 노트를 세기 전에 부른다. */
+  settleNotes: () => Promise<void>;
+  /** 노트 폴더를 떠나기 전: 진행 중인 목록 작업을 기다리고 열린 노트 저장과 설정 쓰기를 마친다. 못 하면 알리고 false. */
   leaveFolder: () => Promise<boolean>;
   /** 떠나려다 폴더가 바뀌지 않았다(연결 실패): 설정을 다시 받는다. */
   stayInFolder: () => void;
@@ -34,13 +36,14 @@ interface Props {
  * 쓰던 노트가 없으면 합치지 않고, 저장소에 노트가 없으면 묻지 않고 합치며, 둘 다 있으면 묻는다. 폴더가 바뀌면 노트 화면이 새로 만들어진다.
  * 이 묶음이 사라지면(창을 닫거나 다른 묶음으로 감) 진행 중인 로그인은 취소된다. 합치기를 시작한 뒤에는 창이 닫히지 않는다.
  */
-export function GithubPane({ ask, showToast, leaveFolder, stayInFolder, onFolderChanged, onBusy, focusTitle }: Props) {
+export function GithubPane({ ask, showToast, settleNotes, leaveFolder, stayInFolder, onFolderChanged, onBusy, focusTitle }: Props) {
   const [info, setInfo] = useState<ConnectionInfo | null>(null);
   const [merge, setMerge] = useState<Merge | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const flowRef = useRef<HTMLDivElement>(null);
   const connectRef = useRef<HTMLButtonElement>(null);
+  const logoutRef = useRef<HTMLButtonElement>(null);
   /** 흐름이 끝나 `GitHub로 연결`이 다시 보이면 그리로 포커스를 돌려준다(취소, 로그아웃). */
   const focusConnect = useRef(false);
 
@@ -140,8 +143,18 @@ export function GithubPane({ ask, showToast, leaveFolder, stayInFolder, onFolder
     connectRef.current.focus();
   });
 
+  /** `GitHub로 연결`: 진행 중인 목록 작업이 끝난 뒤 로그인을 시작한다(준비가 그 결과까지 센다). */
+  async function startConnect() {
+    await settleNotes();
+    void login.connect();
+  }
+
   async function logout() {
-    if (!(await ask({ kind: "logout" }))) return;
+    if (!(await ask({ kind: "logout" }))) {
+      // 취소하면 `로그아웃`으로 돌아간다.
+      logoutRef.current?.focus();
+      return;
+    }
     try {
       await connection.logout();
     } catch {
@@ -196,7 +209,7 @@ export function GithubPane({ ask, showToast, leaveFolder, stayInFolder, onFolder
           <Fact name="노트 폴더" value={info.folder} action={<FinderButton onClick={() => open(connection.openNotesFolder)} />} />
         </ul>
         <div className="set-actions">
-          <button type="button" className="btn" onClick={() => void logout()}>
+          <button type="button" className="btn" ref={logoutRef} onClick={() => void logout()}>
             로그아웃
           </button>
         </div>
@@ -210,7 +223,7 @@ export function GithubPane({ ask, showToast, leaveFolder, stayInFolder, onFolder
           <Fact name="노트 폴더" value={info.folder} action={<FinderButton onClick={() => open(connection.openNotesFolder)} />} />
         </ul>
         <div className="set-actions">
-          <button type="button" className="btn btn--primary" ref={connectRef} onClick={() => void login.connect()}>
+          <button type="button" className="btn btn--primary" ref={connectRef} onClick={() => void startConnect()}>
             GitHub로 연결
           </button>
         </div>

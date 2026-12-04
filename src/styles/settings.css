@@ -5,6 +5,8 @@
 
 /* 묶음 줄은 노트 목록의 줄 모양을 버튼에 입힌다 */
 .modal-nav button.row { border: 0; background: none; font-family: inherit; text-align: start; }
+/* 고른 묶음은 목록의 선택된 줄처럼 옅은 강조 바탕(위의 background: none이 tree.css의 선택 바탕을 지우지 않게) */
+.modal-nav button.row.is-selected { background: var(--color-select-bg); }
 @media (hover: hover) { .modal-nav button.row:not(.is-selected):hover { background: var(--color-bg-2); } }
 
 /* 설정 창: 노트 화면 위에 뜬다. 뒤는 막으로 덮인다 */

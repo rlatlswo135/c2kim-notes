@@ -523,16 +523,22 @@ pub async fn connect_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, 
         if merge::count_notes(&source)? == 0 {
             return Ok(None);
         }
-        let copied = merge::copy_into(&source, &worker.folder)?;
+        // 저장소가 아는 자리(`main`에 있지만 작업 폴더에서 지운 것, 인덱스에만 있는 것)는 복사가 피한다.
+        let tracked = repo::tracked_paths(&worker.folder)?;
+        let copied = merge::copy_into(&source, &worker.folder, &tracked)?;
         if copied.files.is_empty() {
             return Ok(Some((copied, None)));
         }
         match repo::commit_import(&worker.folder, &copied.files, &worker.target(&base, &worker_token)) {
             Ok(import) => Ok(Some((copied, Some(import)))),
-            Err(e) => {
-                merge::undo(&copied);
+            Err(e) if merge::UndoFailed::is(&e) => {
+                let _ = merge::undo(&copied);
                 Err(e)
             }
+            Err(e) => match merge::undo(&copied) {
+                Ok(()) => Err(e),
+                Err(_) => Err(merge::UndoFailed::error()),
+            },
         }
     })
     .await;
@@ -541,22 +547,30 @@ pub async fn connect_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, 
     let merged = {
         let mut login = connect.login();
         login.busy = false;
-        let merged = merged.map_err(|_| CommandError::other("노트를 합치지 못했다"))??;
-        let undo = |merged: &Option<(merge::Copied, Option<repo::Import>)>| {
-            if let Some((copied, import)) = merged {
-                if let Some(import) = import {
-                    repo::undo_import(&prepared.folder, import);
-                }
-                merge::undo(copied);
+        // 되돌리기까지 실패하면 저장소 폴더가 합치기 전과 같다고 볼 수 없다: 준비한 저장소를 버려 그대로 다시 합치지 않는다
+        // (`다시 시도`는 실패하고 `취소` 뒤 처음부터 다시 준비한다).
+        let merged = match merged {
+            Ok(Ok(merged)) => merged,
+            Ok(Err(e)) if merge::UndoFailed::is(&e) => {
+                login.prepared = None;
+                return Err(CommandError::other("노트를 합치지 못했고 되돌리지도 못했다"));
+            }
+            _ => return Err(CommandError::other("노트를 합치지 못했다")),
+        };
+        let undo = |login: &mut Login, merged: &Option<(merge::Copied, Option<repo::Import>)>| {
+            let Some((copied, import)) = merged else { return };
+            let reverted = import.as_ref().map_or(Ok(()), |import| repo::undo_import(&prepared.folder, import));
+            if reverted.and(merge::undo(copied)).is_err() {
+                login.prepared = None;
             }
         };
         // 확정: 차례를 확인하고, 키체인 → 연결 정보 → 노트 폴더 순서. 취소·로그아웃과 엇갈리지 않는다.
         if login.attempt != attempt {
-            undo(&merged);
+            undo(&mut login, &merged);
             return Err(CommandError::other("취소된 로그인"));
         }
         if let Err(e) = save_connection(&connect.dirs, &prepared, &token) {
-            undo(&merged);
+            undo(&mut login, &merged);
             return Err(e);
         }
         *login = Login { attempt: login.attempt + 1, ..Login::default() };

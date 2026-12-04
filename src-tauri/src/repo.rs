@@ -1,6 +1,7 @@
 //! GitHub 노트 저장소를 이 Mac의 노트 폴더로 준비한다. 설치된 git을 부르지 않고 libgit2(`git2`)를 쓴다.
 //! 토큰은 인증 콜백으로만 넘긴다: 원격 주소와 `.git/config`를 포함해 노트 폴더 안 어디에도 쓰지 않는다.
 
+use crate::merge::UndoFailed;
 use crate::vault::{WELCOME_TEXT, rename_no_replace};
 use git2::{Cred, Direction, FetchOptions, PushOptions, RemoteCallbacks, Repository, Signature, build::RepoBuilder};
 use std::fs;
@@ -265,13 +266,13 @@ fn commit_welcome(repo: &Repository, target: &Target) -> io::Result<git2::Oid> {
 
 /// 확인한 첫 커밋(`first`)을 원격 `main`에 올린다(다음 준비는 원격에 커밋이 있어 아무것도 올리지 않는다).
 fn push_first(repo: &Repository, target: &Target, first: git2::Oid) -> io::Result<()> {
-    push_pinned(repo, target, first, "first-commit")
+    push_pinned(repo, target, first, git2::Oid::ZERO_SHA1, "first-commit")
 }
 
 /// 커밋 하나(`commit`)를 원격 `main`에 올린다. 확인한 뒤 `main`이 다른 커밋을 가리키게 돼도 그 커밋만 간다:
 /// 이번만 쓰는 새 참조에 그 커밋을 박아 올리고 지운다. 이미 있는 참조는 덮거나 지우지 않는다. 강제로 덮어쓰지 않는다.
-/// 올렸는데 그 참조를 지우지 못했으면 따로 실패로 알린다.
-fn push_pinned(repo: &Repository, target: &Target, commit: git2::Oid, label: &str) -> io::Result<()> {
+/// 올리는 그 연결에서 원격 `main`이 `expected`(없으면 0)일 때만 바꾼다(`push_ref`). 올렸는데 임시 참조를 지우지 못했으면 따로 실패로 알린다.
+fn push_pinned(repo: &Repository, target: &Target, commit: git2::Oid, expected: git2::Oid, label: &str) -> io::Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let pinned_name = loop {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -281,7 +282,7 @@ fn push_pinned(repo: &Repository, target: &Target, commit: git2::Oid, label: &st
         }
     };
     let mut pinned = repo.reference(&pinned_name, commit, false, "커밋 올리기").map_err(git_error)?;
-    let pushed = push_ref(repo, target, &pinned_name);
+    let pushed = push_ref(repo, target, &pinned_name, expected);
     let cleaned = pinned.delete().map_err(|e| io::Error::other(format!("커밋을 올리고 임시 참조를 지우지 못했다: {}", e.message())));
     pushed.and(cleaned)
 }
@@ -294,8 +295,8 @@ const IMPORT_MESSAGE: &str = "이 Mac의 노트 가져오기";
 pub struct Import {
     pub commit: git2::Oid,
     parent: git2::Oid,
-    /// 커밋에 담은 파일의 인덱스 항목이 커밋 전에 어땠는지(없었으면 None).
-    index_before: Vec<(String, Option<git2::IndexEntry>)>,
+    /// 커밋에 담은 파일. 커밋 전에는 인덱스에 없던 자리다.
+    files: Vec<String>,
 }
 
 /**
@@ -310,8 +311,18 @@ pub fn commit_import(folder: &Path, files: &[String], target: &Target) -> io::Re
         return Err(io::Error::other("main이 아닌 가지에는 합친 노트를 커밋하지 않는다"));
     }
     let parent = head.peel_to_commit().map_err(git_error)?;
+    let parent_tree = parent.tree().map_err(git_error)?;
+    // 되돌리는 데 필요한 것(인덱스와 그 자리의 원래 항목)은 `main`을 바꾸기 전에 모두 확보한다.
+    let mut index = repo.index().map_err(git_error)?;
+    for file in files {
+        let path = Path::new(file);
+        // 복사는 저장소가 아는 자리를 피한다(`tracked_paths`). 그래도 겹치면 커밋이 그 자리를 바꾸지 않게 멈춘다.
+        if parent_tree.get_path(path).is_ok() || index.get_path(path, 0).is_some() {
+            return Err(io::Error::new(io::ErrorKind::AlreadyExists, "저장소가 이미 아는 자리에는 커밋하지 않는다"));
+        }
+    }
     let mut staged = git2::Index::new().map_err(git_error)?;
-    staged.read_tree(&parent.tree().map_err(git_error)?).map_err(git_error)?;
+    staged.read_tree(&parent_tree).map_err(git_error)?;
     for file in files {
         let bytes = fs::read(folder.join(file))?;
         let blob = repo.blob(&bytes).map_err(git_error)?;
@@ -321,16 +332,37 @@ pub fn commit_import(folder: &Path, files: &[String], target: &Target) -> io::Re
     let who = Signature::now(target.login, target.email).map_err(git_error)?;
     // `main`이 그사이 다른 커밋으로 옮겨졌으면 libgit2가 거절한다(부모가 가지 끝이어야 한다).
     let commit = repo.commit(Some(MAIN), &who, &who, IMPORT_MESSAGE, &tree, &[&parent]).map_err(git_error)?;
-
-    let mut index = repo.index().map_err(git_error)?;
-    let index_before = files.iter().map(|f| (f.clone(), index.get_path(Path::new(f), 0))).collect();
-    let import = Import { commit, parent: parent.id(), index_before };
+    let import = Import { commit, parent: parent.id(), files: files.to_vec() };
+    // 여기부터 실패하면 이번 커밋과 인덱스를 되돌린다. 되돌리지 못하면 `UndoFailed`.
     let updated = files.iter().try_for_each(|f| index.add_path(Path::new(f))).and_then(|()| index.write());
     if let Err(e) = updated {
-        undo_import(folder, &import);
-        return Err(git_error(e));
+        return Err(match undo_import(folder, &import) {
+            Ok(()) => git_error(e),
+            Err(_) => UndoFailed::error(),
+        });
     }
     Ok(import)
+}
+
+/// 노트 폴더의 저장소가 아는 파일(`main`의 트리와 인덱스, 폴더 기준 `/` 경로). 합치기가 이 자리를 피한다.
+pub fn tracked_paths(folder: &Path) -> io::Result<Vec<String>> {
+    let repo = Repository::open(folder).map_err(git_error)?;
+    let mut paths = Vec::new();
+    if let Ok(tree) = repo.head().and_then(|h| h.peel_to_tree()) {
+        tree.walk(git2::TreeWalkMode::PreOrder, |dir, entry| {
+            if entry.kind() != Some(git2::ObjectType::Tree) {
+                if let Ok(name) = entry.name() {
+                    paths.push(format!("{dir}{name}"));
+                }
+            }
+            git2::TreeWalkResult::Ok
+        })
+        .map_err(git_error)?;
+    }
+    for entry in repo.index().map_err(git_error)?.iter() {
+        paths.push(String::from_utf8_lossy(&entry.path).into_owned());
+    }
+    Ok(paths)
 }
 
 fn index_entry(path: &str, id: git2::Oid, len: usize) -> git2::IndexEntry {
@@ -351,38 +383,40 @@ fn index_entry(path: &str, id: git2::Oid, len: usize) -> git2::IndexEntry {
     }
 }
 
-/// 합친 노트의 커밋을 되돌린다: `main`이 아직 그 커밋이면 부모로, 인덱스의 그 파일 자리는 커밋 전으로. 파일은 `merge::undo`가 지운다.
-pub fn undo_import(folder: &Path, import: &Import) {
-    let Ok(repo) = Repository::open(folder) else { return };
-    let _ = repo.reference_matching(MAIN, import.parent, true, import.commit, "합친 노트 되돌리기");
-    let Ok(mut index) = repo.index() else { return };
-    for (path, before) in &import.index_before {
-        let _ = match before {
-            Some(entry) => index.add(entry),
-            None => index.remove_path(Path::new(path)),
-        };
+/// 합친 노트의 커밋을 되돌린다: `main`이 아직 그 커밋이면 부모로(다른 커밋이면 건드리지 않는다), 인덱스에서는 그 파일들을 뺀다(커밋 전에 없던 자리).
+/// 파일은 `merge::undo`가 지운다. 하나라도 되돌리지 못하면 오류다.
+pub fn undo_import(folder: &Path, import: &Import) -> io::Result<()> {
+    let repo = Repository::open(folder).map_err(git_error)?;
+    if repo.refname_to_id(MAIN).ok() == Some(import.commit) {
+        repo.reference_matching(MAIN, import.parent, true, import.commit, "합친 노트 되돌리기").map_err(git_error)?;
     }
-    let _ = index.write();
+    let mut index = repo.index().map_err(git_error)?;
+    for path in &import.files {
+        match index.remove_path(Path::new(path)) {
+            Err(e) if e.code() != git2::ErrorCode::NotFound => return Err(git_error(e)),
+            _ => {}
+        }
+    }
+    index.write().map_err(git_error)
 }
 
 /// 합친 노트의 커밋을 원격 `main`에 올린다. 원격 `main`이 그 커밋의 부모일 때만(방금 만든 커밋 하나만 가게) 올리고,
-/// 원격이 앞서 있거나 다르면 아무것도 보내지 않고 실패한다. 통신과 토큰은 확인한 주소로만 간다.
+/// 원격이 앞서 있거나 뒤에 있거나 없으면 아무것도 보내지 않고 실패한다. 통신과 토큰은 확인한 주소로만 간다.
 pub fn push_import(folder: &Path, import: &Import, target: &Target) -> io::Result<()> {
     let repo = Repository::open(folder).map_err(git_error)?;
-    let mut remote = checked_remote(&repo, target)?;
-    let connection = remote.connect_auth(Direction::Fetch, Some(callbacks(target)), None).map_err(git_error)?;
-    let remote_main = connection.list().map_err(git_error)?.iter().find(|h| h.name() == MAIN).map(|h| h.oid());
-    drop(connection);
-    if remote_main != Some(import.parent) {
-        return Err(io::Error::other("원격 main이 합친 커밋의 부모가 아니라 올리지 않는다"));
-    }
-    push_pinned(&repo, target, import.commit, "import")
+    push_pinned(&repo, target, import.commit, import.parent, "import")
 }
 
-fn push_ref(repo: &Repository, target: &Target, local: &str) -> io::Result<()> {
+/// `local`을 원격 `main`에 올린다(강제 없음). 올리는 연결이 알려 준 원격 `main`의 지금 값이 `expected`가 아니면
+/// 아무것도 보내지 않고 실패한다: 확인과 올리기 사이에 원격이 바뀌거나 지워지거나 되감겨도 다른 커밋까지 가지 않는다.
+fn push_ref(repo: &Repository, target: &Target, local: &str, expected: git2::Oid) -> io::Result<()> {
     let mut remote = checked_remote(repo, target)?;
     let mut rejected: Option<String> = None;
     let mut callbacks = callbacks(target);
+    callbacks.push_negotiation(move |updates| {
+        let ok = updates.iter().all(|u| u.dst_refname().ok() == Some(MAIN) && u.src() == expected);
+        if ok { Ok(()) } else { Err(git2::Error::from_str("원격 main이 예상한 커밋이 아니라 올리지 않는다")) }
+    });
     callbacks.push_update_reference(|_, status| {
         if let Some(message) = status {
             rejected = Some(message.to_string());
@@ -788,6 +822,68 @@ mod tests {
         let before = main_of(&remote2);
         assert!(push_import(&folder2, &second, &to2).is_err());
         assert_eq!(main_of(&remote2), before);
+
+        // 원격 main이 지워졌거나 부모보다 앞으로 되감겨도 올리지 않는다(올리는 연결에서 원격의 값을 다시 본다).
+        let t3 = TempDir::new();
+        let remote3 = t3.path().join("remote.git");
+        remote_with_commit(&remote3, &[("메모.md", "원격")]);
+        let base3 = t3.path().join("C2Kim Notes");
+        let to3 = target(&base3, remote3.to_str().unwrap());
+        let folder3 = prepare(&to3).unwrap();
+        t3.file("C2Kim Notes/octocat/vaults-test/a.md", b"a");
+        let import = commit_import(&folder3, &["a.md".to_string()], &to3).unwrap();
+        git2::Repository::open_bare(&remote3).unwrap().find_reference("refs/heads/main").unwrap().delete().unwrap();
+        assert!(push_import(&folder3, &import, &to3).is_err());
+        assert!(git2::Repository::open_bare(&remote3).unwrap().find_reference("refs/heads/main").is_err());
+    }
+
+    #[test]
+    fn places_the_repository_already_knows_are_never_committed_over() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        remote_with_commit(&remote, &[("메모.md", "원격")]);
+        let base = t.path().join("C2Kim Notes");
+        let to = target(&base, remote.to_str().unwrap());
+        let folder = prepare(&to).unwrap();
+        let repo = git2::Repository::open(&folder).unwrap();
+        // main에 있지만 작업 폴더에서 지운 파일과 인덱스에만 있는 파일.
+        fs::remove_file(folder.join("메모.md")).unwrap();
+        fs::write(folder.join("스테이징.md"), "s").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(Path::new("스테이징.md")).unwrap();
+        index.write().unwrap();
+        fs::remove_file(folder.join("스테이징.md")).unwrap();
+        let mut tracked = tracked_paths(&folder).unwrap();
+        tracked.sort();
+        tracked.dedup();
+        assert_eq!(tracked, ["메모.md", "스테이징.md"]);
+
+        let before = repo.refname_to_id("refs/heads/main").unwrap();
+        t.file("C2Kim Notes/octocat/vaults-test/메모.md", b"local");
+        assert!(commit_import(&folder, &["메모.md".to_string()], &to).is_err());
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), before);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_commit_whose_index_cannot_be_written_does_not_stay_on_main() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        remote_with_commit(&remote, &[("메모.md", "원격")]);
+        let base = t.path().join("C2Kim Notes");
+        let to = target(&base, remote.to_str().unwrap());
+        let folder = prepare(&to).unwrap();
+        let before = git2::Repository::open(&folder).unwrap().refname_to_id("refs/heads/main").unwrap();
+        t.file("C2Kim Notes/octocat/vaults-test/가져온.md", b"g");
+        // 인덱스 잠금 파일을 만들 수 없게 한다(커밋의 객체·참조 쓰기는 그 아래 폴더라 된다).
+        let git_dir = folder.join(".git");
+        fs::set_permissions(&git_dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let failed = commit_import(&folder, &["가져온.md".to_string()], &to);
+        fs::set_permissions(&git_dir, fs::Permissions::from_mode(0o755)).unwrap();
+        // 인덱스를 되돌리는 쓰기도 막혀 되돌리기 실패로 알린다. main은 커밋 전으로 돌아왔다.
+        assert!(failed.is_err_and(|e| UndoFailed::is(&e)));
+        assert_eq!(git2::Repository::open(&folder).unwrap().refname_to_id("refs/heads/main").unwrap(), before);
     }
 
     #[test]
@@ -803,7 +899,7 @@ mod tests {
 
         t.file("C2Kim Notes/octocat/vaults-test/가져온.md", b"g");
         let import = commit_import(&folder, &["가져온.md".to_string()], &to).unwrap();
-        undo_import(&folder, &import);
+        undo_import(&folder, &import).unwrap();
         fs::remove_file(folder.join("가져온.md")).unwrap();
         assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), before);
         assert!(repo.index().unwrap().get_path(Path::new("가져온.md"), 0).is_none());
