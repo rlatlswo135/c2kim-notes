@@ -11,7 +11,7 @@ import { MergeDialog, type MergeChoice } from "./MergeDialog";
 type Merge =
   | { kind: "ask"; attempt: number; count: number }
   | { kind: "merging"; merge: boolean }
-  /** `retry`가 false면 합친 것을 되돌리지도 못해 같은 로그인으로 다시 할 수 없다(`취소`만). */
+  /** `retry`가 false면 합친 것을 되돌리지도 못했다: 남았을 수 있음을 알리고 `취소`만(취소 뒤 처음부터 다시 준비한다). */
   | { kind: "failed"; attempt: number; retry: boolean };
 
 interface Props {
@@ -173,7 +173,11 @@ export function GithubPane({ ask, showToast, settleNotes, leaveFolder, stayInFol
     else if (merge?.kind === "failed")
       flow = (
         <FailedLine
-          text="노트를 합치지 못했습니다."
+          text={
+            merge.retry
+              ? "노트를 합치지 못했습니다."
+              : "노트를 합치지 못했습니다. 저장소 폴더에 합치던 노트가 남아 있을 수 있습니다."
+          }
           onRetry={merge.retry ? () => run(merge.attempt, true, alive()) : undefined}
           onCancel={login.cancel}
         />

@@ -537,10 +537,8 @@ pub async fn connect_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, 
         }
         match repo::commit_import(&worker.folder, &copied.files, &worker.target(&base, &worker_token)) {
             Ok(import) => Ok(Some((copied, Some(import)))),
-            Err(e) if merge::UndoFailed::is(&e) => {
-                let _ = merge::undo(&copied);
-                Err(e)
-            }
+            // 커밋을 되돌리지 못했으면 복사한 파일을 지우지 않는다(남은 커밋이나 다른 작업이 그 파일을 갖고 있을 수 있다).
+            Err(e) if merge::UndoFailed::is(&e) => Err(e),
             Err(e) => match merge::undo(&copied) {
                 Ok(()) => Err(e),
                 Err(_) => Err(merge::UndoFailed::error()),
@@ -566,8 +564,9 @@ pub async fn connect_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, 
         // 확정하지 못하면 합친 것을 되돌리고 `error`를 돌려준다. 되돌리지 못하면 준비한 저장소를 버리고 되돌리기 실패를 알린다.
         let undo = |login: &mut Login, merged: &Option<(merge::Copied, Option<repo::Import>)>, error: CommandError| {
             let Some((copied, import)) = merged else { return error };
+            // 커밋을 먼저 되돌리고, 그것이 됐을 때만 복사한 파일을 지운다(그사이 `main`이 바뀌었으면 파일도 남긴다).
             let reverted = import.as_ref().map_or(Ok(()), |import| repo::undo_import(&prepared.folder, import));
-            if reverted.and(merge::undo(copied)).is_ok() {
+            if reverted.and_then(|()| merge::undo(copied)).is_ok() {
                 return error;
             }
             login.prepared = None;

@@ -18,7 +18,15 @@ const SETTINGS_DIR: &str = ".c2kim";
 pub struct Copied {
     pub files: Vec<String>,
     /// 새로 만든 파일과 폴더(만든 순서). 되돌릴 때 거꾸로 지운다.
-    created: Vec<PathBuf>,
+    created: Vec<Made>,
+}
+
+/// 합치기가 만든 것 하나.
+#[derive(Debug)]
+enum Made {
+    Dir(PathBuf),
+    /// 복사한 파일. `complete`면 다 썼다(되돌릴 때 원본과 내용이 같을 때만 지운다).
+    File { path: PathBuf, from: PathBuf, complete: bool },
 }
 
 /// 합치기가 실패했고 되돌리기까지 실패했다: 저장소 폴더가 합치기 전과 같다고 볼 수 없다(그대로 다시 시도하지 않는다).
@@ -116,17 +124,21 @@ pub fn copy_into(src: &Path, dst: &Path, tracked: &[String]) -> io::Result<Copie
 }
 
 /// 이번 합치기로 만든 것을 지운다(만든 반대 순서로). 그사이 누가 넣은 것이 있는 폴더는 남는다.
-/// 만든 파일을 지우지 못하면(이미 없는 것은 빼고) 오류다.
+/// 다 쓴 파일은 아직 복사한 내용 그대로일 때만 지운다: 그사이 고쳐졌으면 남기고 오류다. 만든 파일을 지우지 못해도(이미 없는 것은 빼고) 오류다.
 pub fn undo(copied: &Copied) -> io::Result<()> {
     let mut failed = None;
-    for path in copied.created.iter().rev() {
-        let removed = match fs::symlink_metadata(path) {
-            Ok(meta) if meta.is_dir() => match fs::remove_dir(path) {
+    for made in copied.created.iter().rev() {
+        let removed = match made {
+            Made::Dir(path) => match fs::remove_dir(path) {
                 Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
                 other => other,
             },
-            Ok(_) => fs::remove_file(path),
-            Err(e) => Err(e),
+            Made::File { path, complete: false, .. } => fs::remove_file(path),
+            Made::File { path, from, complete: true } => match same_content(from, path) {
+                Ok(true) => fs::remove_file(path),
+                Ok(false) => Err(io::Error::other("합친 뒤 고쳐진 파일은 지우지 않는다")),
+                Err(e) => Err(e),
+            },
         };
         if let Err(e) = removed {
             if e.kind() != io::ErrorKind::NotFound {
@@ -160,7 +172,7 @@ impl Ctx {
                 if kind == Kind::Dir && self.find_same_name(dst, &name)?.is_none() && !self.is_tracked("", &name) {
                     let to = dst.join(&name);
                     fs::create_dir(&to)?;
-                    self.copied.created.push(to.clone());
+                    self.copied.created.push(Made::Dir(to.clone()));
                     self.copy_all(&path, &to, &name)?;
                 }
                 continue;
@@ -226,7 +238,7 @@ impl Ctx {
             let to = dst.join(&name);
             if file_type.is_dir() {
                 fs::create_dir(&to)?;
-                self.copied.created.push(to.clone());
+                self.copied.created.push(Made::Dir(to.clone()));
                 self.copy_all(&entry.path(), &to, &join_rel(rel, text))?;
             } else if file_type.is_file() {
                 self.copy_file(&entry.path(), &to)?;
@@ -240,15 +252,19 @@ impl Ctx {
     fn copy_file(&mut self, src: &Path, dst: &Path) -> io::Result<()> {
         let mut from = fs::File::open(src)?;
         let mut to = fs::OpenOptions::new().write(true).create_new(true).open(dst)?;
-        self.copied.created.push(dst.to_path_buf());
+        self.copied.created.push(Made::File { path: dst.to_path_buf(), from: src.to_path_buf(), complete: false });
         io::copy(&mut from, &mut to)?;
-        to.sync_all()
+        to.sync_all()?;
+        if let Some(Made::File { complete, .. }) = self.copied.created.last_mut() {
+            *complete = true;
+        }
+        Ok(())
     }
 
     fn create_dir(&mut self, dir: &Path, name: &str) -> io::Result<String> {
         let to = dir.join(name);
         fs::create_dir(&to)?;
-        self.copied.created.push(to);
+        self.copied.created.push(Made::Dir(to));
         Ok(name.to_string())
     }
 
@@ -471,7 +487,12 @@ mod tests {
         let left: Vec<_> = fs::read_dir(&repo).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["원래.md"]);
 
-        // 끝난 합치기도 되돌릴 수 있다.
+        // 끝난 합치기도 되돌릴 수 있다. 합친 뒤 고쳐진 파일은 남기고 오류다.
+        let copied = copy_into(&local, &repo, &[]).unwrap();
+        fs::write(repo.join("a.md"), "고쳤다").unwrap();
+        assert!(undo(&copied).is_err());
+        assert_eq!(fs::read_to_string(repo.join("a.md")).unwrap(), "고쳤다");
+        fs::remove_file(repo.join("a.md")).unwrap();
         let copied = copy_into(&local, &repo, &[]).unwrap();
         undo(&copied).unwrap();
         let left: Vec<_> = fs::read_dir(&repo).unwrap().map(|e| e.unwrap().file_name()).collect();

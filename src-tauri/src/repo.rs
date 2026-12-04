@@ -865,6 +865,27 @@ mod tests {
     }
 
     #[test]
+    fn an_import_is_not_undone_once_main_has_moved_on() {
+        let t = TempDir::new();
+        let remote = t.path().join("remote.git");
+        remote_with_commit(&remote, &[("메모.md", "원격")]);
+        let base = t.path().join("C2Kim Notes");
+        let to = target(&base, remote.to_str().unwrap());
+        let folder = prepare(&to).unwrap();
+        t.file("C2Kim Notes/octocat/vaults-test/가져온.md", b"g");
+        let import = commit_import(&folder, &["가져온.md".to_string()], &to).unwrap();
+        // 다른 작업이 그 위에 커밋했다.
+        let repo = git2::Repository::open(&folder).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        let who = git2::Signature::now("other", "o@example.com").unwrap();
+        let next = repo.commit(Some("refs/heads/main"), &who, &who, "다음", &head.tree().unwrap(), &[&head]).unwrap();
+
+        assert!(undo_import(&folder, &import).is_err());
+        assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), next);
+        assert!(repo.index().unwrap().get_path(Path::new("가져온.md"), 0).is_some());
+    }
+
+    #[test]
     fn places_the_repository_already_knows_are_never_committed_over() {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
