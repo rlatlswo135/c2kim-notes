@@ -280,7 +280,7 @@ pub(crate) fn replace_file(path: &Path, bytes: &[u8], permissions: Option<fs::Pe
     result
 }
 
-fn create_temp_beside(path: &Path) -> io::Result<(PathBuf, fs::File)> {
+pub(crate) fn create_temp_beside(path: &Path) -> io::Result<(PathBuf, fs::File)> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);

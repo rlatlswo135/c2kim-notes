@@ -41,6 +41,10 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
   brokenRef.current = broken;
   /** 다시 읽기의 차례. 늦게 끝난 앞의 읽기는 버린다. */
   const readSeq = useRef(0);
+  /** 테마 목록 읽기의 차례(다시 읽기와 저장·삭제·가져오기 뒤의 읽기가 함께 쓴다). 마지막 것만 반영한다. */
+  const themesSeq = useRef(0);
+  /** 진행 중인 테마 저장·삭제·가져오기·다시 만들기·열기. 노트 화면을 떠나기 전에 끝을 기다린다. */
+  const ops = useRef(new Set<Promise<unknown>>());
   /** 노트 화면을 떠났다(훅이 사라졌다). 남은 쓰기는 보내지 않는다. */
   const disposed = useRef(false);
 
@@ -88,12 +92,20 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
    * 쓰지 못해 남아 있는 값(다음 쓰기에 다시 넣을 값)은 읽은 설정 위에 다시 얹는다: 화면에 걸린 값이 사라지지 않는다.
    */
   const reload = useCallback(async () => {
-    await writing.current;
+    // 기다리는 동안 새 쓰기가 붙으면 그것까지 기다린다.
+    let settled: Promise<void>;
+    do {
+      settled = writing.current;
+      await settled;
+    } while (settled !== writing.current);
     const at = version.current;
     const seq = ++readSeq.current;
+    const themesAt = ++themesSeq.current;
     const [read, listed] = await Promise.allSettled([settingsStore.read(), settingsStore.listThemes()]);
-    if (at !== version.current || seq !== readSeq.current || disposed.current) return;
-    if (listed.status === "fulfilled") setThemes(listed.value);
+    if (disposed.current) return;
+    if (listed.status === "fulfilled" && themesAt === themesSeq.current) setThemes(listed.value);
+    // 읽는 사이에 화면에서 바꿨거나 쓰기가 붙었거나 뒤에 시작한 읽기가 있으면 읽은 설정은 옛것일 수 있다: 버린다.
+    if (at !== version.current || settled !== writing.current || seq !== readSeq.current) return;
     if (read.status === "fulfilled") {
       let next = read.value;
       if (pending.current.size > 0) {
@@ -118,11 +130,22 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
     };
   }, [reload]);
 
-  /** 남은 쓰기를 지금 마친다. 모두 썼으면 true(쓰지 못한 값이 남으면 이미 알렸고 false). */
+  /**
+   * 노트 화면을 떠나기 전에: 진행 중인 테마 작업이 끝나기를 기다리고(그 작업이 바꾼 설정까지) 남은 쓰기를 마친다.
+   * 모두 썼으면 true(쓰지 못한 값이 남으면 이미 알렸고 false).
+   */
   const flush = useCallback(async () => {
+    while (ops.current.size > 0) await Promise.allSettled([...ops.current]);
     await flushWrites();
     return pending.current.size === 0;
   }, [flushWrites]);
+
+  /** 진행 중인 작업으로 기록한다(`flush`가 기다린다). */
+  const track = useCallback(<T,>(work: Promise<T>): Promise<T> => {
+    ops.current.add(work);
+    void work.finally(() => ops.current.delete(work)).catch(() => {});
+    return work;
+  }, []);
 
   useEffect(() => {
     const onChange = () => setSystemDark(systemDarkQuery.matches);
@@ -150,8 +173,10 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
   );
 
   const reloadThemes = useCallback(async () => {
+    const at = ++themesSeq.current;
     try {
-      setThemes(await settingsStore.listThemes());
+      const listed = await settingsStore.listThemes();
+      if (at === themesSeq.current) setThemes(listed);
     } catch {
       // 목록을 읽지 못하면 앞의 목록을 그대로 둔다.
     }
@@ -162,95 +187,107 @@ export function useSettings(showToast: (kind: ToastKind) => void) {
    * `base`는 지금 보이는 바탕 쪽이고, 색 조합이면 그 색들이 값에 들어간다. 비워 둔 따라오는 색은 비운 채다.
    */
   const saveTheme = useCallback(
-    async (name: string): Promise<SaveThemeResult> => {
-      const builtin = builtinTheme(settings.theme);
-      const values: Record<string, SettingValue> = {};
-      if (builtin?.group === "combo") {
-        for (const item of SCREEN_COLORS) {
-          const hex = builtinColor(builtin.id, item.cssVar);
-          if (hex) values[item.key] = hex;
+    (name: string) => {
+      const work = async (): Promise<SaveThemeResult> => {
+        const builtin = builtinTheme(settings.theme);
+        const values: Record<string, SettingValue> = {};
+        if (builtin?.group === "combo") {
+          for (const item of SCREEN_COLORS) {
+            const hex = builtinColor(builtin.id, item.cssVar);
+            if (hex) values[item.key] = hex;
+          }
         }
-      }
-      const base = builtin ? (builtin.dark ?? systemDark) : appearance.dataTheme === "dark";
-      const theme = { base: base ? "dark" : "light", values: { ...values, ...appearance.themeValues, ...settings.overrides } };
-      try {
-        await settingsStore.saveTheme(name, theme);
-      } catch (e) {
-        const kind = errorKind(e);
-        return kind === "exists" || kind === "invalid" ? kind : "failed";
-      }
-      await reloadThemes();
-      change([
-        { op: "set", path: ["theme"], value: name },
-        ...Object.keys(settings.overrides).map((key): SettingsEdit => ({ op: "remove", path: ["overrides", key] })),
-      ]);
-      return "done";
+        const base = builtin ? (builtin.dark ?? systemDark) : appearance.dataTheme === "dark";
+        const theme = { base: base ? "dark" : "light", values: { ...values, ...appearance.themeValues, ...settings.overrides } };
+        try {
+          await settingsStore.saveTheme(name, theme);
+        } catch (e) {
+          const kind = errorKind(e);
+          return kind === "exists" || kind === "invalid" ? kind : "failed";
+        }
+        await reloadThemes();
+        change([
+          { op: "set", path: ["theme"], value: name },
+          ...Object.keys(settings.overrides).map((key): SettingsEdit => ({ op: "remove", path: ["overrides", key] })),
+        ]);
+        return "done";
+      };
+      return track(work());
     },
-    [settings, appearance, systemDark, change, reloadThemes],
+    [settings, appearance, systemDark, change, reloadThemes, track],
   );
 
   /** 내 테마를 지운다. 지금 쓰는 테마였으면 `밝음`으로 돌아간다. 지웠으면 true. */
   const deleteTheme = useCallback(
-    async (name: string) => {
-      try {
-        await settingsStore.deleteTheme(name);
-      } catch {
+    (name: string) => {
+      const work = async () => {
+        try {
+          await settingsStore.deleteTheme(name);
+        } catch {
+          await reloadThemes();
+          return false;
+        }
         await reloadThemes();
-        return false;
-      }
-      await reloadThemes();
-      if (settings.theme === name) setTheme("light");
-      return true;
+        if (settings.theme === name) setTheme("light");
+        return true;
+      };
+      return track(work());
     },
-    [settings.theme, setTheme, reloadThemes],
+    [settings.theme, setTheme, reloadThemes, track],
   );
 
   /** `테마 가져오기…`. 들어온 테마의 이름(고르지 않았거나 실패하면 null). 테마가 아니면 알린다. */
-  const importTheme = useCallback(async () => {
-    try {
-      const name = await settingsStore.importTheme();
-      if (name !== null) await reloadThemes();
-      return name;
-    } catch {
-      showToastRef.current("themeImport");
-      return null;
-    }
-  }, [reloadThemes]);
+  const importTheme = useCallback(() => {
+    const work = async () => {
+      try {
+        const name = await settingsStore.importTheme();
+        if (name !== null) await reloadThemes();
+        return name;
+      } catch {
+        showToastRef.current("themeImport");
+        return null;
+      }
+    };
+    return track(work());
+  }, [reloadThemes, track]);
 
-  const openSettingsFile = useCallback(async () => {
-    await writing.current;
-    try {
-      await settingsStore.openSettingsFile(file ?? { theme: settings.theme, sidePosition: settings.sidePosition, overrides: {} });
-    } catch {
-      showToastRef.current("openFile");
-    }
-  }, [file, settings]);
+  const openSettingsFile = useCallback(() => {
+    const work = async () => {
+      await writing.current;
+      try {
+        await settingsStore.openSettingsFile(file ?? { theme: settings.theme, sidePosition: settings.sidePosition, overrides: {} });
+      } catch {
+        showToastRef.current("openFile");
+      }
+    };
+    return track(work());
+  }, [file, settings, track]);
 
-  const openThemesFolder = useCallback(async () => {
-    try {
-      await settingsStore.openThemesFolder();
-    } catch {
-      showToastRef.current("openFile");
-    }
-  }, []);
+  const openThemesFolder = useCallback(
+    () => track(settingsStore.openThemesFolder().catch(() => showToastRef.current("openFile"))),
+    [track],
+  );
 
   /** `기본값으로 다시 만들기`(읽을 수 없는 설정 파일): 기본 설정으로 덮어쓴다. 했으면 true. */
-  const rebuild = useCallback(async () => {
-    await writing.current;
-    const defaults: JsonObject = { theme: "light", sidePosition: "left", overrides: {} };
-    try {
-      await settingsStore.reset(defaults);
-    } catch {
-      showToastRef.current("settingsSave");
-      return false;
-    }
-    // 다시 만들기 전에 쓰지 못했던 값은 버린다(사용자가 기본값으로 덮어쓰기를 골랐다).
-    pending.current.clear();
-    version.current++;
-    setFile(defaults);
-    setBroken(false);
-    return true;
-  }, []);
+  const rebuild = useCallback(() => {
+    const work = async () => {
+      await writing.current;
+      const defaults: JsonObject = { theme: "light", sidePosition: "left", overrides: {} };
+      try {
+        await settingsStore.reset(defaults);
+      } catch {
+        showToastRef.current("settingsSave");
+        return false;
+      }
+      // 다시 만들기 전에 쓰지 못했던 값은 버린다(사용자가 기본값으로 덮어쓰기를 골랐다).
+      pending.current.clear();
+      version.current++;
+      setFile(defaults);
+      setBroken(false);
+      return true;
+    };
+    return track(work());
+  }, [track]);
 
   return {
     settings,

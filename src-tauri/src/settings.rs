@@ -54,10 +54,37 @@ pub fn settings_file(root: &Path, settings: &Map<String, Value>) -> io::Result<P
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_file() => {}
         Ok(_) => return Err(io::Error::other("설정 파일이 파일이 아니거나 링크다")),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => write_settings(root, settings)?,
+        // 없으면 만든다. 그사이 다른 쪽이 만들었으면 덮어쓰지 않고 그 파일을 연다.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => match create_settings(&path, settings) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                if !fs::symlink_metadata(&path)?.is_file() {
+                    return Err(io::Error::other("설정 파일이 파일이 아니거나 링크다"));
+                }
+            }
+            other => other?,
+        },
         Err(e) => return Err(e),
     }
     Ok(path)
+}
+
+/// 없는 설정 파일로만 만든다: 다 쓴 임시 파일을 덮어쓰지 않는 이름 바꾸기로 넣는다. 이미 있으면 `AlreadyExists`.
+fn create_settings(path: &Path, settings: &Map<String, Value>) -> io::Result<()> {
+    let mut text = serde_json::to_string_pretty(&Value::Object(settings.clone())).map_err(io::Error::other)?;
+    text.push('\n');
+    let (tmp, mut file) = vault::create_temp_beside(path)?;
+    let result = (|| {
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        if let Some(permissions) = default_permissions() {
+            fs::set_permissions(&tmp, permissions)?;
+        }
+        vault::rename_no_replace(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 
 fn apply(settings: &mut Map<String, Value>, edit: &Edit) -> io::Result<()> {
@@ -137,19 +164,44 @@ pub struct ThemeFile {
 /// `.c2kim/themes`의 테마들(이름 순). 폴더가 없으면 빈 목록이고 만들지 않는다.
 pub fn list_themes(root: &Path) -> io::Result<Vec<ThemeFile>> {
     let Some(dir) = themes_dir(root)? else { return Ok(Vec::new()) };
-    let mut themes = Vec::new();
+    let mut themes: Vec<ThemeFile> = theme_files(&dir)?
+        .into_iter()
+        .map(|(name, path)| {
+            let theme = read_limited(&path).ok().and_then(|bytes| parse_object(&bytes).ok());
+            ThemeFile { name, theme }
+        })
+        .collect();
+    themes.sort_by_cached_key(|t| vault::sort_key(&t.name));
+    Ok(themes)
+}
+
+/// `themes` 바로 아래의 테마 파일들(이름, 경로). 이름 하나에 파일 하나다: 대소문자를 가리는 볼륨에서
+/// `Bold.json`과 `Bold.JSON`이 함께 있으면 `.json`(없으면 이름 순으로 앞의 것) 하나만 그 테마다. 목록과 삭제가 같은 파일을 가리킨다.
+fn theme_files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
+    let mut names = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let Ok(file_name) = entry.file_name().into_string() else { continue };
-        let Some(name) = theme_stem(&file_name) else { continue };
-        if !entry.file_type()?.is_file() || !is_theme_name(name) {
-            continue;
+        if entry.file_type()?.is_file() {
+            names.push(file_name);
         }
-        let theme = read_limited(&entry.path()).ok().and_then(|bytes| parse_object(&bytes).ok());
-        themes.push(ThemeFile { name: name.to_string(), theme });
     }
-    themes.sort_by_cached_key(|t| vault::sort_key(&t.name));
-    Ok(themes)
+    Ok(pick_theme_files(names).into_iter().map(|(name, file)| (name, dir.join(file))).collect())
+}
+
+/// 파일 이름들에서 테마 이름마다 파일 하나를 고른다(`theme_files`의 규칙).
+fn pick_theme_files(mut file_names: Vec<String>) -> Vec<(String, String)> {
+    file_names.sort();
+    let mut picked: Vec<(String, String)> = Vec::new();
+    for file_name in file_names {
+        let Some(name) = theme_stem(&file_name).filter(|n| is_theme_name(n)) else { continue };
+        match picked.iter_mut().find(|(n, _)| n == name) {
+            Some(slot) if file_name.ends_with(THEME_EXT) => slot.1 = file_name.clone(),
+            Some(_) => {}
+            None => picked.push((name.to_string(), file_name.clone())),
+        }
+    }
+    picked
 }
 
 /// `name`으로 새 테마 파일을 만든다. 이름 규칙(노트 이름과 같음)에 어긋나면 `InvalidInput`,
@@ -176,14 +228,11 @@ pub fn delete_theme(root: &Path, name: &str) -> io::Result<()> {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "쓸 수 없는 테마 이름"));
     }
     let dir = themes_dir(root)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let Ok(file_name) = entry.file_name().into_string() else { continue };
-        if theme_stem(&file_name) == Some(name) && entry.file_type()?.is_file() {
-            return fs::remove_file(entry.path());
-        }
-    }
-    Err(io::Error::from(io::ErrorKind::NotFound))
+    let (_, path) = theme_files(&dir)?
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    fs::remove_file(path)
 }
 
 /// 가져온 파일의 내용(`bytes`)을 그대로 `themes`에 복사하고 그 테마의 이름을 돌려준다. 이름은 원래 파일 이름(`stem`)이고,
@@ -499,6 +548,26 @@ mod tests {
         assert_eq!(theme_names(t.path()), [("Bold".into(), true)]);
         delete_theme(t.path(), "Bold").unwrap();
         assert!(theme_names(t.path()).is_empty());
+    }
+
+    #[test]
+    fn one_file_per_theme_name_prefers_the_lower_case_extension() {
+        let names = ["Bold.JSON", "Bold.json", "Soft.Json", "Soft.JSON", "dark.json", "메모.txt"].map(String::from).to_vec();
+        assert_eq!(
+            pick_theme_files(names),
+            [("Bold".to_string(), "Bold.json".to_string()), ("Soft".to_string(), "Soft.JSON".to_string())]
+        );
+    }
+
+    #[test]
+    fn opening_keeps_a_file_that_appeared_meanwhile() {
+        let t = TempDir::new();
+        t.file(".c2kim/settings.json", br#"{"theme":"sand"}"#);
+        let path = t.path().join(".c2kim/settings.json");
+        assert_eq!(create_settings(&path, &Map::new()).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(settings_file(t.path(), &Map::new()).unwrap(), path);
+        assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"theme":"sand"}"#);
+        assert_eq!(fs::read_dir(t.path().join(".c2kim")).unwrap().count(), 1, "임시 파일이 남았다");
     }
 
     #[test]

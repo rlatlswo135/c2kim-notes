@@ -296,12 +296,26 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
     let disposed = false;
     void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
       const win = getCurrentWindow();
+      /** 진행 중인 닫기. 그동안 다시 온 닫기 요청은 이 닫기에 맡긴다(따로 닫지 않는다). */
+      let closing = false;
       const off = await win.onCloseRequested(async (event) => {
-        const saved = await saver.flush();
-        const others = await Promise.all([...closeFlushes.current].map((flush) => flush()));
-        if (saved && others.every(Boolean)) return;
-        event.preventDefault();
-        if (await ask({ kind: "close" })) await win.destroy();
+        if (closing) {
+          event.preventDefault();
+          return;
+        }
+        closing = true;
+        try {
+          // 떠날 때 값을 확정하는 칸(설정의 숫자·글꼴)이 있으면 먼저 떠나 그 값도 함께 저장한다.
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          const saved = await saver.flush();
+          const others = await Promise.all([...closeFlushes.current].map((flush) => flush()));
+          if (saved && others.every(Boolean)) return;
+          event.preventDefault();
+          // 저장하지 못했으면 묻고, 그래도 닫기를 고르면 닫는다(연결 해제는 저장하지 못하면 그만둔다).
+          if (await ask({ kind: "close" })) await win.destroy();
+        } finally {
+          closing = false;
+        }
       });
       if (disposed) off();
       else unlisten = off;
