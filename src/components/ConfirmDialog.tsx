@@ -18,6 +18,8 @@ function text(request: ConfirmRequest): { title: string; detail: string; action:
       };
     case "deleteTheme":
       return { title: `'${request.name}' 테마를 삭제할까요?`, detail: "되돌릴 수 없습니다.", action: "삭제" };
+    case "resetSettings":
+      return { title: "설정을 기본값으로 다시 만들까요?", detail: "지금 settings.json의 내용이 지워집니다.", action: "다시 만들기" };
     case "disconnect":
       // 노트가 남고 다시 연결할 수 있어 위험색을 쓰지 않는다(design.md).
       return {

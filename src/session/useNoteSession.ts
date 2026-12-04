@@ -27,7 +27,8 @@ export type ConfirmRequest =
   | { kind: "purge"; name: string }
   | { kind: "empty"; count: number }
   | { kind: "disconnect" }
-  | { kind: "deleteTheme"; name: string };
+  | { kind: "deleteTheme"; name: string }
+  | { kind: "resetSettings" };
 
 export interface OpenDoc {
   node: TreeNode;

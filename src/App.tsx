@@ -11,6 +11,7 @@ import { connection } from "./connect";
 import { Editor } from "./editor/Editor";
 import { SettingsDialog, type SettingsGroup } from "./components/settings/SettingsDialog";
 import { ScreenPane } from "./components/settings/ScreenPane";
+import { SettingsBanner } from "./components/settings/SettingsBanner";
 import { TextPane } from "./components/settings/TextPane";
 import { ThemePane } from "./components/settings/ThemePane";
 import { useSettings } from "./settings/useSettings";
@@ -599,7 +600,24 @@ export default function App({ onDisconnected }: Props) {
         inert={settingsOpen}
       />
       {settingsOpen && (
-        <SettingsDialog group={settingsGroup} onGroupChange={setSettingsGroup} onClose={closeSettings}>
+        <SettingsDialog
+          group={settingsGroup}
+          onGroupChange={setSettingsGroup}
+          onClose={closeSettings}
+          banner={
+            look.broken && (
+              <SettingsBanner
+                onRebuild={async () => {
+                  // 다시 만들면 안내 줄이 사라지므로 포커스는 고른 묶음 줄로 간다.
+                  if ((await ask({ kind: "resetSettings" })) && (await look.rebuild())) {
+                    document.getElementById(`settings-tab-${settingsGroup}`)?.focus();
+                  }
+                }}
+                onOpenFile={() => void look.openSettingsFile()}
+              />
+            )
+          }
+        >
           {settingsGroup === "theme" && (
             <ThemePane look={look} ask={ask} disabled={look.broken} onSaveFailed={() => showToast("settingsSave")} />
           )}
