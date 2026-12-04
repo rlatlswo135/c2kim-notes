@@ -271,7 +271,7 @@ fn push_first(repo: &Repository, target: &Target, first: git2::Oid) -> io::Resul
 
 /// 커밋 하나(`commit`)를 원격 `main`에 올린다. 확인한 뒤 `main`이 다른 커밋을 가리키게 돼도 그 커밋만 간다:
 /// 이번만 쓰는 새 참조에 그 커밋을 박아 올리고 지운다. 이미 있는 참조는 덮거나 지우지 않는다. 강제로 덮어쓰지 않는다.
-/// 올리는 그 연결에서 원격 `main`이 `expected`(없으면 0)일 때만 바꾼다(`push_ref`). 올렸는데 임시 참조를 지우지 못했으면 따로 실패로 알린다.
+/// 올리는 그 연결에서 원격 `main`이 `expected`(없으면 0)일 때만 바꾼다(`push_ref`).
 fn push_pinned(repo: &Repository, target: &Target, commit: git2::Oid, expected: git2::Oid, label: &str) -> io::Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let pinned_name = loop {
@@ -283,8 +283,9 @@ fn push_pinned(repo: &Repository, target: &Target, commit: git2::Oid, expected: 
     };
     let mut pinned = repo.reference(&pinned_name, commit, false, "커밋 올리기").map_err(git_error)?;
     let pushed = push_ref(repo, target, &pinned_name, expected);
-    let cleaned = pinned.delete().map_err(|e| io::Error::other(format!("커밋을 올리고 임시 참조를 지우지 못했다: {}", e.message())));
-    pushed.and(cleaned)
+    // 임시 참조를 지우지 못해도 올린 결과는 그대로다(로컬에 이름 하나가 남을 뿐, 다음 올리기는 새 이름을 쓴다).
+    let _ = pinned.delete();
+    pushed
 }
 
 /// 합친 노트의 커밋 메시지.
@@ -315,9 +316,9 @@ pub fn commit_import(folder: &Path, files: &[String], target: &Target) -> io::Re
     // 되돌리는 데 필요한 것(인덱스와 그 자리의 원래 항목)은 `main`을 바꾸기 전에 모두 확보한다.
     let mut index = repo.index().map_err(git_error)?;
     for file in files {
-        let path = Path::new(file);
-        // 복사는 저장소가 아는 자리를 피한다(`tracked_paths`). 그래도 겹치면 커밋이 그 자리를 바꾸지 않게 멈춘다.
-        if parent_tree.get_path(path).is_ok() || index.get_path(path, 0).is_some() {
+        // 복사는 저장소가 아는 자리를 피한다(`tracked_paths`). 그래도 겹치면(같은 경로, 그 위 폴더 자리의 파일, 그 아래의 파일)
+        // 커밋이 그 자리를 바꾸지 않게 멈춘다.
+        if known_place(&parent_tree, &index, file)? {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "저장소가 이미 아는 자리에는 커밋하지 않는다"));
         }
     }
@@ -344,20 +345,45 @@ pub fn commit_import(folder: &Path, files: &[String], target: &Target) -> io::Re
     Ok(import)
 }
 
+/// `path`(또는 그 위 폴더 자리, 그 아래)가 `main` 트리나 인덱스에 이미 있는지.
+fn known_place(tree: &git2::Tree, index: &git2::Index, path: &str) -> io::Result<bool> {
+    let parts: Vec<&str> = path.split('/').collect();
+    for end in 1..=parts.len() {
+        let prefix = parts[..end].join("/");
+        match tree.get_path(Path::new(&prefix)) {
+            // 위 폴더 자리에 폴더가 있는 것은 괜찮다. 파일이 있거나, 이 경로 자체가 있으면 겹친다.
+            Ok(entry) if end == parts.len() || entry.kind() != Some(git2::ObjectType::Tree) => return Ok(true),
+            Ok(_) => {}
+            Err(e) if e.code() == git2::ErrorCode::NotFound => {}
+            Err(e) => return Err(git_error(e)),
+        }
+        if index.get_path(Path::new(&prefix), 0).is_some() {
+            return Ok(true);
+        }
+    }
+    let below = format!("{path}/");
+    Ok(index.iter().any(|entry| entry.path.starts_with(below.as_bytes())))
+}
+
 /// 노트 폴더의 저장소가 아는 파일(`main`의 트리와 인덱스, 폴더 기준 `/` 경로). 합치기가 이 자리를 피한다.
+/// `main`을 읽지 못하면 오류다(빈 목록으로 보지 않는다).
 pub fn tracked_paths(folder: &Path) -> io::Result<Vec<String>> {
     let repo = Repository::open(folder).map_err(git_error)?;
     let mut paths = Vec::new();
-    if let Ok(tree) = repo.head().and_then(|h| h.peel_to_tree()) {
-        tree.walk(git2::TreeWalkMode::PreOrder, |dir, entry| {
-            if entry.kind() != Some(git2::ObjectType::Tree) {
-                if let Ok(name) = entry.name() {
-                    paths.push(format!("{dir}{name}"));
-                }
+    let tree = repo.find_reference(MAIN).and_then(|r| r.peel_to_tree()).map_err(git_error)?;
+    let mut failed = false;
+    tree.walk(git2::TreeWalkMode::PreOrder, |dir, entry| {
+        if entry.kind() != Some(git2::ObjectType::Tree) {
+            match entry.name() {
+                Ok(name) => paths.push(format!("{dir}{name}")),
+                Err(_) => failed = true,
             }
-            git2::TreeWalkResult::Ok
-        })
-        .map_err(git_error)?;
+        }
+        git2::TreeWalkResult::Ok
+    })
+    .map_err(git_error)?;
+    if failed {
+        return Err(io::Error::other("저장소의 파일 이름이 글자가 아니다"));
     }
     for entry in repo.index().map_err(git_error)?.iter() {
         paths.push(String::from_utf8_lossy(&entry.path).into_owned());
@@ -383,13 +409,14 @@ fn index_entry(path: &str, id: git2::Oid, len: usize) -> git2::IndexEntry {
     }
 }
 
-/// 합친 노트의 커밋을 되돌린다: `main`이 아직 그 커밋이면 부모로(다른 커밋이면 건드리지 않는다), 인덱스에서는 그 파일들을 뺀다(커밋 전에 없던 자리).
-/// 파일은 `merge::undo`가 지운다. 하나라도 되돌리지 못하면 오류다.
+/// 합친 노트의 커밋을 되돌린다: `main`을 부모로, 인덱스에서는 그 파일들을 뺀다(커밋 전에 없던 자리). 파일은 `merge::undo`가 지운다.
+/// 그사이 `main`이 다른 커밋으로 옮겨졌으면(다른 작업) 되감거나 인덱스를 고치지 않고 오류다. 하나라도 되돌리지 못하면 오류다.
 pub fn undo_import(folder: &Path, import: &Import) -> io::Result<()> {
     let repo = Repository::open(folder).map_err(git_error)?;
-    if repo.refname_to_id(MAIN).ok() == Some(import.commit) {
-        repo.reference_matching(MAIN, import.parent, true, import.commit, "합친 노트 되돌리기").map_err(git_error)?;
+    if repo.refname_to_id(MAIN).map_err(git_error)? != import.commit {
+        return Err(io::Error::other("main이 그사이 바뀌어 되돌리지 않는다"));
     }
+    repo.reference_matching(MAIN, import.parent, true, import.commit, "합친 노트 되돌리기").map_err(git_error)?;
     let mut index = repo.index().map_err(git_error)?;
     for path in &import.files {
         match index.remove_path(Path::new(path)) {
@@ -861,6 +888,10 @@ mod tests {
         let before = repo.refname_to_id("refs/heads/main").unwrap();
         t.file("C2Kim Notes/octocat/vaults-test/메모.md", b"local");
         assert!(commit_import(&folder, &["메모.md".to_string()], &to).is_err());
+        // 파일 `메모.md`의 자리에 폴더를 두고 그 안의 파일을 커밋하려 해도 멈춘다(파일을 폴더로 바꾸지 않는다).
+        fs::remove_file(folder.join("메모.md")).unwrap();
+        t.file("C2Kim Notes/octocat/vaults-test/메모.md/새.md", b"n");
+        assert!(commit_import(&folder, &["메모.md/새.md".to_string()], &to).is_err());
         assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), before);
     }
 

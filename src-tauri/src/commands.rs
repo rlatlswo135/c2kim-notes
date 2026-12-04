@@ -63,6 +63,11 @@ impl CommandError {
     fn other(message: impl Into<String>) -> Self {
         CommandError { kind: "other", message: message.into() }
     }
+
+    /// 합치기가 실패했고 되돌리기까지 실패했다(저장소 폴더가 합치기 전과 같지 않을 수 있다). 화면은 다시 시도를 내지 않는다.
+    fn undo_failed() -> Self {
+        CommandError { kind: "undo", message: "노트를 합치지 못했고 되돌리지도 못했다".into() }
+    }
 }
 
 impl From<GithubError> for CommandError {
@@ -487,6 +492,7 @@ fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
 }
 
 /// 연결한 결과. `push_failed`: 합친 노트의 커밋을 GitHub에 올리지 못했다(연결은 됐다).
+/// 실패의 `kind`: `undo`면 합치기를 되돌리지도 못했다(준비한 저장소를 버렸다: 다시 시도하지 않고 취소 뒤 처음부터).
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Connected {
@@ -553,25 +559,26 @@ pub async fn connect_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, 
             Ok(Ok(merged)) => merged,
             Ok(Err(e)) if merge::UndoFailed::is(&e) => {
                 login.prepared = None;
-                return Err(CommandError::other("노트를 합치지 못했고 되돌리지도 못했다"));
+                return Err(CommandError::undo_failed());
             }
             _ => return Err(CommandError::other("노트를 합치지 못했다")),
         };
-        let undo = |login: &mut Login, merged: &Option<(merge::Copied, Option<repo::Import>)>| {
-            let Some((copied, import)) = merged else { return };
+        // 확정하지 못하면 합친 것을 되돌리고 `error`를 돌려준다. 되돌리지 못하면 준비한 저장소를 버리고 되돌리기 실패를 알린다.
+        let undo = |login: &mut Login, merged: &Option<(merge::Copied, Option<repo::Import>)>, error: CommandError| {
+            let Some((copied, import)) = merged else { return error };
             let reverted = import.as_ref().map_or(Ok(()), |import| repo::undo_import(&prepared.folder, import));
-            if reverted.and(merge::undo(copied)).is_err() {
-                login.prepared = None;
+            if reverted.and(merge::undo(copied)).is_ok() {
+                return error;
             }
+            login.prepared = None;
+            CommandError::undo_failed()
         };
         // 확정: 차례를 확인하고, 키체인 → 연결 정보 → 노트 폴더 순서. 취소·로그아웃과 엇갈리지 않는다.
         if login.attempt != attempt {
-            undo(&mut login, &merged);
-            return Err(CommandError::other("취소된 로그인"));
+            return Err(undo(&mut login, &merged, CommandError::other("취소된 로그인")));
         }
         if let Err(e) = save_connection(&connect.dirs, &prepared, &token) {
-            undo(&mut login, &merged);
-            return Err(e);
+            return Err(undo(&mut login, &merged, e));
         }
         *login = Login { attempt: login.attempt + 1, ..Login::default() };
         vault.set(Some(Root { path: prepared.folder.clone(), create: false, login: Some(prepared.login.clone()) }));

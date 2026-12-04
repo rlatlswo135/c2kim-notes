@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
+  ConnectError,
   PrepareError,
   type Connection,
   type ConnectionInfo,
@@ -25,7 +26,13 @@ export const tauriConnection: Connection = {
       throw new PrepareError((e as { kind?: string } | null)?.kind === "public" ? "public" : "other");
     }
   },
-  connect: (attempt, merge) => invoke<{ pushFailed: boolean }>("connect_repo", { attempt, merge }),
+  async connect(attempt, merge) {
+    try {
+      return await invoke<{ pushFailed: boolean }>("connect_repo", { attempt, merge });
+    } catch (e) {
+      throw new ConnectError((e as { kind?: string } | null)?.kind === "undo" ? "undo" : "other");
+    }
+  },
   logout: () => invoke("logout"),
   openRepoPage: () => invoke("open_repo_page"),
   openNotesFolder: () => invoke("open_notes_folder"),

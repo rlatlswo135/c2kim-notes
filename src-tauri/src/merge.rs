@@ -59,7 +59,7 @@ pub fn count_notes(root: &Path) -> io::Result<usize> {
             let file_type = entry.file_type()?;
             if file_type.is_dir() {
                 n += count(&entry.path(), false)?;
-            } else if file_type.is_file() && note_stem(&name).is_some() && !(top && is_untouched_welcome(&name, &entry.path())) {
+            } else if file_type.is_file() && note_stem(&name).is_some() && !(top && is_untouched_welcome(&name, &entry.path())?) {
                 n += 1;
             }
         }
@@ -73,10 +73,12 @@ pub fn count_notes(root: &Path) -> io::Result<usize> {
 }
 
 /// 노트 폴더 맨 위의 앱이 넣은 그대로(이름은 NFC·대소문자 무시, 내용은 처음 그대로)의 `시작하기.md`인지.
-fn is_untouched_welcome(name: &str, path: &Path) -> bool {
-    same_name_key(name) == same_name_key(WELCOME_NAME)
-        && fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
-        && fs::read(path).is_ok_and(|bytes| bytes == WELCOME_TEXT.as_bytes())
+/// 읽지 못하면 '다른 내용'으로 보지 않고 오류다(노트 수와 합치기 갈래가 읽지 못한 것으로 바뀌지 않게).
+fn is_untouched_welcome(name: &str, path: &Path) -> io::Result<bool> {
+    if same_name_key(name) != same_name_key(WELCOME_NAME) || !fs::symlink_metadata(path)?.is_file() {
+        return Ok(false);
+    }
+    Ok(fs::read(path)? == WELCOME_TEXT.as_bytes())
 }
 
 /**
@@ -91,16 +93,17 @@ fn is_untouched_welcome(name: &str, path: &Path) -> bool {
  *   두 폴더가 같으면 아무것도 하지 않는다.
  */
 pub fn copy_into(src: &Path, dst: &Path, tracked: &[String]) -> io::Result<Copied> {
-    let mut ctx = Ctx { copied: Copied::default(), tracked: HashSet::new() };
+    let mut ctx = Ctx { copied: Copied::default(), tracked_files: HashSet::new(), tracked_dirs: HashSet::new() };
     if fs::canonicalize(src)? == fs::canonicalize(dst)? {
         return Ok(ctx.copied);
     }
     for path in tracked {
+        let parts: Vec<String> = path.split('/').map(same_name_key).collect();
         let mut dir = String::new();
-        for part in path.split('/') {
-            let key = same_name_key(part);
-            ctx.tracked.insert((dir.clone(), key.clone()));
-            dir = if dir.is_empty() { key } else { format!("{dir}/{key}") };
+        for (i, key) in parts.iter().enumerate() {
+            let set = if i + 1 == parts.len() { &mut ctx.tracked_files } else { &mut ctx.tracked_dirs };
+            set.insert((dir.clone(), key.clone()));
+            dir = if dir.is_empty() { key.clone() } else { format!("{dir}/{key}") };
         }
     }
     match ctx.copy_root(src, dst) {
@@ -123,7 +126,7 @@ pub fn undo(copied: &Copied) -> io::Result<()> {
                 other => other,
             },
             Ok(_) => fs::remove_file(path),
-            Err(_) => Ok(()),
+            Err(e) => Err(e),
         };
         if let Err(e) = removed {
             if e.kind() != io::ErrorKind::NotFound {
@@ -142,14 +145,15 @@ enum Kind {
 
 struct Ctx {
     copied: Copied,
-    /// 저장소가 아는 이름: (NFC·소문자로 맞춘 폴더 경로, 이름).
-    tracked: HashSet<(String, String)>,
+    /// 저장소가 아는 파일과 폴더(그 아래 파일이 있는 것): (NFC·소문자로 맞춘 폴더 경로, 이름).
+    tracked_files: HashSet<(String, String)>,
+    tracked_dirs: HashSet<(String, String)>,
 }
 
 impl Ctx {
     fn copy_root(&mut self, src: &Path, dst: &Path) -> io::Result<()> {
         for (name, path, kind) in visible_entries(src, true)? {
-            if is_untouched_welcome(&name, &path) {
+            if is_untouched_welcome(&name, &path)? {
                 continue;
             }
             if name == SETTINGS_DIR {
@@ -171,11 +175,13 @@ impl Ctx {
         let existing = self.find_same_name(dst_dir, name)?;
         let existing_meta = existing.as_ref().map(|n| fs::symlink_metadata(dst_dir.join(n))).transpose()?;
         let tracked = self.is_tracked(rel, name);
+        let tracked_file = self.tracked_files.contains(&self.key(rel, name));
         match kind {
             Kind::Dir => {
                 let into = match (&existing, &existing_meta) {
                     // 같은 이름의 폴더면 그 안에 합친다(이름은 저장소 쪽 그대로). 그 안의 이름도 하나씩 다시 본다.
-                    (Some(found), Some(meta)) if meta.is_dir() => found.to_string_lossy().into_owned(),
+                    // 저장소가 그 이름을 파일로 알면(작업 폴더에서 지우고 폴더를 둠) 합치지 않는다: 커밋이 그 파일을 폴더로 바꾸게 된다.
+                    (Some(found), Some(meta)) if meta.is_dir() && !tracked_file => found.to_string_lossy().into_owned(),
                     (None, _) if !tracked => self.create_dir(dst_dir, name)?,
                     _ => self.create_numbered_dir(dst_dir, rel, name)?,
                 };
@@ -189,7 +195,9 @@ impl Ctx {
             Kind::File => {
                 let target = match (&existing, &existing_meta) {
                     (None, _) if !tracked => name.to_string(),
-                    (Some(found), Some(meta)) if meta.is_file() && same_content(src, &dst_dir.join(found))? => return Ok(()),
+                    (Some(found), Some(meta)) if meta.is_file() && !self.tracked_dirs.contains(&self.key(rel, name)) && same_content(src, &dst_dir.join(found))? => {
+                        return Ok(());
+                    }
                     _ => self.free_numbered_name(dst_dir, rel, name)?,
                 };
                 match self.copy_file(src, &dst_dir.join(&target)) {
@@ -285,10 +293,15 @@ impl Ctx {
         Ok(None)
     }
 
-    /// 저장소(`main`의 트리나 인덱스)가 `rel` 폴더의 `name`을 아는지(그 아래 파일이 있는 폴더 이름 포함).
+    /// 저장소(`main`의 트리나 인덱스)가 `rel` 폴더의 `name`을 아는지(파일이든, 그 아래 파일이 있는 폴더든).
     fn is_tracked(&self, rel: &str, name: &str) -> bool {
+        let key = self.key(rel, name);
+        self.tracked_files.contains(&key) || self.tracked_dirs.contains(&key)
+    }
+
+    fn key(&self, rel: &str, name: &str) -> (String, String) {
         let dir = rel.split('/').filter(|p| !p.is_empty()).map(same_name_key).collect::<Vec<_>>().join("/");
-        self.tracked.contains(&(dir, same_name_key(name)))
+        (dir, same_name_key(name))
     }
 }
 
@@ -480,6 +493,13 @@ mod tests {
         files.sort();
         assert_eq!(files, ["메모 2.md", "일상/장보기 2.md", "자료 2/a.md"]);
         assert!(!repo.join("메모.md").exists() && !repo.join("자료").exists());
+
+        // 저장소가 파일로 아는 이름의 폴더가 작업 폴더에 있으면 그 폴더에 합치지 않는다.
+        let t2 = TempDir::new();
+        t2.file("local/자료/새.md", b"n");
+        t2.file("repo/자료/있던.md", b"o");
+        let (local, repo) = (t2.path().join("local"), t2.path().join("repo"));
+        assert_eq!(copy_into(&local, &repo, &["자료".to_string()]).unwrap().files, ["자료 2/새.md"]);
     }
 
     #[test]

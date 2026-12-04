@@ -1,7 +1,7 @@
 import { memoryStore, type MemoryFolder } from "../store";
 import { baseName, isHidden, isSameName, joinPath, noteStem, parentDir } from "../store/rules";
 import { SEED_FILES } from "../store/seed";
-import { PrepareError, type Connection, type Poll, type PreparedRepo } from "./types";
+import { ConnectError, PrepareError, type Connection, type Poll, type PreparedRepo } from "./types";
 
 /** 가짜 GitHub가 승인(또는 실패)하기까지 걸리는 시간. */
 const APPROVE_MS = 2000;
@@ -91,10 +91,10 @@ export function createFakeConnection(params: URLSearchParams): Connection {
       };
     },
     async connect(asked, merge) {
-      if (asked !== attempt || prepared !== asked || !repoFolder) throw new Error("준비한 저장소가 없다");
+      if (asked !== attempt || prepared !== asked || !repoFolder) throw new ConnectError("other");
       if (folder !== REPO_FOLDER && memoryStore) {
         await new Promise((r) => setTimeout(r, MERGE_MS));
-        if (merge && failMerge) throw new Error("합치기 실패(?merge=fail)");
+        if (merge && failMerge) throw new ConnectError("other");
         const local = memoryStore.folder();
         const next = merge && countNotes(local) > 0 ? mergeInto(local, repoFolder) : repoFolder;
         memoryStore.useFolder(next);

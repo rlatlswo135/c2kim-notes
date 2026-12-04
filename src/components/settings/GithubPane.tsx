@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { FolderChange } from "../../Root";
-import { connection, type ConnectionInfo } from "../../connect";
+import { connection, ConnectError, type ConnectionInfo } from "../../connect";
 import { useGithubLogin } from "../../connect/useGithubLogin";
 import type { ConfirmRequest, ToastKind } from "../../session/useNoteSession";
 import { FailedLine, GithubFlow, REPO_NAME, WaitLine } from "../GithubFlow";
@@ -11,7 +11,8 @@ import { MergeDialog, type MergeChoice } from "./MergeDialog";
 type Merge =
   | { kind: "ask"; attempt: number; count: number }
   | { kind: "merging"; merge: boolean }
-  | { kind: "failed"; attempt: number };
+  /** `retry`가 false면 합친 것을 되돌리지도 못해 같은 로그인으로 다시 할 수 없다(`취소`만). */
+  | { kind: "failed"; attempt: number; retry: boolean };
 
 interface Props {
   ask: (request: ConfirmRequest) => Promise<boolean>;
@@ -76,10 +77,11 @@ export function GithubPane({ ask, showToast, settleNotes, leaveFolder, stayInFol
         let result: { pushFailed: boolean };
         try {
           result = await connection.connect(attempt, withMerge);
-        } catch {
+        } catch (e) {
           stayInFolder();
           if (!alive()) return;
-          if (withMerge) setMerge({ kind: "failed", attempt });
+          const undone = !(e instanceof ConnectError && e.kind === "undo");
+          if (withMerge || !undone) setMerge({ kind: "failed", attempt, retry: undone });
           else {
             setMerge(null);
             failRef.current("repo", attempt);
@@ -143,12 +145,6 @@ export function GithubPane({ ask, showToast, settleNotes, leaveFolder, stayInFol
     connectRef.current.focus();
   });
 
-  /** `GitHub로 연결`: 진행 중인 목록 작업이 끝난 뒤 로그인을 시작한다(준비가 그 결과까지 센다). */
-  async function startConnect() {
-    await settleNotes();
-    void login.connect();
-  }
-
   async function logout() {
     if (!(await ask({ kind: "logout" }))) {
       // 취소하면 `로그아웃`으로 돌아간다.
@@ -175,7 +171,13 @@ export function GithubPane({ ask, showToast, settleNotes, leaveFolder, stayInFol
     let flow: ReactNode;
     if (merge?.kind === "merging") flow = <WaitLine text={merge.merge ? "노트를 합치는 중…" : "노트 저장소를 준비하는 중…"} />;
     else if (merge?.kind === "failed")
-      flow = <FailedLine text="노트를 합치지 못했습니다." onRetry={() => run(merge.attempt, true, alive())} onCancel={login.cancel} />;
+      flow = (
+        <FailedLine
+          text="노트를 합치지 못했습니다."
+          onRetry={merge.retry ? () => run(merge.attempt, true, alive()) : undefined}
+          onCancel={login.cancel}
+        />
+      );
     else if (login.link.step !== "idle")
       flow = (
         <GithubFlow
@@ -223,7 +225,7 @@ export function GithubPane({ ask, showToast, settleNotes, leaveFolder, stayInFol
           <Fact name="노트 폴더" value={info.folder} action={<FinderButton onClick={() => open(connection.openNotesFolder)} />} />
         </ul>
         <div className="set-actions">
-          <button type="button" className="btn btn--primary" ref={connectRef} onClick={() => void startConnect()}>
+          <button type="button" className="btn btn--primary" ref={connectRef} onClick={() => void login.connect(settleNotes)}>
             GitHub로 연결
           </button>
         </div>

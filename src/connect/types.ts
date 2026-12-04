@@ -45,6 +45,13 @@ export class PrepareError extends Error {
   }
 }
 
+/** 연결(합치기) 실패. `undo`: 합친 것을 되돌리지도 못했다(준비한 저장소를 버렸다: 다시 시도하지 않고 취소 뒤 처음부터). */
+export class ConnectError extends Error {
+  constructor(readonly kind: "undo" | "other") {
+    super(kind);
+  }
+}
+
 /** 첫 실행 안내와 설정 창의 연결. 실제 앱은 Rust 명령, 브라우저 모드는 가짜 GitHub. */
 export interface Connection {
   status(): Promise<ConnectionMode>;
@@ -63,7 +70,7 @@ export interface Connection {
   prepare(attempt: number): Promise<PreparedRepo>;
   /**
    * 준비한 저장소로 연결한다. `merge`면 지금 노트 폴더의 노트를 저장소에 합친 뒤 연결하고 그 커밋을 올린다.
-   * 합치기·연결이 실패하면 저장소 폴더를 되돌리고 던진다(로그인은 그대로라 다시 시도할 수 있다).
+   * 합치기·연결이 실패하면 저장소 폴더를 되돌리고 `ConnectError`를 던진다(로그인은 그대로라 다시 시도할 수 있다. 되돌리지 못했으면 `undo`).
    * `pushFailed`: 연결은 됐지만 합친 노트를 GitHub에 올리지 못했다.
    */
   connect(attempt: number, merge: boolean): Promise<{ pushFailed: boolean }>;

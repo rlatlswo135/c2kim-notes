@@ -104,11 +104,18 @@ export function useGithubLogin(onPrepared: OnPrepared, onCancel?: () => void) {
     [prepare],
   );
 
-  /** `GitHub로 연결`·`다시 시도`(로그인 실패): 새 코드로 처음부터. */
-  const connect = useCallback(async () => {
+  /**
+   * `GitHub로 연결`·`다시 시도`(로그인 실패): 새 코드로 처음부터. `before`가 있으면 그것이 끝난 뒤에 코드를 받는다(그동안도 이 차례라
+   * 취소·새 시작·화면이 사라지면 코드를 받지 않는다).
+   */
+  const connect = useCallback(async (before?: () => Promise<void>) => {
     const mine = ++turn.current;
     setCopied(false);
     setLink({ step: "requesting" });
+    if (before) {
+      await before();
+      if (turn.current !== mine) return;
+    }
     let code: LoginCode;
     try {
       code = await connection.startLogin();

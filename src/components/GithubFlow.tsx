@@ -74,8 +74,8 @@ export function WaitLine({ text }: { text: string }) {
   );
 }
 
-/** 실패: 경고 아이콘과 문구, 그 아래 `다시 시도`·`취소`. */
-export function FailedLine({ text, onRetry, onCancel }: { text: string; onRetry: () => void; onCancel: () => void }) {
+/** 실패: 경고 아이콘과 문구, 그 아래 `다시 시도`·`취소`(다시 할 수 없으면 `취소`만). */
+export function FailedLine({ text, onRetry, onCancel }: { text: string; onRetry?: () => void; onCancel: () => void }) {
   return (
     <>
       <p className="ob-alert" role="alert">
@@ -83,9 +83,11 @@ export function FailedLine({ text, onRetry, onCancel }: { text: string; onRetry:
         <span>{text}</span>
       </p>
       <div className="ob-actions">
-        <button type="button" className="btn btn--primary" onClick={onRetry}>
-          다시 시도
-        </button>
+        {onRetry && (
+          <button type="button" className="btn btn--primary" onClick={onRetry}>
+            다시 시도
+          </button>
+        )}
         <button type="button" className="btn" onClick={onCancel}>
           취소
         </button>
