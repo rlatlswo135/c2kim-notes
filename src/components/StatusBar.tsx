@@ -12,6 +12,8 @@ const SAVE_TEXT: Record<SaveStatus, string> = {
 
 interface Props {
   sideOpen: boolean;
+  /** 목록이 오른쪽이면 접기 버튼이 오른쪽 끝(목록 바로 아래)으로 간다. */
+  sidePosition: "left" | "right";
   onToggleSide: () => void;
   /** 열린 노트의 상대 경로. 없으면 경로와 저장 상태를 비운다. */
   notePath: string | null;
@@ -25,22 +27,26 @@ interface Props {
 }
 
 export function StatusBar(props: Props) {
-  const { sideOpen, onToggleSide, notePath, noteName, saveStatus, settingsOpen, onOpenSettings, settingsButtonRef, inert } = props;
+  const { sideOpen, sidePosition, onToggleSide, notePath, noteName, saveStatus, settingsOpen, onOpenSettings, settingsButtonRef, inert } = props;
   const label = sideOpen ? "노트 목록 접기" : "노트 목록 펴기";
   const dirs = notePath ? notePath.split("/").slice(0, -1) : [];
   const fullPath = noteName ? [...dirs, noteName].join(" / ") : "";
+  const toggle = (
+    <button
+      type="button"
+      className="btn btn--icon"
+      aria-expanded={sideOpen}
+      aria-label={label}
+      title={`${label} ${shortcutLabel("\\")}`}
+      onClick={onToggleSide}
+    >
+      <SidebarIcon side={sidePosition} />
+    </button>
+  );
+  // 순서: 목록 왼쪽이면 접기 | 경로 … 저장 상태 | 설정, 오른쪽이면 경로 … 저장 상태 | 설정 | 접기.
   return (
     <footer className="statusbar" inert={inert}>
-      <button
-        type="button"
-        className="btn btn--icon"
-        aria-expanded={sideOpen}
-        aria-label={label}
-        title={`${label} ${shortcutLabel("\\")}`}
-        onClick={onToggleSide}
-      >
-        <SidebarIcon />
-      </button>
+      {sidePosition === "left" && toggle}
       {noteName && (
         <span className="path" title={fullPath}>
           {dirs.length > 0 && <span className="path-dir">{dirs.join(" / ")} /</span>}
@@ -62,6 +68,7 @@ export function StatusBar(props: Props) {
       >
         <GearIcon />
       </button>
+      {sidePosition === "right" && toggle}
     </footer>
   );
 }

@@ -8,6 +8,11 @@ body { overflow: hidden; }
 .app { position: relative; display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) var(--statusbar-h); height: 100dvh; overflow: hidden; background: var(--color-bg); color: var(--color-text); font-family: var(--font-body); font-weight: var(--weight-normal); font-size: var(--text-sm); scrollbar-color: var(--color-text-3) var(--color-bg); }
 .app[data-side="closed"] { grid-template-columns: minmax(0, 1fr); }
 .app[data-side="closed"] .side { display: none; }
+/* 노트 목록이 오른쪽(설정 `화면`의 배치): 격자 순서만 바뀐다. 경계선·너비 손잡이·접기 버튼이 목록 쪽으로 간다 */
+.app[data-side-pos="right"] { grid-template-columns: minmax(0, 1fr) var(--side-w); }
+.app[data-side-pos="right"][data-side="closed"] { grid-template-columns: minmax(0, 1fr); }
+.app[data-side-pos="right"] .side { grid-column: 2; grid-row: 1; border-inline-end: 0; border-inline-start: var(--border-width) solid var(--color-border); }
+.app[data-side-pos="right"] .page { grid-column: 1; grid-row: 1; }
 .app ::selection { background: var(--color-accent-soft); color: var(--color-text); }
 
 /* 버튼 */
@@ -48,6 +53,7 @@ body { overflow: hidden; }
 .side-resizer:hover::after, .side-resizer.is-active::after { background: var(--color-accent); }
 .side-resizer:focus { outline: none; }
 .side-resizer:focus-visible::after { background: var(--color-focus); }
+.app[data-side-pos="right"] .side-resizer { inset-inline: auto calc(var(--side-w) - var(--space-1) - var(--border-width)); }
 
 /* 편집 영역 */
 .page { min-width: 0; min-height: 0; overflow-y: auto; background: var(--color-surface); color: var(--color-text); scrollbar-color: var(--color-text-3) var(--color-surface); }
@@ -64,6 +70,7 @@ body { overflow: hidden; }
 .path-name { flex: 0 2 auto; min-width: var(--space-8); overflow: hidden; text-overflow: ellipsis; color: var(--color-text); }
 .status { flex: none; margin-inline-start: auto; padding-inline-start: var(--space-4); color: var(--color-text-2); white-space: nowrap; }
 .status--danger { color: var(--color-danger); font-weight: var(--weight-medium); }
+.app[data-side-pos="right"] .statusbar { padding-inline: var(--space-4) var(--space-1); }
 /* 오른쪽 끝의 설정 버튼(저장 상태의 오른쪽). 창이 열려 있는 동안 눌린 모양 */
 .statusbar .status { padding-inline-end: var(--space-2); }
 .statusbar .btn--icon[aria-haspopup][aria-expanded="true"] { background: var(--color-bg-2); color: var(--color-text); }
@@ -71,7 +78,8 @@ body { overflow: hidden; }
 /* 좁은 창(48rem 미만): 목록과 편집 영역을 한 번에 하나만 보여 준다 */
 @media (max-width: 48rem) {
   .app { --editor-pad-x: var(--space-4); grid-template-columns: minmax(0, 1fr); }
-  .side { border-inline-end: 0; }
+  .side, .app[data-side-pos="right"] .side { grid-column: 1; border-inline: 0; }
+  .app[data-side-pos="right"] { grid-template-columns: minmax(0, 1fr); }
   .app[data-side="open"] .page, .side-resizer { display: none; }
 }
 

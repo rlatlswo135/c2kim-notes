@@ -11,10 +11,14 @@ interface Props {
   onChange: (width: number) => void;
   /** 두 번 클릭: 기본 너비로. */
   onReset: () => void;
+  /** 목록이 있는 쪽. 오른쪽이면 왼쪽으로 끌거나 `←`를 누를 때 목록이 넓어진다. */
+  side: "left" | "right";
 }
 
 /** 목록과 편집 영역의 경계 위 손잡이. 끌거나 ←→·Home·End로 목록 너비를 바꾼다. */
-export function SideResizer({ width, min, max, onChange, onReset }: Props) {
+export function SideResizer({ width, min, max, onChange, onReset, side }: Props) {
+  /** 오른쪽으로 끌 때 목록 너비가 느는 방향(목록이 오른쪽이면 줄어든다). */
+  const dir = side === "left" ? 1 : -1;
   const start = useRef<{ x: number; width: number } | null>(null);
   const [active, setActive] = useState(false);
   const clamp = (w: number) => Math.round(Math.min(max, Math.max(min, w)));
@@ -30,7 +34,7 @@ export function SideResizer({ width, min, max, onChange, onReset }: Props) {
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
     if (!start.current) return;
-    onChange(clamp(start.current.width + e.clientX - start.current.x));
+    onChange(clamp(start.current.width + dir * (e.clientX - start.current.x)));
   }
 
   function end() {
@@ -39,7 +43,7 @@ export function SideResizer({ width, min, max, onChange, onReset }: Props) {
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    const next = { ArrowLeft: width - KEY_STEP, ArrowRight: width + KEY_STEP, Home: min, End: max }[e.key];
+    const next = { ArrowLeft: width - dir * KEY_STEP, ArrowRight: width + dir * KEY_STEP, Home: min, End: max }[e.key];
     if (next === undefined) return;
     e.preventDefault();
     onChange(clamp(next));

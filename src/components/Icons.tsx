@@ -6,11 +6,12 @@ export function ChevronIcon() {
   );
 }
 
-export function SidebarIcon() {
+/** 목록 접기 아이콘. 세로선은 목록이 있는 쪽이다. */
+export function SidebarIcon({ side = "left" }: { side?: "left" | "right" }) {
   return (
     <svg className="ico" viewBox="0 0 16 16" aria-hidden="true">
       <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M6 3v10" stroke="currentColor" strokeWidth="1.5" />
+      <path d={side === "left" ? "M6 3v10" : "M10 3v10"} stroke="currentColor" strokeWidth="1.5" />
     </svg>
   );
 }

@@ -563,6 +563,7 @@ export default function App({ onDisconnected }: Props) {
           max={sideMax}
           onChange={changeSideWidth}
           onReset={() => changeSideWidth(SIDE_WIDTH.default)}
+          side={look.settings.sidePosition}
         />
       )}
       <main className="page" inert={settingsOpen}>
@@ -587,6 +588,7 @@ export default function App({ onDisconnected }: Props) {
       </main>
       <StatusBar
         sideOpen={sideOpen}
+        sidePosition={look.settings.sidePosition}
         onToggleSide={toggleSide}
         notePath={doc?.node.path ?? null}
         noteName={doc?.node.name ?? null}
