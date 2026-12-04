@@ -30,6 +30,8 @@ pub fn run() {
             commands::create_folder,
             commands::rename_entry,
             commands::move_entry,
+            commands::purge_entry,
+            commands::empty_trash,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

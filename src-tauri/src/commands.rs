@@ -69,3 +69,13 @@ pub async fn rename_entry(root: State<'_, VaultRoot>, path: String, name: String
 pub async fn move_entry(root: State<'_, VaultRoot>, path: String, dir: String) -> CommandResult<String> {
     vault::move_entry(&root.0, &path, &dir).map_err(CommandError::from)
 }
+
+#[tauri::command]
+pub async fn purge_entry(root: State<'_, VaultRoot>, name: String) -> CommandResult<()> {
+    vault::purge_entry(&root.0, &name).map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn empty_trash(root: State<'_, VaultRoot>) -> CommandResult<()> {
+    vault::empty_trash(&root.0).map_err(CommandError::from)
+}

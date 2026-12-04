@@ -381,6 +381,57 @@ pub fn move_entry(root: &Path, rel: &str, dest_dir: &str) -> io::Result<String> 
     Ok(join_rel(dest_dir, &file_name))
 }
 
+/// 휴지통: 보관 폴더 맨 위의 `.trash`. `.`으로 시작해 목록·이름 바꾸기·이동 어디에도 보이거나 닿지 않으므로
+/// 휴지통 안은 아래의 휴지통 함수만 다룬다. 휴지통 항목의 경로는 `.trash` 기준이다.
+const TRASH_DIR: &str = ".trash";
+
+/// 휴지통 폴더. 아직 없으면 None. 폴더가 아니거나 링크면 오류다(그 안을 옮기거나 지우지 않는다).
+fn trash_dir(root: &Path) -> io::Result<Option<PathBuf>> {
+    let path = root.join(TRASH_DIR);
+    match fs::symlink_metadata(&path) {
+        Ok(meta) if meta.is_dir() => Ok(Some(path)),
+        Ok(_) => Err(io::Error::other("휴지통이 폴더가 아니거나 링크다")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// 휴지통 바로 아래 항목(`name`은 `.`으로 시작하지 않는 한 조각)의 실제 경로. 그 밖의 경로는 거절한다.
+fn trash_item(root: &Path, name: &str) -> io::Result<PathBuf> {
+    let mut parts = Path::new(name).components();
+    let single = matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none();
+    if !single || name.contains('/') || name.starts_with('.') {
+        return Err(invalid_path());
+    }
+    let dir = trash_dir(root)?.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    let path = dir.join(name);
+    fs::symlink_metadata(&path)?;
+    Ok(path)
+}
+
+/// 휴지통 바로 아래 항목 하나를 영구히 지운다. 폴더는 안의 것과 함께, 링크는 따라가지 않고 링크만 지운다.
+pub fn purge_entry(root: &Path, name: &str) -> io::Result<()> {
+    remove_any(&trash_item(root, name)?)
+}
+
+/// 휴지통 안을 모두 지운다(숨김 파일·노트가 아닌 파일까지). `.trash` 폴더는 남긴다.
+/// 하나를 지우지 못해도 나머지는 지우고 첫 오류를 돌려준다. 남은 것은 휴지통에 그대로 보인다.
+pub fn empty_trash(root: &Path) -> io::Result<()> {
+    let Some(dir) = trash_dir(root)? else { return Ok(()) };
+    let mut first_error = None;
+    for entry in fs::read_dir(&dir)? {
+        if let Err(e) = entry.and_then(|e| remove_any(&e.path())) {
+            first_error.get_or_insert(e);
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+/// 폴더면 안의 것과 함께, 그 밖(파일·링크)은 그것만 지운다. 링크를 따라가지 않는다.
+fn remove_any(path: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(path)?.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
+}
+
 /// `src`를 `dst`로 옮기되 `dst`에 무엇이 있으면 덮어쓰지 않고 `AlreadyExists`다. 이름을 미리 비교한 뒤에
 /// 앱 밖에서 같은 이름이 생겨도 덮어쓰지 않게, 마지막 파일 작업 자체가 운영체제의 '덮어쓰지 않는 이름 바꾸기'다
 /// (macOS `renamex_np(RENAME_EXCL)`, Linux `renameat2(RENAME_NOREPLACE)`, Windows `MoveFileExW` 덮어쓰기 없음).
@@ -1082,6 +1133,88 @@ mod file_tests {
         assert_eq!(move_entry(&root, "링크 폴더", "일상").unwrap_err().kind(), io::ErrorKind::InvalidInput);
         assert_eq!(move_entry(&root, "링크.md", "일상").unwrap_err().kind(), io::ErrorKind::InvalidInput);
         assert_eq!(fs::read(t.path().join("밖.md")).unwrap(), b"secret");
+    }
+
+    #[test]
+    fn purge_refuses_anything_but_a_name_directly_under_the_trash() {
+        let t = TempDir::new();
+        t.file(".trash/메모.md", b"memo");
+        t.file(".trash/폴더/안.md", b"in");
+        t.file("밖.md", b"outside");
+        t.file("폴더/안.md", b"vault");
+        for name in ["", ".", "..", "../밖.md", "/밖.md", "폴더/안.md", "폴더/", ".trash", "../폴더", "없음.md"] {
+            assert!(purge_entry(t.path(), name).is_err(), "{name}");
+        }
+        assert_eq!(fs::read(t.path().join(".trash/메모.md")).unwrap(), b"memo");
+        assert_eq!(fs::read(t.path().join(".trash/폴더/안.md")).unwrap(), b"in");
+        assert_eq!(fs::read(t.path().join("밖.md")).unwrap(), b"outside");
+        assert_eq!(fs::read(t.path().join("폴더/안.md")).unwrap(), b"vault");
+    }
+
+    #[test]
+    fn purge_removes_one_trash_item_with_its_contents() {
+        let t = TempDir::new();
+        t.file(".trash/메모.md", b"memo");
+        t.file(".trash/폴더/안.md", b"in");
+        t.file(".trash/폴더/그림.png", b"png");
+        t.file("폴더/안.md", b"vault");
+        purge_entry(t.path(), "폴더").unwrap();
+        purge_entry(t.path(), "메모.md").unwrap();
+        assert!(fs::read_dir(t.path().join(".trash")).unwrap().next().is_none());
+        assert_eq!(fs::read(t.path().join("폴더/안.md")).unwrap(), b"vault");
+    }
+
+    #[test]
+    fn empty_trash_removes_hidden_and_non_note_files_and_nothing_else() {
+        let t = TempDir::new();
+        // 휴지통이 없으면 비울 것도 없다.
+        empty_trash(t.path()).unwrap();
+        t.file(".trash/메모.md", b"memo");
+        t.file(".trash/.DS_Store", b"x");
+        t.file(".trash/그림.png", b"png");
+        t.file(".trash/폴더/.숨김", b"h");
+        t.file("시작하기.md", b"keep");
+        t.file(".git/config", b"keep");
+        empty_trash(t.path()).unwrap();
+        assert!(fs::read_dir(t.path().join(".trash")).unwrap().next().is_none());
+        assert_eq!(fs::read(t.path().join("시작하기.md")).unwrap(), b"keep");
+        assert_eq!(fs::read(t.path().join(".git/config")).unwrap(), b"keep");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn trash_links_are_removed_without_following_them() {
+        let t = TempDir::new();
+        let root = t.path().join("vault");
+        t.file("밖/소중함.md", b"keep");
+        fs::create_dir_all(root.join(".trash/폴더")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("밖"), root.join(".trash/링크")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("밖"), root.join(".trash/폴더/링크")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("밖"), root.join(".trash/또 링크")).unwrap();
+        purge_entry(&root, "링크").unwrap();
+        purge_entry(&root, "폴더").unwrap();
+        empty_trash(&root).unwrap();
+        assert!(fs::read_dir(root.join(".trash")).unwrap().next().is_none());
+        assert_eq!(fs::read(t.path().join("밖/소중함.md")).unwrap(), b"keep");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn trash_that_is_a_link_or_a_file_is_refused_and_nothing_is_removed() {
+        let t = TempDir::new();
+        let root = t.path().join("vault");
+        t.file("밖/메모.md", b"keep");
+        fs::create_dir_all(&root).unwrap();
+        std::os::unix::fs::symlink(t.path().join("밖"), root.join(".trash")).unwrap();
+        assert!(purge_entry(&root, "메모.md").is_err());
+        assert!(empty_trash(&root).is_err());
+        assert_eq!(fs::read(t.path().join("밖/메모.md")).unwrap(), b"keep");
+
+        let t = TempDir::new();
+        t.file(".trash", b"file");
+        assert!(purge_entry(t.path(), "x.md").is_err());
+        assert!(empty_trash(t.path()).is_err());
+        assert_eq!(fs::read(t.path().join(".trash")).unwrap(), b"file");
     }
 
     #[test]
