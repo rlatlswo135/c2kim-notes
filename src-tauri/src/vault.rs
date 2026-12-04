@@ -14,7 +14,7 @@ C2Kim Notes에 오신 것을 환영합니다.\n\n\
 - 입력을 멈추면 1초 뒤 자동으로 저장됩니다. 저장 버튼은 없습니다.\n\
 - `새 노트`(⌘N, Windows는 Ctrl+N)로 노트를 만듭니다.\n\
 - 커서가 있는 줄은 마크다운 원문이, 그 밖의 줄은 꾸며진 모습이 보입니다.\n\n\
-노트는 문서 폴더의 `c2kim-notes`에 마크다운 파일로 남습니다.\n";
+노트는 문서 폴더의 `C2Kim Notes`에 마크다운 파일로 남습니다.\n";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -883,7 +883,7 @@ pub(crate) mod test_support {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// 테스트마다 새 임시 폴더. 실제 `~/Documents/c2kim-notes/`는 건드리지 않는다.
+    /// 테스트마다 새 임시 폴더. 실제 `~/Documents/C2Kim Notes/`는 건드리지 않는다.
     pub struct TempDir(pub PathBuf);
 
     impl TempDir {

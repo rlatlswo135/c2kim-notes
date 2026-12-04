@@ -13,7 +13,7 @@ export const SEED_FILES: Record<string, string> = {
     "- `새 노트`(⌘N, Windows는 Ctrl+N)로 노트를 만듭니다.",
     "- 커서가 있는 줄은 마크다운 원문이, 그 밖의 줄은 꾸며진 모습이 보입니다.",
     "",
-    "노트는 문서 폴더의 `c2kim-notes`에 마크다운 파일로 남습니다.",
+    "노트는 문서 폴더의 `C2Kim Notes`에 마크다운 파일로 남습니다.",
     "",
   ].join("\n"),
   "읽을 것.md": ["# 읽을 것", "", "- [ ] Rust 책 4장", "- [x] Tauri 2 문서", ""].join("\n"),
