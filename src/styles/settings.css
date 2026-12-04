@@ -47,15 +47,22 @@
 .unit { width: var(--space-6); color: var(--color-text-2); white-space: nowrap; }
 .select { width: 128px; cursor: pointer; }
 .swatch { flex: none; width: var(--row-h); height: var(--row-h); padding: 0; border: var(--border-width) solid var(--color-text-3); border-radius: var(--radius-sm); cursor: pointer; }
+/* 색 상자는 운영체제의 색 고르기(input type=color). 칸 안에 지금 색이 칠해진다 */
+.swatch { appearance: none; background: none; }
+.swatch::-webkit-color-swatch-wrapper { padding: 2px; }
+.swatch::-webkit-color-swatch { border: 0; border-radius: 2px; }
+.swatch::-moz-color-swatch { border: 0; border-radius: 2px; }
 .swatch--auto { border-style: dashed; }
 .swatch:disabled { cursor: default; }
 /* 둘 중 하나 고르기(노트 목록 위치) */
 .seg { display: inline-flex; padding: 2px; border: var(--border-width) solid var(--color-text-3); border-radius: var(--radius-sm); background: var(--color-surface-2); }
 .seg button { min-width: 64px; height: calc(var(--row-h) - 6px); padding: 0 var(--space-3); border: 0; border-radius: 2px; background: none; color: var(--color-text-2); font-size: var(--text-sm); cursor: pointer; }
+.seg button:disabled { color: var(--color-text-3); cursor: default; }
 .seg button[aria-checked="true"] { background: var(--color-surface); color: var(--color-text); font-weight: var(--weight-medium); }
 /* 글자만 있는 작은 버튼: 기본값으로, 삭제, 모두 되돌리기, 건너뛰기 */
 .link-btn { min-height: var(--row-h); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-2); font-size: var(--text-xs); white-space: nowrap; cursor: pointer; }
 @media (hover: hover) { .link-btn:hover { background: var(--color-surface-2); color: var(--color-text); } }
+.link-btn:disabled { color: var(--color-text-3); cursor: default; background: none; }
 .link-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 
 /* 테마 목록 */

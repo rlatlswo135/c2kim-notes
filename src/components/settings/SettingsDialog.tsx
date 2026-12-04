@@ -26,11 +26,17 @@ interface Props {
  */
 export function SettingsDialog({ group, onGroupChange, banner, children, onClose }: Props) {
   const tabs = useRef(new Map<SettingsGroup, HTMLButtonElement>());
+  const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     tabs.current.get(group)?.focus();
     // 열 때 한 번만 옮긴다(묶음을 바꿀 때는 그 줄이 이미 포커스를 갖고 있다).
   }, []);
+
+  // 다른 묶음은 맨 위부터 보인다.
+  useEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [group]);
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -81,7 +87,7 @@ export function SettingsDialog({ group, onGroupChange, banner, children, onClose
         </nav>
         <div className="modal-main">
           {banner}
-          <div className="set-body" id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${group}`}>
+          <div className="set-body" ref={body} id="settings-panel" role="tabpanel" aria-labelledby={`settings-tab-${group}`}>
             <div className="set-col">{children}</div>
           </div>
           <SettingsPreview />
