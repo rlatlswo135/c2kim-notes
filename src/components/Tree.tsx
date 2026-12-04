@@ -8,6 +8,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from "react";
+import { hasModKey, isMac } from "../platform";
 import type { TreeNode } from "../store";
 import { compareNames, dropDir } from "../store/rules";
 import { AlertIcon, ChevronIcon, MoreIcon } from "./Icons";
@@ -46,6 +47,8 @@ interface Props {
   onClearSelection: () => void;
   /** 끌어서 놓았다: `node`를 `dir`(최상위는 "")로 옮긴다. */
   onMove: (node: TreeNode, dir: string) => void;
+  /** 휴지통으로 지운다. 지웠으면 true. */
+  onDelete: (node: TreeNode) => Promise<boolean>;
 }
 
 /** 열린 메뉴: 줄(`node`) 또는 빈 곳(`node` 없음). */
@@ -191,7 +194,25 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
     ];
     if (!node) return create;
     const rename: MenuItem = { label: "이름 바꾸기", shortcut: "F2", run: () => props.onRenameStart(node) };
-    return node.kind === "folder" ? [...create, rename] : [rename];
+    // 되살릴 수 있으므로 위험색을 쓰지 않는다(design.md).
+    const remove: MenuItem = { label: "삭제", shortcut: isMac ? "⌘⌫" : "Del", separatorBefore: true, run: () => void deleteRow(node) };
+    return node.kind === "folder" ? [...create, rename, remove] : [rename, remove];
+  }
+
+  /**
+   * 메뉴·키로 지운다. 지우면 키보드 포커스는 다음 줄(폴더면 그 폴더 밖의 다음 줄), 없으면 앞 줄, 그것도 없으면 휴지통 줄로 간다.
+   * 이름 입력 칸이 열린 줄은 지우지 않는다.
+   */
+  async function deleteRow(node: TreeNode) {
+    if (node.path === renaming) return;
+    const index = rows.findIndex((r) => r.node.path === node.path);
+    let next = index + 1;
+    while (next < rows.length && rows[next].depth > rows[index].depth) next++;
+    const target = rows[next] ?? rows[index - 1];
+    // 지우지 못했으면 메뉴로 지우려던 경우에도 포커스는 그 줄로 돌아간다.
+    if (!(await props.onDelete(node))) focusRow(node.path);
+    else if (target) focusRow(target.node.path);
+    else navRef.current?.closest(".side-lists")?.querySelector<HTMLElement>(".row--trash")?.focus();
   }
 
   /** 목록의 빈 곳: 줄이 아닌 목록 칸 자체. */
@@ -235,6 +256,12 @@ function TreeRows(props: Props & { nodes: TreeNode[] }) {
     if ((e.key === "F10" && e.shiftKey) || e.key === "ContextMenu") {
       e.preventDefault();
       openRowMenu(node, true);
+      return;
+    }
+    // Finder·VS Code처럼 Delete와 ⌘⌫(Windows는 Delete만)로 휴지통에 보낸다.
+    if (e.key === "Delete" || (isMac && e.key === "Backspace" && hasModKey(e))) {
+      e.preventDefault();
+      void deleteRow(node);
       return;
     }
     const isOpenFolder = node.kind === "folder" && expanded.has(node.path);

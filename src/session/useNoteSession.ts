@@ -4,7 +4,7 @@ import { store, StoreError, type NoteFile, type TreeNode } from "../store";
 import { baseName, noteStem, remapPath } from "../store/rules";
 import { createSaver, type Saver } from "./saver";
 
-export type ToastKind = "save" | "open" | "create" | "createFolder" | "rename" | "move" | "moveExists";
+export type ToastKind = "save" | "open" | "create" | "createFolder" | "rename" | "move" | "moveExists" | "delete";
 export type ConfirmKind = "move" | "close";
 
 export interface OpenDoc {

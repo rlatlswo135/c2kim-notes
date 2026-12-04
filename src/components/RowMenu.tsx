@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 export interface MenuItem {
   label: string;
   shortcut?: string;
+  /** 이 항목 앞에 구분선을 긋는다(화살표 이동에서는 건너뛴다). */
+  separatorBefore?: boolean;
   run: () => void;
 }
 
@@ -120,7 +122,8 @@ export function RowMenu({ label, items, anchor, keyboard, onClose }: Props) {
         onKeyDown={onKeyDown}
         onContextMenu={(e) => e.preventDefault()}
       >
-        {items.map((item) => (
+        {items.map((item) => [
+          item.separatorBefore && <div key={`${item.label}/:sep`} className="menu-sep" role="separator" />,
           <button
             key={item.label}
             type="button"
@@ -134,8 +137,8 @@ export function RowMenu({ label, items, anchor, keyboard, onClose }: Props) {
           >
             <span>{item.label}</span>
             {item.shortcut && <kbd>{item.shortcut}</kbd>}
-          </button>
-        ))}
+          </button>,
+        ])}
       </div>
     </>
   );

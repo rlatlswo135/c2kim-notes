@@ -97,7 +97,7 @@ export default function App() {
     });
   }, []);
 
-  const { requestOpen, leaveCurrent, switchTo, changePath, showToast } = session;
+  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast } = session;
 
   /**
    * 파일 쪽 일을 한 뒤 목록을 다시 읽는다. 읽지 못하면 목록을 읽기 실패 상태로 두고 false다:
@@ -189,6 +189,36 @@ export default function App() {
       }
     },
     [changePath, reloadTree, followPath, expandTo, showToast, endBusy],
+  );
+
+  /**
+   * 휴지통으로 지우기. 묻지 않는다. 지운 것과 그 아래의 펼침·선택·이름 입력을 지운다.
+   * 열린 노트가 그 안에 있으면 먼저 저장한 뒤 편집 영역을 닫는다. 저장하지 못했거나 다른 이유로 실패하면 지우지 않고 토스트로 알린다.
+   * 처리하는 동안 고른 노트 열기는 취소한다(끝난 뒤 다시 고른다). 지웠으면 true.
+   */
+  const deleteEntry = useCallback(
+    async (node: TreeNode) => {
+      if (busy.current) return false;
+      busy.current = true;
+      try {
+        try {
+          await removePath(node.path, () => store.trash(node.path));
+        } catch {
+          showToast("delete");
+          return false;
+        }
+        const inside = (path: string | null) => path !== null && remapPath(path, node.path, node.path) !== null;
+        setExpanded((prev) => new Set([...prev].filter((p) => !inside(p))));
+        setSelected((s) => (inside(s) ? null : s));
+        setRenaming((r) => (inside(r) ? null : r));
+        await Promise.all([reloadTree(), reloadTrash()]);
+        return true;
+      } finally {
+        deferredOpen.current = null;
+        endBusy();
+      }
+    },
+    [removePath, reloadTree, reloadTrash, showToast, endBusy],
   );
 
   const startRename = useCallback((node: TreeNode) => {
@@ -374,6 +404,7 @@ export default function App() {
             setSelected(null);
           }}
           onMove={(node, dir) => void moveEntry(node, dir)}
+          onDelete={deleteEntry}
         />
       </aside>
       {/* 좁은 창에서는 CSS가 숨긴다. 목록을 접은 동안에는 없다 */}
