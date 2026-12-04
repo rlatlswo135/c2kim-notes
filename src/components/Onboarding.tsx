@@ -70,11 +70,13 @@ export function Onboarding({ boxed, onStart }: Props) {
     titleRef.current?.focus();
   }, [page, link.step]);
 
-  /** 승인된 로그인으로 노트 저장소를 준비한다. */
+  /** 승인된 로그인으로 노트 저장소를 준비하고 연결한다. 안내 중에는 쓰던 노트가 없어 합칠지 묻지 않는다. */
   const prepare = useCallback(async (mine: number, attempt: number) => {
     setLink({ step: "preparing", attempt });
     try {
       await connection.prepare(attempt);
+      if (turn.current !== mine) return;
+      await connection.connect(attempt, false);
     } catch (e) {
       if (turn.current !== mine) return;
       setLink({ step: "failed", reason: e instanceof PrepareError && e.kind === "public" ? "public" : "repo", attempt });
@@ -249,7 +251,7 @@ export function Onboarding({ boxed, onStart }: Props) {
         <p className="ob-lead">색·글꼴·글자 크기를 설정에서 바꿀 수 있습니다. 테마로 저장해 나눌 수도 있습니다.</p>
       </>
     );
-    // 연결을 끝냈으면 GitHub 연동 장으로 되돌아가지 않는다(되돌리는 길은 앱 메뉴의 `연결 해제…`).
+    // 연결을 끝냈으면 GitHub 연동 장으로 되돌아가지 않는다(되돌리는 길은 설정의 `로그아웃`).
     if (via === "local") back = () => setPage("github");
     next = (
       <button type="button" className="btn btn--primary" onClick={() => setPage("done")}>
@@ -261,7 +263,9 @@ export function Onboarding({ boxed, onStart }: Props) {
       <>
         {title("준비됐습니다")}
         <p className="ob-lead">
-          {via === "github" ? `노트는 GitHub의 비공개 저장소 ${REPO_NAME}에 보관됩니다.` : "노트는 이 Mac에만 보관됩니다."}
+          {via === "github"
+            ? `노트는 GitHub의 비공개 저장소 ${REPO_NAME}에 보관됩니다.`
+            : "노트는 이 Mac에만 보관됩니다. 설정에서 언제든 GitHub에 연결할 수 있습니다."}
         </p>
       </>
     );

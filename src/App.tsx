@@ -55,12 +55,7 @@ function useWindowWidth(): number {
   return width;
 }
 
-interface Props {
-  /** 앱 메뉴의 `연결 해제…`로 연결을 해제했다(창은 이미 안내 창이 됐다). */
-  onDisconnected: () => void;
-}
-
-export default function App({ onDisconnected }: Props) {
+export default function App() {
   // 앱을 열면 늘 펴진 상태로 시작하고, 접힘 여부는 기억하지 않는다(story.md).
   const [sideOpen, setSideOpen] = useState(true);
   const toggleSide = useCallback(() => setSideOpen((open) => !open), []);
@@ -101,13 +96,6 @@ export default function App({ onDisconnected }: Props) {
     }, []),
   );
   const { doc } = session;
-  /** 연결 해제 중: 편집기가 입력을 받지 않는다. */
-  const [editorLocked, setEditorLocked] = useState(false);
-  /** 연결 해제가 진행 중이다. 그동안 새 노트를 만들지 않는다. */
-  const disconnecting = useRef(false);
-  /** 진행 중인 새 노트 만들기의 수. 하나라도 있으면 연결 해제 요청은 무시한다. */
-  const creating = useRef(0);
-
 
   const setFolderExpanded = useCallback((path: string, open: boolean) => {
     setExpanded((prev) => {
@@ -119,8 +107,8 @@ export default function App({ onDisconnected }: Props) {
     });
   }, []);
 
-  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask, isAsking, flush, addCloseFlush } = session;
-  /** 이 노트 폴더의 설정과 테마. 노트 화면을 떠나면(연결 해제) 함께 사라져 안내는 늘 기본 모습이다. */
+  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask, isAsking, addCloseFlush } = session;
+  /** 이 노트 폴더의 설정과 테마. */
   const look = useSettings(showToast);
   const { appearance } = look;
   // 창을 닫을 때 설정 파일 쓰기도 마친다.
@@ -142,8 +130,6 @@ export default function App({ onDisconnected }: Props) {
     else settingsButton.current?.focus();
   }, []);
   const toggleSettings = useCallback(() => {
-    // 연결 해제 중에는 열지 않는다(그사이 바꾼 설정이 해제 뒤에 쓰이지 않게).
-    if (disconnecting.current) return;
     if (settingsOpen) closeSettings();
     else setSettingsOpen(true);
   }, [settingsOpen, closeSettings]);
@@ -388,28 +374,21 @@ export default function App({ onDisconnected }: Props) {
    * 목록이 접혀 있으면 접힌 채 둔다.
    */
   const createNoteIn = useCallback(async (dir: string) => {
-    // 연결 해제와 겹치지 않는다(버튼·단축키·메뉴 모두 여기를 지난다).
-    if (disconnecting.current) return;
-    creating.current++;
+    deferredOpen.current = null;
+    const turn = await leaveCurrent();
+    if (turn === null) return;
+    let path: string;
     try {
-      deferredOpen.current = null;
-      const turn = await leaveCurrent();
-      if (turn === null) return;
-      let path: string;
-      try {
-        path = await store.createNote(dir);
-      } catch {
-        showToast("create");
-        return;
-      }
-      const fileName = path.slice(path.lastIndexOf("/") + 1);
-      const node: TreeNode = { kind: "note", name: noteStem(fileName) ?? fileName, path };
-      if (await reloadTree()) expandTo(dir);
-      // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
-      await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, true);
-    } finally {
-      creating.current--;
+      path = await store.createNote(dir);
+    } catch {
+      showToast("create");
+      return;
     }
+    const fileName = path.slice(path.lastIndexOf("/") + 1);
+    const node: TreeNode = { kind: "note", name: noteStem(fileName) ?? fileName, path };
+    if (await reloadTree()) expandTo(dir);
+    // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
+    await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, true);
   }, [leaveCurrent, switchTo, showToast, reloadTree, expandTo]);
 
   const createNote = useCallback(() => createNoteIn(targetDir()), [createNoteIn, targetDir]);
@@ -458,42 +437,6 @@ export default function App({ onDisconnected }: Props) {
       }
     },
     [expanded, setFolderExpanded, requestOpen],
-  );
-
-  /**
-   * 앱 메뉴의 `연결 해제…`: 다른 확인 창이 떠 있거나 목록 작업이 진행 중이면 아무 일도 하지 않는다. 확인을 받으면
-   * 열린 노트를 먼저 저장하고, 저장하지 못하면(토스트 `저장하지 못했습니다`) 묻지 않고 그만둔다. 저장했을 때만 해제한다.
-   */
-  useEffect(
-    () =>
-      connection.onDisconnectRequested(async () => {
-        if (isAsking() || busy.current || creating.current > 0) return;
-        if (!(await ask({ kind: "disconnect" })) || busy.current || creating.current > 0) return;
-        busy.current = true;
-        disconnecting.current = true;
-        // 마지막 저장부터 해제가 끝날 때까지 편집을 막는다: 그사이 입력한 것이 저장되지 않은 채 노트가 닫히지 않게.
-        // 설정 창도 닫는다(그사이 바꾼 설정이 해제 뒤 다른 노트 폴더에 쓰이지 않게).
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-        flushSync(() => {
-          setEditorLocked(true);
-          setSettingsOpen(false);
-        });
-        let done = false;
-        try {
-          // 노트와 설정을 모두 저장했을 때만 해제한다.
-          done =
-            (await flush()) && (await look.flush()) && (await connection.disconnect().then(() => true, () => false));
-        } finally {
-          busy.current = false;
-          disconnecting.current = false;
-          if (!done) {
-            setEditorLocked(false);
-            look.stay();
-          }
-        }
-        if (done) onDisconnected();
-      }),
-    [ask, isAsking, flush, look.flush, look.stay, onDisconnected],
   );
 
   // 앱 메뉴의 `설정…`(⌘,). 확인 창이 떠 있는 동안에는 듣지 않는다(키로 누른 것과 같다).
@@ -599,7 +542,6 @@ export default function App({ onDisconnected }: Props) {
             initialContent={doc.content}
             autoFocus={doc.autoFocus}
             label={`${doc.node.name} 본문`}
-            readOnly={editorLocked}
             layoutKey={layoutKey}
             focusRef={focusEditor}
             onChange={session.edit}

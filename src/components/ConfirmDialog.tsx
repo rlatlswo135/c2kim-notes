@@ -20,12 +20,12 @@ function text(request: ConfirmRequest): { title: string; detail: string; action:
       return { title: `'${request.name}' 테마를 삭제할까요?`, detail: "되돌릴 수 없습니다.", action: "삭제" };
     case "resetSettings":
       return { title: "설정을 기본값으로 다시 만들까요?", detail: "지금 settings.json의 내용이 지워집니다.", action: "다시 만들기" };
-    case "disconnect":
+    case "logout":
       // 노트가 남고 다시 연결할 수 있어 위험색을 쓰지 않는다(design.md).
       return {
-        title: "GitHub 연결을 해제할까요?",
-        detail: "내려받은 노트는 이 Mac에 남습니다. 다시 연결하면 이어서 씁니다.",
-        action: "연결 해제",
+        title: "GitHub에서 로그아웃할까요?",
+        detail: "노트는 이 Mac에 그대로 남고, 더는 GitHub에 올라가지 않습니다.",
+        action: "로그아웃",
         danger: false,
       };
   }
@@ -33,11 +33,11 @@ function text(request: ConfirmRequest): { title: string; detail: string; action:
 
 interface Props {
   request: ConfirmRequest;
-  /** true: 진행(내용을 버리거나, 영구 삭제하거나, 연결을 해제), false: 취소(Esc 포함). */
+  /** true: 진행(내용을 버리거나, 영구 삭제하거나, 로그아웃), false: 취소(Esc 포함). */
   onResult: (ok: boolean) => void;
 }
 
-/** 저장하지 못한 내용을 버릴지, 휴지통의 것을 영구 삭제할지, 연결을 해제할지 묻는 창. 처음 포커스는 `취소`. */
+/** 저장하지 못한 내용을 버릴지, 휴지통의 것을 영구 삭제할지, 로그아웃할지 묻는 창. 처음 포커스는 `취소`. */
 export function ConfirmDialog({ request, onResult }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);

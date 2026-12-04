@@ -26,7 +26,7 @@ export type ConfirmRequest =
   | { kind: "close" }
   | { kind: "purge"; name: string }
   | { kind: "empty"; count: number }
-  | { kind: "disconnect" }
+  | { kind: "logout" }
   | { kind: "deleteTheme"; name: string }
   | { kind: "resetSettings" };
 
@@ -317,7 +317,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
           const saved = await saver.flush();
           if (saved && others.every(Boolean)) return;
           event.preventDefault();
-          // 저장하지 못했으면 묻고, 그래도 닫기를 고르면 닫는다(연결 해제는 저장하지 못하면 그만둔다).
+          // 저장하지 못했으면 묻고, 그래도 닫기를 고르면 닫는다.
           if (await ask({ kind: "close" })) await win.destroy();
           else for (const { stay } of flushes) stay();
         } finally {

@@ -1,9 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { PrepareError, type Connection, type ConnectionMode, type LoginCode, type Poll } from "./types";
+import {
+  PrepareError,
+  type Connection,
+  type ConnectionInfo,
+  type ConnectionMode,
+  type LoginCode,
+  type Poll,
+  type PreparedRepo,
+} from "./types";
 
 export const tauriConnection: Connection = {
   status: () => invoke<ConnectionMode>("connection_status"),
+  info: () => invoke<ConnectionInfo>("connection_info"),
   useLocal: () => invoke("use_local"),
   startLogin: () => invoke<LoginCode>("auth_start"),
   openLoginPage: () => invoke("open_login_page"),
@@ -11,14 +20,16 @@ export const tauriConnection: Connection = {
   cancelLogin: () => invoke("auth_cancel"),
   async prepare(attempt) {
     try {
-      await invoke("prepare_repo", { attempt });
+      return await invoke<PreparedRepo>("prepare_repo", { attempt });
     } catch (e) {
       throw new PrepareError((e as { kind?: string } | null)?.kind === "public" ? "public" : "other");
     }
   },
+  connect: (attempt, merge) => invoke<{ pushFailed: boolean }>("connect_repo", { attempt, merge }),
+  logout: () => invoke("logout"),
+  openRepoPage: () => invoke("open_repo_page"),
+  openNotesFolder: () => invoke("open_notes_folder"),
   startNotes: () => invoke("start_notes"),
-  disconnect: () => invoke("disconnect"),
-  onDisconnectRequested: (handler) => listenMenu("disconnect-requested", handler),
   onSettingsRequested: (handler) => listenMenu("settings-requested", handler),
 };
 

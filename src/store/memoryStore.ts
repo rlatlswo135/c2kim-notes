@@ -22,13 +22,27 @@ const SAVE_DELAY_MS = 500;
 /** 이름 바꾸기·이동도 실제 앱처럼 잠깐 걸린다. 그동안 입력해도 내용을 잃지 않는지 볼 수 있다. */
 const MOVE_DELAY_MS = 200;
 
+/** 메모리 노트 폴더의 내용(폴더 경로들과 파일 경로 → 내용). */
+export interface MemoryFolder {
+  dirs: Set<string>;
+  files: Map<string, string>;
+}
+
+/** 브라우저 모드의 저장소. 가짜 연결이 노트 폴더를 저장소 폴더로 갈아 끼울 수 있다. */
+export interface MemoryStore extends NoteStore {
+  /** 지금 노트 폴더 내용의 복사본. */
+  folder(): MemoryFolder;
+  /** 노트 폴더를 `folder`로 바꾼다(그 뒤의 읽기·쓰기는 새 폴더에). */
+  useFolder(folder: MemoryFolder): void;
+}
+
 /**
  * Tauri 없이 브라우저로 화면을 열 때 쓰는 메모리 저장소. 실제 앱과 같은 정렬·숨김·새 이름 규칙을 따른다.
  * `failSave`면 저장이 늘 실패한다(`?failSave=1`).
  */
-export function createMemoryStore({ failSave = false } = {}): NoteStore {
-  const dirs = new Set(SEED_DIRS);
-  const files = new Map(Object.entries(SEED_FILES));
+export function createMemoryStore({ failSave = false } = {}): MemoryStore {
+  let dirs = new Set(SEED_DIRS);
+  let files = new Map(Object.entries(SEED_FILES));
 
   /** `dir` 아래의 트리. 경로는 `base`(휴지통이면 `.trash/`) 뒤의 상대 경로다. */
   function childrenOf(dir: string, base = ""): TreeNode[] {
@@ -109,6 +123,13 @@ export function createMemoryStore({ failSave = false } = {}): NoteStore {
   }
 
   return {
+    folder() {
+      return { dirs: new Set(dirs), files: new Map(files) };
+    },
+    useFolder(folder) {
+      dirs = new Set(folder.dirs);
+      files = new Map(folder.files);
+    },
     async listTree() {
       return childrenOf("");
     },

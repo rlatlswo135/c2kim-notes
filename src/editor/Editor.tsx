@@ -2,7 +2,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { Compartment, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, keymap } from "@codemirror/view";
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
 
@@ -11,8 +11,6 @@ interface Props {
   /** 새 노트처럼 열자마자 입력할 때만 포커스를 준다. */
   autoFocus: boolean;
   label: string;
-  /** 입력을 받지 않는다(연결 해제처럼 마지막 저장 뒤에 노트가 닫히는 동안). */
-  readOnly: boolean;
   /** 설정으로 글자 크기·글꼴·줄간격 등이 바뀌면 달라지는 값. 바뀌면 글자 자리를 다시 잰다. */
   layoutKey: string;
   /** 밖에서 편집 영역에 포커스를 돌려줄 때 쓴다(설정 창을 닫을 때). 커서 자리는 그대로다. */
@@ -25,13 +23,12 @@ interface Props {
  * 노트 하나에 편집기 하나다: 다른 노트는 새로 만든 편집기로 연다(App이 `key`로 갈아 끼운다).
  * 문서를 같은 편집기에 갈아 끼우면 헤딩처럼 높이가 다른 줄을 다시 재지 않아 첫 클릭이 다른 줄로 가는 일이 있었다.
  */
-export function Editor({ initialContent, autoFocus, label, readOnly, layoutKey, focusRef, onChange }: Props) {
+export function Editor({ initialContent, autoFocus, label, layoutKey, focusRef, onChange }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const viewRef = useRef<EditorView | null>(null);
   const labelRef = useRef(new Compartment());
-  const readOnlyRef = useRef(new Compartment());
 
   useEffect(() => {
     const view = new EditorView({
@@ -49,7 +46,6 @@ export function Editor({ initialContent, autoFocus, label, readOnly, layoutKey, 
           linkClick,
           EditorView.lineWrapping,
           labelRef.current.of(EditorView.contentAttributes.of({ "aria-label": label })),
-          readOnlyRef.current.of(EditorState.readOnly.of(readOnly)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) onChangeRef.current(update.state.doc.toString());
           }),
@@ -84,11 +80,6 @@ export function Editor({ initialContent, autoFocus, label, readOnly, layoutKey, 
   useEffect(() => {
     viewRef.current?.requestMeasure();
   }, [layoutKey]);
-
-  // 그려지기 전에 바꿔, 읽기 전용이 된 뒤에는 입력이 한 글자도 들어오지 않게 한다.
-  useLayoutEffect(() => {
-    viewRef.current?.dispatch({ effects: readOnlyRef.current.reconfigure(EditorState.readOnly.of(readOnly)) });
-  }, [readOnly]);
 
   return <div className="editor-host" ref={hostRef} />;
 }
