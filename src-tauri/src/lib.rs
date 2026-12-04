@@ -1,4 +1,5 @@
 mod commands;
+mod connection;
 mod github;
 mod repo;
 mod vault;
@@ -12,8 +13,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let root = app.path().document_dir()?.join("c2kim-notes");
-            app.manage(commands::VaultRoot(root));
+            // 노트 폴더는 연결했는지·로컬로 쓰는지에 따라 정해진다. 옛 `~/Documents/c2kim-notes`는 더 이상 쓰지 않는다.
+            let dirs = connection::Dirs {
+                config: app.path().app_config_dir()?,
+                notes: app.path().document_dir()?.join("C2Kim Notes"),
+            };
+            let root = connection::resolve(&dirs, |login| connection::keychain::read(login).is_ok());
+            app.manage(commands::Vault::new(root));
+            app.manage(commands::Connect::new(dirs));
             #[cfg(target_os = "macos")]
             app.set_menu(menu::build(app.handle())?)?;
             Ok(())
@@ -39,6 +46,14 @@ pub fn run() {
             commands::restore_entry,
             commands::purge_entry,
             commands::empty_trash,
+            commands::connection_status,
+            commands::use_local,
+            commands::auth_start,
+            commands::open_login_page,
+            commands::auth_poll,
+            commands::auth_cancel,
+            commands::prepare_repo,
+            commands::disconnect,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
