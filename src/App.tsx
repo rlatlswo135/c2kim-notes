@@ -480,6 +480,15 @@ export default function App({ onDisconnected }: Props) {
     [ask, isAsking, flush, onDisconnected],
   );
 
+  // 앱 메뉴의 `설정…`(⌘,). 확인 창이 떠 있는 동안에는 듣지 않는다(키로 누른 것과 같다).
+  useEffect(
+    () =>
+      connection.onSettingsRequested(() => {
+        if (!confirmOpen) toggleSettings();
+      }),
+    [confirmOpen, toggleSettings],
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // 한글 입력 중에는 e.key가 ₩로 오므로 물리 키(e.code)도 본다.

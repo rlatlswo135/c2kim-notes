@@ -49,5 +49,8 @@ export function createFakeConnection(params: URLSearchParams): Connection {
       // 브라우저 모드에는 앱 메뉴가 없다.
       return () => {};
     },
+    onSettingsRequested() {
+      return () => {};
+    },
   };
 }

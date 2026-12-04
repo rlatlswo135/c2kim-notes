@@ -48,4 +48,6 @@ export interface Connection {
   disconnect(): Promise<void>;
   /** 앱 메뉴의 `연결 해제…`를 눌렀다. 그만 들으려면 돌려준 함수를 부른다. */
   onDisconnectRequested(handler: () => void): () => void;
+  /** 앱 메뉴의 `설정…`(⌘,)을 눌렀다. 그만 들으려면 돌려준 함수를 부른다. */
+  onSettingsRequested(handler: () => void): () => void;
 }

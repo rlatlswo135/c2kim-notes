@@ -18,16 +18,20 @@ export const tauriConnection: Connection = {
   },
   startNotes: () => invoke("start_notes"),
   disconnect: () => invoke("disconnect"),
-  onDisconnectRequested(handler) {
-    let unlisten: (() => void) | undefined;
-    let stopped = false;
-    void listen("disconnect-requested", handler).then((off) => {
-      if (stopped) off();
-      else unlisten = off;
-    });
-    return () => {
-      stopped = true;
-      unlisten?.();
-    };
-  },
+  onDisconnectRequested: (handler) => listenMenu("disconnect-requested", handler),
+  onSettingsRequested: (handler) => listenMenu("settings-requested", handler),
 };
+
+/** 앱 메뉴가 보내는 이벤트를 듣는다. 듣기가 준비되기 전에 그만두면 준비된 뒤 바로 그만둔다. */
+function listenMenu(event: string, handler: () => void): () => void {
+  let unlisten: (() => void) | undefined;
+  let stopped = false;
+  void listen(event, handler).then((off) => {
+    if (stopped) off();
+    else unlisten = off;
+  });
+  return () => {
+    stopped = true;
+    unlisten?.();
+  };
+}

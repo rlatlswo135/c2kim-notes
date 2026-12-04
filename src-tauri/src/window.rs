@@ -1,4 +1,4 @@
-//! 앱 창의 크기와 앱 메뉴의 `연결 해제…`. 첫 실행 안내 동안은 작은 고정 창, 노트 화면은 크기를 조절할 수 있는 큰 창이다.
+//! 앱 창의 크기와 앱 메뉴의 `연결 해제…`·`설정…`. 첫 실행 안내 동안은 작은 고정 창, 노트 화면은 크기를 조절할 수 있는 큰 창이다.
 
 use tauri::menu::MenuItem;
 use tauri::{AppHandle, LogicalSize, Manager, Runtime};
@@ -13,6 +13,9 @@ const NOTES_MIN: (f64, f64) = (480.0, 420.0);
 /// 앱 메뉴의 `연결 해제…`. 연결돼 있고 노트 화면일 때만 누를 수 있다.
 pub struct DisconnectMenu<R: Runtime>(pub MenuItem<R>);
 
+/// 앱 메뉴의 `설정…`(⌘,). 노트 화면일 때만 누를 수 있다(안내 중에는 노트 폴더가 없다).
+pub struct SettingsMenu<R: Runtime>(pub MenuItem<R>);
+
 pub enum Mode {
     /// 첫 실행 안내.
     Onboarding,
@@ -25,6 +28,9 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, mode: Mode) -> tauri::Result<()> {
     let connected = matches!(mode, Mode::Notes { connected: true });
     if let Some(menu) = app.try_state::<DisconnectMenu<R>>() {
         menu.0.set_enabled(connected)?;
+    }
+    if let Some(menu) = app.try_state::<SettingsMenu<R>>() {
+        menu.0.set_enabled(matches!(mode, Mode::Notes { .. }))?;
     }
     let Some(window) = app.get_webview_window("main") else { return Ok(()) };
     match mode {
