@@ -18,6 +18,8 @@ pub enum Saved {
     Github { login: String, folder: PathBuf },
     /// `다음에`로 이 Mac에만 보관한다.
     Local,
+    /// 로그아웃했다: 그 노트 폴더(쓰던 저장소 폴더)를 연결 없이 계속 쓴다. 폴더가 없어져도 만들지 않는다.
+    Folder { folder: PathBuf },
 }
 
 /// 앱이 쓰는 폴더들.
@@ -66,15 +68,15 @@ pub fn clear(config: &Path) -> io::Result<()> {
     }
 }
 
-/// 앱을 열 때 노트 폴더를 정한다. 네트워크는 쓰지 않는다. 연결 정보는 있는데 노트 폴더가 없거나
-/// 토큰을 읽지 못하면(`has_token`) 정해지지 않은 것(None, 안내를 소개부터)으로 본다.
+/// 앱을 열 때 노트 폴더를 정한다. 네트워크는 쓰지 않는다. 남겨 둔 노트 폴더가 없으면 정해지지 않은 것(None, 안내를 소개부터)으로
+/// 본다(로컬 폴더만 만든다). 연결 정보는 있는데 토큰을 읽지 못하면(`has_token`) 같은 폴더를 연결 없이 연다(로그아웃한 것과 같다).
 pub fn resolve(dirs: &Dirs, has_token: impl Fn(&str) -> bool) -> Option<Root> {
     match load(&dirs.config)? {
-        Saved::Github { login, folder } => (folder.is_dir() && has_token(&login)).then_some(Root {
-            path: folder,
-            create: false,
-            login: Some(login),
-        }),
+        Saved::Github { login, folder } => {
+            let login = has_token(&login).then_some(login);
+            folder.is_dir().then_some(Root { path: folder, create: false, login })
+        }
+        Saved::Folder { folder } => folder.is_dir().then_some(Root { path: folder, create: false, login: None }),
         Saved::Local => Some(Root { path: dirs.local_folder(), create: true, login: None }),
     }
 }
@@ -155,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn a_connection_needs_its_folder_and_its_token() {
+    fn a_connection_needs_its_folder() {
         let t = TempDir::new();
         let folder = t.path().join("C2Kim Notes/octocat/vaults-test");
         save(&dirs(&t).config, &Saved::Github { login: "octocat".into(), folder: folder.clone() }).unwrap();
@@ -165,11 +167,38 @@ mod tests {
         assert!(!folder.exists());
 
         t.dir("C2Kim Notes/octocat/vaults-test");
-        assert_eq!(resolve(&dirs(&t), |_| false), None);
         assert_eq!(
             resolve(&dirs(&t), |login| login == "octocat"),
             Some(Root { path: folder, create: false, login: Some("octocat".into()) })
         );
+    }
+
+    #[test]
+    fn without_its_token_a_connection_opens_the_same_folder_signed_out() {
+        let t = TempDir::new();
+        let folder = t.path().join("C2Kim Notes/octocat/vaults-test");
+        save(&dirs(&t).config, &Saved::Github { login: "octocat".into(), folder: folder.clone() }).unwrap();
+        t.dir("C2Kim Notes/octocat/vaults-test");
+        assert_eq!(resolve(&dirs(&t), |_| false), Some(Root { path: folder, create: false, login: None }));
+    }
+
+    #[test]
+    fn a_signed_out_folder_opens_without_a_connection_and_is_never_created() {
+        let t = TempDir::new();
+        let folder = t.path().join("C2Kim Notes/octocat/vaults-test");
+        save(&dirs(&t).config, &Saved::Folder { folder: folder.clone() }).unwrap();
+        assert_eq!(resolve(&dirs(&t), |_| true), None);
+        assert!(!folder.exists());
+
+        // 토큰이 남아 있어도 연결 없이 연다.
+        t.dir("C2Kim Notes/octocat/vaults-test");
+        assert_eq!(resolve(&dirs(&t), |_| true), Some(Root { path: folder.clone(), create: false, login: None }));
+
+        // 파일 모양: 옛 모양(`github`·`local`)과 나란히 읽힌다.
+        let text = fs::read_to_string(dirs(&t).config.join("connection.json")).unwrap();
+        assert!(text.contains("\"mode\": \"folder\""));
+        t.file("config/connection.json", br#"{"mode":"github","login":"octocat","folder":"/x"}"#);
+        assert_eq!(load(&dirs(&t).config), Some(Saved::Github { login: "octocat".into(), folder: "/x".into() }));
     }
 
     #[test]
