@@ -4,7 +4,22 @@ import { store, StoreError, type NoteFile, type TreeNode } from "../store";
 import { baseName, noteStem, remapPath } from "../store/rules";
 import { createSaver, type Saver } from "./saver";
 
-export type ToastKind = "save" | "open" | "create" | "createFolder" | "rename" | "move" | "moveExists" | "delete" | "restore" | "restoreExists" | "purge";
+export type ToastKind =
+  | "save"
+  | "open"
+  | "create"
+  | "createFolder"
+  | "rename"
+  | "move"
+  | "moveExists"
+  | "delete"
+  | "restore"
+  | "restoreExists"
+  | "purge"
+  | "settingsRead"
+  | "settingsSave"
+  | "themeImport"
+  | "openFile";
 /** 확인 창의 종류와 문구에 들어가는 값. */
 export type ConfirmRequest =
   | { kind: "move" }

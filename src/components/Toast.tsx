@@ -14,6 +14,10 @@ const TEXT: Record<ToastKind, { title: string; detail?: string }> = {
   restore: { title: "되살리지 못했습니다" },
   restoreExists: { title: "같은 이름이 이미 있어 되살리지 못했습니다" },
   purge: { title: "영구 삭제하지 못했습니다" },
+  settingsRead: { title: "설정 파일을 읽지 못했습니다" },
+  settingsSave: { title: "설정을 저장하지 못했습니다" },
+  themeImport: { title: "테마 파일을 읽지 못했습니다" },
+  openFile: { title: "파일을 열지 못했습니다" },
 };
 
 /** 이만큼 지나면 사라진다. 마우스를 올리거나 포커스가 있으면 멈춘다. */

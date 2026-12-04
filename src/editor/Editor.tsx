@@ -13,6 +13,8 @@ interface Props {
   label: string;
   /** 입력을 받지 않는다(연결 해제처럼 마지막 저장 뒤에 노트가 닫히는 동안). */
   readOnly: boolean;
+  /** 설정으로 글자 크기·글꼴·줄간격 등이 바뀌면 달라지는 값. 바뀌면 글자 자리를 다시 잰다. */
+  layoutKey: string;
   onChange: (content: string) => void;
 }
 
@@ -21,7 +23,7 @@ interface Props {
  * 노트 하나에 편집기 하나다: 다른 노트는 새로 만든 편집기로 연다(App이 `key`로 갈아 끼운다).
  * 문서를 같은 편집기에 갈아 끼우면 헤딩처럼 높이가 다른 줄을 다시 재지 않아 첫 클릭이 다른 줄로 가는 일이 있었다.
  */
-export function Editor({ initialContent, autoFocus, label, readOnly, onChange }: Props) {
+export function Editor({ initialContent, autoFocus, label, readOnly, layoutKey, onChange }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -73,6 +75,11 @@ export function Editor({ initialContent, autoFocus, label, readOnly, onChange }:
       effects: labelRef.current.reconfigure(EditorView.contentAttributes.of({ "aria-label": label })),
     });
   }, [label]);
+
+  // 설정이 바뀐 뒤에도 줄 높이를 다시 재야 클릭이 엉뚱한 줄로 가지 않는다(글꼴을 다 읽은 뒤와 같은 처리).
+  useEffect(() => {
+    viewRef.current?.requestMeasure();
+  }, [layoutKey]);
 
   // 그려지기 전에 바꿔, 읽기 전용이 된 뒤에는 입력이 한 글자도 들어오지 않게 한다.
   useLayoutEffect(() => {

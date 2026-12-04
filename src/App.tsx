@@ -9,6 +9,7 @@ import { Toast } from "./components/Toast";
 import { Tree, type PurgeResult, type TreeLoad } from "./components/Tree";
 import { connection } from "./connect";
 import { Editor } from "./editor/Editor";
+import { useSettings } from "./settings/useSettings";
 import { hasModKey, shortcutLabel } from "./platform";
 import { useNoteSession } from "./session/useNoteSession";
 import { errorKind, store, type TreeNode } from "./store";
@@ -114,6 +115,11 @@ export default function App({ onDisconnected }: Props) {
   }, []);
 
   const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask, isAsking, flush } = session;
+  /** 이 노트 폴더의 설정과 테마. 노트 화면을 떠나면(연결 해제) 함께 사라져 안내는 늘 기본 모습이다. */
+  const look = useSettings(showToast);
+  const { appearance } = look;
+  /** 편집기의 글자 자리를 다시 재야 하는 때: 테마나 값이 바뀌었다. */
+  const layoutKey = `${appearance.dataTheme} ${JSON.stringify(appearance.vars)}`;
 
   /**
    * 파일 쪽 일을 한 뒤 목록을 다시 읽는다. 읽지 못하면 목록을 읽기 실패 상태로 두고 false다:
@@ -474,7 +480,9 @@ export default function App({ onDisconnected }: Props) {
     <div
       className="app"
       data-side={sideOpen ? "open" : "closed"}
-      style={{ "--side-w": `${sideWidthNow}px` } as CSSProperties}
+      data-side-pos={look.settings.sidePosition}
+      data-theme={appearance.dataTheme}
+      style={{ ...appearance.vars, "--side-w": `${sideWidthNow}px` } as CSSProperties}
     >
       <h1 className="visually-hidden">C2Kim Notes</h1>
       <aside className="side">
@@ -537,6 +545,7 @@ export default function App({ onDisconnected }: Props) {
             autoFocus={doc.autoFocus}
             label={`${doc.node.name} 본문`}
             readOnly={editorLocked}
+            layoutKey={layoutKey}
             onChange={session.edit}
           />
         )}

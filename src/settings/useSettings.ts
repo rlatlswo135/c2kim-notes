@@ -1,0 +1,251 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ToastKind } from "../session/useNoteSession";
+import { errorKind } from "../store";
+import { parseSettings, parseTheme, resolveAppearance, type SidePosition } from "./appearance";
+import { builtinColor } from "./colors";
+import { settingsStore } from "./index";
+import { applyEdit } from "./memorySettings";
+import { SCREEN_COLORS, type SettingValue } from "./schema";
+import { builtinTheme } from "./themes";
+import type { JsonObject, SettingsEdit, ThemeFile } from "./types";
+
+const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+/** 새 테마로 저장한 결과. `exists`: 같은 이름, `invalid`: 쓸 수 없는 이름. */
+export type SaveThemeResult = "done" | "exists" | "invalid" | "failed";
+
+/**
+ * 노트 폴더의 설정과 내 테마(노트 화면에만 있다: 안내로 돌아가면 사라지고 기본 모습이 된다).
+ * - 바꾸면 화면에 바로 걸고 파일 쓰기를 차례에 넣는다. 쓰는 동안 바뀐 값은 자리마다 마지막 것만 다음 쓰기에 넣는다.
+ *   쓰지 못하면 화면은 그대로 두고 알리며, 그 값은 다음 쓰기에 다시 넣는다.
+ * - 창이 다시 앞으로 오면 남은 쓰기가 끝난 뒤 파일을 다시 읽는다(밖에서 고친 것을 적용).
+ * - 읽을 수 없는 설정 파일은 마지막으로 읽힌 설정을 그대로 쓰고 알린다(`broken`). 파일은 덮어쓰지 않는다.
+ */
+export function useSettings(showToast: (kind: ToastKind) => void) {
+  /** 마지막으로 읽힌 설정 파일에 화면에서 바꾼 것을 더한 것. 파일이 없으면 null. */
+  const [file, setFile] = useState<JsonObject | null>(null);
+  const [broken, setBroken] = useState(false);
+  const [themes, setThemes] = useState<ThemeFile[]>([]);
+  const [systemDark, setSystemDark] = useState(systemDarkQuery.matches);
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
+  /** 아직 보내지 않은 바꾸기(자리마다 마지막 것). */
+  const pending = useRef(new Map<string, SettingsEdit>());
+  /** 쓰기 차례의 끝. 다시 읽기는 이것을 기다린다. */
+  const writing = useRef<Promise<void>>(Promise.resolve());
+  /** 화면에서 바꿀 때마다 는다. 다시 읽는 사이에 바뀌었으면 읽은 것을 버린다. */
+  const version = useRef(0);
+  const brokenRef = useRef(false);
+  brokenRef.current = broken;
+
+  const flushWrites = useCallback(() => {
+    writing.current = writing.current.then(async () => {
+      if (pending.current.size === 0) return;
+      const edits = [...pending.current.values()];
+      pending.current.clear();
+      try {
+        await settingsStore.update(edits);
+      } catch {
+        // 그사이 새로 바뀐 자리는 새 값이 이긴다.
+        for (const edit of edits) {
+          const key = JSON.stringify(edit.path);
+          if (!pending.current.has(key)) pending.current.set(key, edit);
+        }
+        showToastRef.current("settingsSave");
+      }
+    });
+    return writing.current;
+  }, []);
+
+  /** 바꾸기를 화면에 걸고 쓰기 차례에 넣는다. 읽을 수 없는 설정 파일이면 아무것도 바꾸지 않는다(덮어쓰지 않는다). */
+  const change = useCallback(
+    (edits: SettingsEdit[]) => {
+      if (edits.length === 0 || brokenRef.current) return;
+      version.current++;
+      setFile((prev) => {
+        const next = structuredClone(prev ?? {});
+        for (const edit of edits) applyEdit(next, edit);
+        return next;
+      });
+      for (const edit of edits) {
+        const key = JSON.stringify(edit.path);
+        pending.current.delete(key);
+        pending.current.set(key, edit);
+      }
+      void flushWrites();
+    },
+    [flushWrites],
+  );
+
+  /** 파일을 다시 읽는다. 남은 쓰기가 끝난 뒤에 읽고, 그사이 화면에서 바꿨으면 버린다. */
+  const reload = useCallback(async () => {
+    await writing.current;
+    const at = version.current;
+    const [read, listed] = await Promise.allSettled([settingsStore.read(), settingsStore.listThemes()]);
+    if (at !== version.current) return;
+    if (listed.status === "fulfilled") setThemes(listed.value);
+    if (read.status === "fulfilled") {
+      setFile(read.value);
+      setBroken(false);
+    } else {
+      setBroken(true);
+      showToastRef.current("settingsRead");
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+    return settingsStore.onWindowFocus(() => void reload());
+  }, [reload]);
+
+  useEffect(() => {
+    const onChange = () => setSystemDark(systemDarkQuery.matches);
+    systemDarkQuery.addEventListener("change", onChange);
+    return () => systemDarkQuery.removeEventListener("change", onChange);
+  }, []);
+
+  const settings = useMemo(() => parseSettings(file), [file]);
+  const appearance = useMemo(() => resolveAppearance(settings, themes, systemDark), [settings, themes, systemDark]);
+
+  const setOverride = useCallback(
+    (key: string, value: SettingValue | null) =>
+      change([value === null ? { op: "remove", path: ["overrides", key] } : { op: "set", path: ["overrides", key], value }]),
+    [change],
+  );
+  const setTheme = useCallback((theme: string) => change([{ op: "set", path: ["theme"], value: theme }]), [change]);
+  const setSidePosition = useCallback(
+    (side: SidePosition) => change([{ op: "set", path: ["sidePosition"], value: side }]),
+    [change],
+  );
+  /** `모두 되돌리기`: 덮어쓴 값을 모두 지운다(파일의 모르는 항목·이상한 값은 남는다). */
+  const resetOverrides = useCallback(
+    () => change(Object.keys(settings.overrides).map((key) => ({ op: "remove", path: ["overrides", key] }))),
+    [change, settings.overrides],
+  );
+
+  const reloadThemes = useCallback(async () => {
+    try {
+      setThemes(await settingsStore.listThemes());
+    } catch {
+      // 목록을 읽지 못하면 앞의 목록을 그대로 둔다.
+    }
+  }, []);
+
+  /**
+   * 지금 테마의 값에 덮어쓴 값을 합쳐 새 테마로 저장하고 그 테마를 고른다. 덮어쓴 값은 비운다(보이는 모습은 그대로).
+   * `base`는 지금 보이는 바탕 쪽이고, 색 조합이면 그 색들이 값에 들어간다. 비워 둔 따라오는 색은 비운 채다.
+   */
+  const saveTheme = useCallback(
+    async (name: string): Promise<SaveThemeResult> => {
+      const builtin = builtinTheme(settings.theme);
+      const values: Record<string, SettingValue> = {};
+      if (builtin?.group === "combo") {
+        for (const item of SCREEN_COLORS) {
+          const hex = builtinColor(builtin.id, item.cssVar);
+          if (hex) values[item.key] = hex;
+        }
+      }
+      const base = builtin ? (builtin.dark ?? systemDark) : appearance.dataTheme === "dark";
+      const theme = { base: base ? "dark" : "light", values: { ...values, ...appearance.themeValues, ...settings.overrides } };
+      try {
+        await settingsStore.saveTheme(name, theme);
+      } catch (e) {
+        const kind = errorKind(e);
+        return kind === "exists" || kind === "invalid" ? kind : "failed";
+      }
+      await reloadThemes();
+      change([
+        { op: "set", path: ["theme"], value: name },
+        ...Object.keys(settings.overrides).map((key): SettingsEdit => ({ op: "remove", path: ["overrides", key] })),
+      ]);
+      return "done";
+    },
+    [settings, appearance, systemDark, change, reloadThemes],
+  );
+
+  /** 내 테마를 지운다. 지금 쓰는 테마였으면 `밝음`으로 돌아간다. 지웠으면 true. */
+  const deleteTheme = useCallback(
+    async (name: string) => {
+      try {
+        await settingsStore.deleteTheme(name);
+      } catch {
+        await reloadThemes();
+        return false;
+      }
+      await reloadThemes();
+      if (settings.theme === name) setTheme("light");
+      return true;
+    },
+    [settings.theme, setTheme, reloadThemes],
+  );
+
+  /** `테마 가져오기…`. 들어온 테마의 이름(고르지 않았거나 실패하면 null). 테마가 아니면 알린다. */
+  const importTheme = useCallback(async () => {
+    try {
+      const name = await settingsStore.importTheme();
+      if (name !== null) await reloadThemes();
+      return name;
+    } catch {
+      showToastRef.current("themeImport");
+      return null;
+    }
+  }, [reloadThemes]);
+
+  const openSettingsFile = useCallback(async () => {
+    await writing.current;
+    try {
+      await settingsStore.openSettingsFile(file ?? { theme: settings.theme, sidePosition: settings.sidePosition, overrides: {} });
+    } catch {
+      showToastRef.current("openFile");
+    }
+  }, [file, settings]);
+
+  const openThemesFolder = useCallback(async () => {
+    try {
+      await settingsStore.openThemesFolder();
+    } catch {
+      showToastRef.current("openFile");
+    }
+  }, []);
+
+  /** `기본값으로 다시 만들기`(읽을 수 없는 설정 파일): 기본 설정으로 덮어쓴다. 했으면 true. */
+  const rebuild = useCallback(async () => {
+    await writing.current;
+    const defaults: JsonObject = { theme: "light", sidePosition: "left", overrides: {} };
+    try {
+      await settingsStore.reset(defaults);
+    } catch {
+      showToastRef.current("settingsSave");
+      return false;
+    }
+    version.current++;
+    setFile(defaults);
+    setBroken(false);
+    return true;
+  }, []);
+
+  return {
+    settings,
+    appearance,
+    themes,
+    broken,
+    setOverride,
+    setTheme,
+    setSidePosition,
+    resetOverrides,
+    saveTheme,
+    deleteTheme,
+    importTheme,
+    openSettingsFile,
+    openThemesFolder,
+    rebuild,
+  };
+}
+
+export type SettingsController = ReturnType<typeof useSettings>;
+
+/** 내 테마 파일의 뜻(읽을 수 없으면 null). 색 조각·목록에 쓴다. */
+export function themeOf(file: ThemeFile) {
+  return file.theme && parseTheme(file.theme);
+}
