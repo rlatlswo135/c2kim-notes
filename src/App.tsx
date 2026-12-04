@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { flushSync } from "react-dom";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { FolderPlusIcon } from "./components/Icons";
 import type { RenameResult } from "./components/RenameField";
@@ -94,6 +95,8 @@ export default function App({ onDisconnected }: Props) {
     }, []),
   );
   const { doc } = session;
+  /** 연결 해제 중: 편집기가 입력을 받지 않는다. */
+  const [editorLocked, setEditorLocked] = useState(false);
 
 
   const setFolderExpanded = useCallback((path: string, open: boolean) => {
@@ -423,15 +426,16 @@ export default function App({ onDisconnected }: Props) {
         if (isAsking() || busy.current) return;
         if (!(await ask({ kind: "disconnect" })) || busy.current) return;
         busy.current = true;
+        // 마지막 저장부터 해제가 끝날 때까지 편집을 막는다: 그사이 입력한 것이 저장되지 않은 채 노트가 닫히지 않게.
+        flushSync(() => setEditorLocked(true));
+        let done = false;
         try {
-          if (!(await flush())) return;
-          await connection.disconnect();
-        } catch {
-          return;
+          done = (await flush()) && (await connection.disconnect().then(() => true, () => false));
         } finally {
           busy.current = false;
+          if (!done) setEditorLocked(false);
         }
-        onDisconnected();
+        if (done) onDisconnected();
       }),
     [ask, isAsking, flush, onDisconnected],
   );
@@ -519,6 +523,7 @@ export default function App({ onDisconnected }: Props) {
             initialContent={doc.content}
             autoFocus={doc.autoFocus}
             label={`${doc.node.name} 본문`}
+            readOnly={editorLocked}
             onChange={session.edit}
           />
         )}

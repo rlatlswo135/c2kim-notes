@@ -88,7 +88,14 @@ export function Onboarding({ boxed, onStart }: Props) {
     (mine: number, code: LoginCode, intervalSec: number) => {
       setTimeout(async () => {
         if (turn.current !== mine) return;
-        const poll = await connection.poll(code.attempt);
+        let poll;
+        try {
+          poll = await connection.poll(code.attempt);
+        } catch {
+          // 묻기 자체가 실패했다: 이 차례가 아직 지금이면 '연결하지 못함'으로 끝내고 다시 시도를 보인다.
+          if (turn.current === mine) setLink({ step: "failed", reason: "offline" });
+          return;
+        }
         if (turn.current !== mine) return;
         switch (poll.kind) {
           case "pending":
