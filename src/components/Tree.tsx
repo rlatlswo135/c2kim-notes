@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -7,6 +8,7 @@ import {
   type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
+  type RefObject,
 } from "react";
 import { hasModKey, isMac } from "../platform";
 import type { TreeNode } from "../store";
@@ -78,7 +80,17 @@ export interface Drag {
 interface DragState {
   drag: Drag | null;
   setDrag: (drag: Drag | null) => void;
+  /**
+   * 끄는 동안 마지막 포인터 자리. 자리 표시 줄이 끼어들어 줄이 밀려도 포인터가 그대로면 놓일 폴더를 다시 정하지 않는다.
+   * 목록이 스스로 스크롤되면 포인터 아래의 줄이 바뀌므로 비운다.
+   */
+  lastPointer: RefObject<{ x: number; y: number } | null>;
 }
+
+/** 끄는 동안 보이는 목록의 위·아래 가장자리 이 폭(px) 안에 포인터가 있으면 목록이 그쪽으로 스크롤된다. */
+const AUTO_SCROLL_EDGE = 32;
+/** 자동 스크롤의 프레임마다 움직이는 거리(px). */
+const AUTO_SCROLL_STEP = 8;
 
 /** 열린 메뉴: 줄(`node`) 또는 빈 곳(`node` 없음). */
 interface OpenMenu {
@@ -102,6 +114,49 @@ export function Tree(props: Props) {
   /** 목록이 넘쳐 휴지통 줄 위에서 잘린다(접힌 휴지통 위에 경계선을 그린다). */
   const [clipped, setClipped] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const lastPointer = useRef<{ x: number; y: number } | null>(null);
+  /** 끄는 중 자동 스크롤의 방향(위 -1, 아래 1, 멈춤 0)과 돌고 있는 프레임. */
+  const autoScroll = useRef<{ dir: -1 | 0 | 1; frame: number | null }>({ dir: 0, frame: null });
+
+  /** 자동 스크롤을 그 방향으로 돌리거나 멈춘다. 끝에 닿으면 저절로 멈춘다. */
+  const setAutoScroll = useCallback((dir: -1 | 0 | 1) => {
+    const state = autoScroll.current;
+    state.dir = dir;
+    if (dir === 0 || state.frame !== null) return;
+    const step = () => {
+      const nav = listsRef.current?.querySelector<HTMLElement>(".tree");
+      const before = nav?.scrollTop;
+      if (nav && state.dir !== 0) nav.scrollTop += AUTO_SCROLL_STEP * state.dir;
+      if (!nav || state.dir === 0 || nav.scrollTop === before) {
+        state.frame = null;
+        return;
+      }
+      // 스크롤되는 동안에도 놓일 곳 강조와 자리 표시 줄은 포인터 아래의 줄을 따른다.
+      lastPointer.current = null;
+      state.frame = requestAnimationFrame(step);
+    };
+    state.frame = requestAnimationFrame(step);
+  }, []);
+
+  // 끌기가 시작되거나 끝나면(휴지통에서 시작한 것도) 지난 포인터 자리를 잊고, 놓거나 끝나면 자동 스크롤을 멈춘다.
+  const dragging = drag !== null;
+  useEffect(() => {
+    lastPointer.current = null;
+    if (!dragging) setAutoScroll(0);
+  }, [dragging, setAutoScroll]);
+  useEffect(() => () => cancelAnimationFrame(autoScroll.current.frame ?? 0), []);
+
+  /**
+   * 끄는 동안 포인터가 보이는 목록의 아래 가장자리(떠 있는 휴지통의 위쪽 선, 접혀 있으면 휴지통 줄 바로 위)나
+   * 위 가장자리 32px 안에 있으면 그쪽으로 자동 스크롤한다. 목록 안 옮기기와 되살리기 모두.
+   */
+  function autoScrollAt(y: number) {
+    const nav = listsRef.current!.querySelector<HTMLElement>(".tree");
+    if (!nav) return;
+    const { top, bottom: navBottom } = nav.getBoundingClientRect();
+    const bottom = trashOpen && trashHeight !== null ? listsRef.current!.getBoundingClientRect().bottom - trashHeight : navBottom;
+    setAutoScroll(y < bottom && y >= bottom - AUTO_SCROLL_EDGE ? 1 : y >= top && y < top + AUTO_SCROLL_EDGE ? -1 : 0);
+  }
 
   useEffect(() => {
     const nav = listsRef.current!.querySelector<HTMLElement>(".tree");
@@ -124,8 +179,16 @@ export function Tree(props: Props) {
       ref={listsRef}
       className={classes.join(" ")}
       style={trashOpen && trashHeight !== null ? ({ "--trash-open-h": `${trashHeight}px` } as CSSProperties) : undefined}
+      // 줄·자리 표시 줄이 끌기 이벤트를 멈추기 전에 본다.
+      onDragOverCapture={(e) => {
+        if (drag) autoScrollAt(e.clientY);
+      }}
+      onDragLeave={(e) => {
+        const r = listsRef.current!.getBoundingClientRect();
+        if (e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom) setAutoScroll(0);
+      }}
     >
-      <TreeList {...props} drag={drag} setDrag={setDrag} />
+      <TreeList {...props} drag={drag} setDrag={setDrag} lastPointer={lastPointer} />
       <Trash
         load={props.trash}
         open={trashOpen}
@@ -173,7 +236,8 @@ function TreeList(props: Props & DragState) {
 }
 
 function TreeRows(props: Props & DragState & { nodes: TreeNode[] }) {
-  const { nodes, expanded, selected, openNote, onActivate, onSetExpanded, renaming, focusRequest, drag, setDrag } = props;
+  const { nodes, expanded, selected, openNote, onActivate, onSetExpanded, renaming, focusRequest, drag, setDrag, lastPointer } =
+    props;
   const rows = useMemo(() => visibleRows(nodes, expanded), [nodes, expanded]);
   const [focused, setFocused] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -181,19 +245,10 @@ function TreeRows(props: Props & DragState & { nodes: TreeNode[] }) {
   const renameErrorId = useId();
   const navRef = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
-  /** 끌고 있는 항목과, 지금 놓으면 들어갈 폴더(최상위는 "", 놓을 수 없으면 null). */
-  /** 끄는 동안 마지막 포인터 자리. 자리 표시 줄이 끼어들어 줄이 밀려도 포인터가 그대로면 놓일 폴더를 다시 정하지 않는다. */
-  const lastPointer = useRef<{ x: number; y: number } | null>(null);
   const { tip, schedule: scheduleTip, hide: hideTip } = useNameTip();
   const placeholder = useMemo(() => drag && placeholderAt(rows, nodes, expanded, drag), [rows, nodes, expanded, drag]);
 
   useEffect(() => setRenameError(null), [renaming]);
-
-  // 끌기가 시작되거나 끝나면(휴지통에서 시작한 것도) 지난 포인터 자리를 잊는다.
-  const dragging = drag !== null;
-  useEffect(() => {
-    lastPointer.current = null;
-  }, [dragging]);
 
   // 메뉴·이름 입력·끌기가 시작되면 사라진다.
   useEffect(hideTip, [hideTip, menu, renaming, drag?.node]);
