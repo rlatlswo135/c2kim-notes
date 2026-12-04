@@ -123,11 +123,17 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete,
 
   /**
    * 확인 창이 닫힌 뒤 포커스: 취소·실패면 메뉴를 열었던 줄, 영구 삭제했으면 휴지통 안의 다음 줄(없으면 앞 줄,
-   * 그것도 없으면 휴지통 줄), 비웠으면 휴지통 줄.
+   * 그것도 없으면 휴지통 줄), 비웠으면 휴지통 줄. 다른 확인 창에 밀려 취소됐으면 옮기지 않는다.
    */
   function menuItems(node: TreeNode | null): MenuItem[] {
     if (!node) {
-      return [{ label: "휴지통 비우기", danger: true, run: () => void onEmpty(count).then(() => focusRow(HEAD)) }];
+      return [
+        {
+          label: "휴지통 비우기",
+          danger: true,
+          run: () => void onEmpty(count).then((result) => result !== "superseded" && focusRow(HEAD)),
+        },
+      ];
     }
     return [
       {
@@ -139,6 +145,8 @@ export function Trash({ load, open, onToggle, onHeight, drag, setDrag, onDelete,
           while (next < rows.length && rows[next].depth > 0) next++;
           const target = rows[next] ?? rows[index - 1];
           const result = await onPurge(node);
+          // 더 새 확인 창이 떠 있으면 포커스는 그 창의 것이다.
+          if (result === "superseded") return;
           focusRow(result !== "done" ? node.path : (target?.node.path ?? HEAD));
         },
       },

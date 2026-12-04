@@ -31,19 +31,25 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
   let opened = 0;
   /** 저장과 경로 바꾸기의 차례. 앞의 일이 실패해도 다음 일은 한다. */
   let queue: Promise<unknown> = Promise.resolve();
+  /**
+   * 지우기가 실패했을 때의 입력 차례. 이때까지의 입력을 담은 저장이 뒤이어 실패해도 토스트로 알리지 않는다(상태만 `저장 안 됨`):
+   * 지우기와 엮인 저장의 실패가 `삭제하지 못했습니다`를 덮지 않게. 그 뒤의 새 입력을 담은 저장의 실패는 평소대로 알린다.
+   */
+  let quietUpTo = -1;
 
   function save(): Promise<boolean> {
     const run = queue.then(async () => {
       const target = path;
       const note = opened;
       const content = latest;
+      const edits = version;
       if (target === null || content === saved) return true;
       try {
         await store.writeNote(target, content, format);
       } catch {
         if (opened === note) {
           events.onStatus("failed");
-          events.onSaveFailed();
+          if (edits > quietUpTo) events.onSaveFailed();
         }
         return false;
       }
@@ -158,10 +164,14 @@ export function createSaver(store: Pick<NoteStore, "writeNote">, events: Events,
       const note = opened;
       const content = latest;
       const run = queue.then(async () => {
-        if (!(await writePending(note, content))) return "saveFailed" as const;
+        if (!(await writePending(note, content))) {
+          quietUpTo = version;
+          return "saveFailed" as const;
+        }
         try {
           await remove();
         } catch (e) {
+          quietUpTo = version;
           markSavedIfClean(note);
           throw e;
         }

@@ -489,8 +489,10 @@ pub fn purge_entry(root: &Path, name: &str) -> io::Result<()> {
 /// 하나를 지우지 못해도 나머지는 지우고 첫 오류를 돌려준다. 남은 것은 휴지통에 그대로 보인다.
 pub fn empty_trash(root: &Path) -> io::Result<()> {
     let Some(trash) = TrashDir::open(root)? else { return Ok(()) };
-    let mut first_error = None;
-    for name in trash.names()? {
+    // 이름을 다 읽지 못했어도 읽은 것은 지우고, 읽기 오류를 첫 오류로 돌려준다(비우기 성공으로 보지 않는다).
+    let (names, listing_error) = trash.names()?;
+    let mut first_error = listing_error;
+    for name in names {
         if let Err(e) = trash.remove(&name) {
             first_error.get_or_insert(e);
         }
@@ -560,6 +562,9 @@ mod trash_fd {
         #[cfg_attr(all(target_os = "macos", target_arch = "x86_64"), link_name = "readdir$INODE64")]
         fn readdir(dir: *mut c_void) -> *const u8;
         fn closedir(dir: *mut c_void) -> c_int;
+        #[cfg_attr(target_os = "macos", link_name = "__error")]
+        #[cfg_attr(target_os = "linux", link_name = "__errno_location")]
+        fn errno_location() -> *mut c_int;
     }
 
     fn c_name(name: &OsStr) -> io::Result<CString> {
@@ -577,8 +582,9 @@ mod trash_fd {
         Ok(unsafe { OwnedFd::from_raw_fd(fd) })
     }
 
-    /// 열어 둔 폴더 바로 아래의 이름들(`.`·`..` 제외). 따로 연 서술자로 읽어 읽기 위치를 나누지 않는다.
-    fn names_in(dir: &OwnedFd) -> io::Result<Vec<OsString>> {
+    /// 열어 둔 폴더 바로 아래의 이름들(`.`·`..` 제외)과, 끝까지 읽지 못했으면 그 오류.
+    /// 따로 연 서술자로 읽어 읽기 위치를 나누지 않는다.
+    fn names_in(dir: &OwnedFd) -> io::Result<(Vec<OsString>, Option<io::Error>)> {
         let reader = open_dir_at(dir.as_raw_fd(), c".")?;
         // SAFETY: 성공하면 서술자는 DIR이 갖는다(closedir이 닫는다). 실패하면 그대로 우리 것이다.
         let handle = unsafe { fdopendir(reader.as_raw_fd()) };
@@ -587,10 +593,21 @@ mod trash_fd {
         }
         let _ = reader.into_raw_fd();
         let mut names = Vec::new();
+        let mut error = None;
         loop {
-            // SAFETY: handle은 열린 DIR이다. 돌려준 항목은 다음 readdir 전까지 유효하다.
-            let entry = unsafe { readdir(handle) };
+            // readdir은 끝과 오류 모두 null이라 errno로 가른다(끝이면 errno를 바꾸지 않는다).
+            // SAFETY: errno_location은 이 스레드의 errno 자리를 돌려준다. handle은 열린 DIR이고,
+            // 돌려준 항목은 다음 readdir 전까지 유효하다.
+            let entry = unsafe {
+                *errno_location() = 0;
+                readdir(handle)
+            };
             if entry.is_null() {
+                // SAFETY: 위와 같다.
+                let code = unsafe { *errno_location() };
+                if code != 0 {
+                    error = Some(io::Error::from_raw_os_error(code));
+                }
                 break;
             }
             // SAFETY: d_name은 NAME_OFFSET에서 시작하는 NUL로 끝나는 이름이다.
@@ -601,7 +618,7 @@ mod trash_fd {
         }
         // SAFETY: handle은 열린 DIR이고 이 뒤로 쓰지 않는다.
         unsafe { closedir(handle) };
-        Ok(names)
+        Ok((names, error))
     }
 
     /// `dir` 바로 아래의 `name`을 지운다. 폴더면 안의 것부터, 그 밖(파일·링크)은 그것만. 링크를 따라가지 않는다.
@@ -609,8 +626,12 @@ mod trash_fd {
         let c_name = c_name(name)?;
         let flags = match open_dir_at(dir.as_raw_fd(), &c_name) {
             Ok(child) => {
-                for entry in names_in(&child)? {
+                let (names, error) = names_in(&child)?;
+                for entry in names {
                     remove_at(&child, &entry)?;
+                }
+                if let Some(e) = error {
+                    return Err(e);
                 }
                 c::AT_REMOVEDIR
             }
@@ -638,7 +659,7 @@ mod trash_fd {
             }
         }
 
-        pub(super) fn names(&self) -> io::Result<Vec<OsString>> {
+        pub(super) fn names(&self) -> io::Result<(Vec<OsString>, Option<io::Error>)> {
             names_in(&self.0)
         }
 
@@ -648,23 +669,26 @@ mod trash_fd {
     }
 }
 
-/// 서술자 기준으로 지울 수 없는 플랫폼에서는 확인한 경로로 지운다(확인과 지우기 사이에 경로가 바뀌는 것은 막지 못한다).
+/// 서술자 기준으로 지울 수 없는 플랫폼(Windows 등)에서는 영구 삭제·비우기를 하지 않는다:
+/// 확인한 경로로 지우면 확인과 지우기 사이에 경로가 바뀌었을 때 휴지통 밖을 지울 수 있다. 휴지통이 없으면 비울 것도 없다.
 #[cfg(not(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
-struct TrashDir(PathBuf);
+enum TrashDir {}
 
 #[cfg(not(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))))]
 impl TrashDir {
     fn open(root: &Path) -> io::Result<Option<TrashDir>> {
-        Ok(trash_dir(root)?.map(TrashDir))
+        match trash_dir(root)? {
+            None => Ok(None),
+            Some(_) => Err(io::Error::new(io::ErrorKind::Unsupported, "이 플랫폼에서는 휴지통을 안전하게 지울 수 없다")),
+        }
     }
 
-    fn names(&self) -> io::Result<Vec<std::ffi::OsString>> {
-        fs::read_dir(&self.0)?.map(|e| e.map(|e| e.file_name())).collect()
+    fn names(&self) -> io::Result<(Vec<std::ffi::OsString>, Option<io::Error>)> {
+        match *self {}
     }
 
-    fn remove(&self, name: &std::ffi::OsStr) -> io::Result<()> {
-        let path = self.0.join(name);
-        if fs::symlink_metadata(&path)?.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
+    fn remove(&self, _: &std::ffi::OsStr) -> io::Result<()> {
+        match *self {}
     }
 }
 
@@ -1613,7 +1637,7 @@ mod file_tests {
     }
 
     #[test]
-    #[cfg(unix)]
+    #[cfg(any(target_os = "macos", all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
     fn removal_stays_in_the_opened_trash_even_if_the_trash_path_is_swapped() {
         // 휴지통을 확인하고 연 뒤에 `.trash`가 바깥을 가리키는 링크로 바뀌어도 바깥의 같은 이름을 지우지 않는다.
         let t = TempDir::new();

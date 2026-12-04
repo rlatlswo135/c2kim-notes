@@ -100,7 +100,7 @@ export default function App() {
     });
   }, []);
 
-  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask } = session;
+  const { requestOpen, leaveCurrent, switchTo, changePath, removePath, showToast, ask, isAsking } = session;
 
   /**
    * 파일 쪽 일을 한 뒤 목록을 다시 읽는다. 읽지 못하면 목록을 읽기 실패 상태로 두고 false다:
@@ -256,13 +256,15 @@ export default function App() {
 
   /**
    * 휴지통의 것을 묻고 영구 삭제한다(`purge`: 맨 위 단계 항목 하나, 없으면 비우기). 확인 창이 닫힌 뒤에 결과를 돌려준다:
-   * 취소면 `cancel`, 지웠으면 `done`, 실패하면 토스트를 띄우고 `failed`. 실패해도 휴지통을 다시 읽어 남은 것을 그대로 보인다.
+   * 취소면 `cancel`(다른 확인 창에 밀려 취소됐으면 `superseded`), 지웠으면 `done`, 실패하면 토스트를 띄우고 `failed`.
+   * 실패해도 휴지통을 다시 읽어 남은 것을 그대로 보인다.
    */
   const purgeTrash = useCallback(
     async (purge: { node: TreeNode } | { count: number }): Promise<PurgeResult> => {
       if (busy.current) return "cancel";
       const ok = await ask("node" in purge ? { kind: "purge", name: purge.node.name } : { kind: "empty", count: purge.count });
-      if (!ok || busy.current) return "cancel";
+      if (!ok) return isAsking() ? "superseded" : "cancel";
+      if (busy.current) return "cancel";
       busy.current = true;
       try {
         let result: PurgeResult = "done";
@@ -279,7 +281,7 @@ export default function App() {
         endBusy();
       }
     },
-    [ask, reloadTrash, showToast, endBusy],
+    [ask, isAsking, reloadTrash, showToast, endBusy],
   );
 
   const startRename = useCallback((node: TreeNode) => {

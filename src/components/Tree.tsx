@@ -62,8 +62,8 @@ interface Props {
   onEmptyTrash: (count: number) => Promise<PurgeResult>;
 }
 
-/** 영구 삭제·비우기의 결과: 확인 창에서 취소했다 / 지웠다 / 지우지 못했다. */
-export type PurgeResult = "cancel" | "done" | "failed";
+/** 영구 삭제·비우기의 결과: 확인 창에서 취소했다 / 다른 확인 창에 밀려 취소됐다 / 지웠다 / 지우지 못했다. */
+export type PurgeResult = "cancel" | "superseded" | "done" | "failed";
 
 /**
  * 끌고 있는 항목. `from`: 목록의 줄(옮기기·지우기)인지 휴지통의 맨 위 단계 항목(되살리기)인지.
