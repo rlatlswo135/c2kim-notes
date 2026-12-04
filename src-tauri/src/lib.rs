@@ -24,17 +24,13 @@ pub fn run() {
                 notes: app.path().document_dir()?.join("C2Kim Notes"),
             };
             let root = connection::resolve(&dirs, |login| matches!(connection::keychain::read(login), Ok(Some(_))));
-            let mode = match &root {
-                None => window::Mode::Onboarding,
-                Some(root) => window::Mode::Notes { connected: root.login.is_some() },
-            };
+            let mode = if root.is_some() { window::Mode::Notes } else { window::Mode::Onboarding };
             app.manage(commands::Vault::new(root));
             app.manage(commands::Connect::new(dirs));
             #[cfg(target_os = "macos")]
             {
-                let (menu, disconnect, settings) = menu::build(app.handle())?;
+                let (menu, settings) = menu::build(app.handle())?;
                 app.set_menu(menu)?;
-                app.manage(window::DisconnectMenu(disconnect));
                 app.manage(window::SettingsMenu(settings));
             }
             // 창은 숨긴 채 만들어진다(tauri.conf.json). 안내 창 또는 노트 창 크기로 맞춘 뒤 보인다.
@@ -50,10 +46,6 @@ pub fn run() {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.close();
                 }
-            }
-            // 연결 해제도 화면이 먼저 묻고 저장한 뒤 해제 명령을 부른다(종료와 같은 방향).
-            if event.id() == menu::DISCONNECT {
-                let _ = app.emit(menu::DISCONNECT_REQUESTED, ());
             }
             // `설정…`(⌘,): 화면이 설정 창을 열거나 닫는다. 이 단축키는 메뉴만 받는다(화면이 같은 키를 다시 처리하지 않는다).
             if event.id() == menu::SETTINGS {
@@ -83,13 +75,17 @@ pub fn run() {
             commands::open_settings_file,
             commands::open_themes_folder,
             commands::connection_status,
+            commands::connection_info,
+            commands::open_repo_page,
+            commands::open_notes_folder,
             commands::use_local,
             commands::auth_start,
             commands::open_login_page,
             commands::auth_poll,
             commands::auth_cancel,
             commands::prepare_repo,
-            commands::disconnect,
+            commands::connect_repo,
+            commands::logout,
             commands::start_notes,
         ])
         .run(tauri::generate_context!())
@@ -98,23 +94,19 @@ pub fn run() {
 
 mod menu {
     pub const QUIT: &str = "quit";
-    pub const DISCONNECT: &str = "disconnect";
     pub const SETTINGS: &str = "settings";
-    /// 화면에 보내는 이벤트: 앱 메뉴의 `연결 해제…`를 눌렀다.
-    pub const DISCONNECT_REQUESTED: &str = "disconnect-requested";
     /// 화면에 보내는 이벤트: 앱 메뉴의 `설정…`을 눌렀다(⌘, 포함).
     pub const SETTINGS_REQUESTED: &str = "settings-requested";
 
-    /// macOS 앱 메뉴와 그 안의 `설정…`·`연결 해제…` 항목(처음에는 흐리다. 노트 화면을 열 때 켠다. 연결 해제는 연결돼 있을 때만).
+    /// macOS 앱 메뉴와 그 안의 `설정…` 항목(처음에는 흐리다. 노트 화면을 열 때 켠다). GitHub 로그아웃은 설정 창이 맡는다.
     /// 기본 메뉴의 종료는 저장을 기다리지 않고 끝내므로 종료만 직접 만든다.
     /// 되돌리기는 편집기(CodeMirror)가 맡도록 편집 메뉴에 넣지 않는다.
     #[cfg(target_os = "macos")]
     pub fn build<R: tauri::Runtime>(
         app: &tauri::AppHandle<R>,
-    ) -> tauri::Result<(tauri::menu::Menu<R>, tauri::menu::MenuItem<R>, tauri::menu::MenuItem<R>)> {
+    ) -> tauri::Result<(tauri::menu::Menu<R>, tauri::menu::MenuItem<R>)> {
         use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 
-        let disconnect = MenuItem::with_id(app, DISCONNECT, "연결 해제…", false, None::<&str>)?;
         let settings = MenuItem::with_id(app, SETTINGS, "설정…", false, Some("CmdOrCtrl+,"))?;
 
         let app_menu = Submenu::with_items(
@@ -129,8 +121,6 @@ mod menu {
                 &PredefinedMenuItem::hide(app, None)?,
                 &PredefinedMenuItem::hide_others(app, None)?,
                 &PredefinedMenuItem::show_all(app, None)?,
-                &PredefinedMenuItem::separator(app)?,
-                &disconnect,
                 &PredefinedMenuItem::separator(app)?,
                 &MenuItem::with_id(app, QUIT, "C2Kim Notes 종료", true, Some("CmdOrCtrl+Q"))?,
             ],
@@ -155,6 +145,6 @@ mod menu {
                 &PredefinedMenuItem::close_window(app, None)?,
             ],
         )?;
-        Ok((Menu::with_items(app, &[&app_menu, &edit_menu, &window_menu])?, disconnect, settings))
+        Ok((Menu::with_items(app, &[&app_menu, &edit_menu, &window_menu])?, settings))
     }
 }

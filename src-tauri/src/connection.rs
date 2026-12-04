@@ -61,13 +61,6 @@ pub fn save(config: &Path, saved: &Saved) -> io::Result<()> {
     fs::rename(&tmp, config.join(CONNECTION_FILE))
 }
 
-pub fn clear(config: &Path) -> io::Result<()> {
-    match fs::remove_file(config.join(CONNECTION_FILE)) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    }
-}
-
 /// 앱을 열 때 노트 폴더를 정한다. 네트워크는 쓰지 않는다. 남겨 둔 노트 폴더가 없으면 정해지지 않은 것(None, 안내를 소개부터)으로
 /// 본다(로컬 폴더만 만든다). 연결 정보는 있는데 토큰을 읽지 못하면(`has_token`) 같은 폴더를 연결 없이 연다(로그아웃한 것과 같다).
 pub fn resolve(dirs: &Dirs, has_token: impl Fn(&str) -> bool) -> Option<Root> {
@@ -202,14 +195,11 @@ mod tests {
     }
 
     #[test]
-    fn the_saved_file_holds_no_token_and_clearing_forgets_the_connection() {
+    fn the_saved_file_holds_no_token() {
         let t = TempDir::new();
         let d = dirs(&t);
         save(&d.config, &Saved::Github { login: "octocat".into(), folder: t.path().join("f") }).unwrap();
         let text = fs::read_to_string(d.config.join("connection.json")).unwrap();
         assert!(text.contains("octocat") && !text.contains("token"));
-        clear(&d.config).unwrap();
-        clear(&d.config).unwrap();
-        assert_eq!(load(&d.config), None);
     }
 }

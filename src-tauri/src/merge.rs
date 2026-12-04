@@ -19,12 +19,6 @@ pub struct Copied {
     created: Vec<PathBuf>,
 }
 
-impl Copied {
-    pub fn is_empty(&self) -> bool {
-        self.created.is_empty()
-    }
-}
-
 /// 노트 폴더에 보이는 노트 수(목록과 같은 규칙: 숨김 항목·링크·`.md`가 아닌 파일은 세지 않는다).
 /// 앱이 넣은 그대로의 `시작하기`는 세지 않는다. 폴더가 없으면 0이다.
 pub fn count_notes(root: &Path) -> io::Result<usize> {
@@ -405,7 +399,7 @@ mod tests {
         let t = TempDir::new();
         t.file("notes/a.md", b"a");
         let notes = t.path().join("notes");
-        assert!(copy_into(&notes, &notes).unwrap().is_empty());
+        assert!(copy_into(&notes, &notes).unwrap().created.is_empty());
         assert_eq!(fs::read_dir(&notes).unwrap().count(), 1);
     }
 }

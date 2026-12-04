@@ -2,6 +2,7 @@
 
 use crate::connection::{self, Dirs, Root, Saved, keychain};
 use crate::github::{self, GithubError, PollOutcome, REPO_NAME};
+use crate::merge;
 use crate::repo;
 use crate::settings::{self, Edit};
 use crate::vault::{self, FileFormat, NoteFile, TreeNode};
@@ -229,11 +230,27 @@ pub struct Connect {
 #[derive(Default)]
 struct Login {
     attempt: u64,
-    /// 저장소 준비가 진행 중이다. 준비는 한 번에 하나다.
-    preparing: bool,
+    /// 저장소 준비나 연결(합치기)이 진행 중이다. 한 번에 하나다.
+    busy: bool,
     device_code: Option<String>,
     verification_uri: Option<String>,
     token: Option<String>,
+    /// 준비를 마치고 연결(합칠지 묻기 → 확정)을 기다리는 저장소.
+    prepared: Option<Prepared>,
+}
+
+#[derive(Clone)]
+struct Prepared {
+    login: String,
+    email: String,
+    url: String,
+    folder: PathBuf,
+}
+
+impl Prepared {
+    fn target<'a>(&'a self, base: &'a std::path::Path, token: &'a str) -> repo::Target<'a> {
+        repo::Target { base, login: &self.login, name: REPO_NAME, url: &self.url, token, email: &self.email }
+    }
 }
 
 impl Connect {
@@ -245,7 +262,7 @@ impl Connect {
         self.login.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// 진행 중인 로그인을 끝낸다(받은 토큰도 버린다). 진행 중인 준비는 끝나도 연결을 확정하지 못한다.
+    /// 진행 중인 로그인을 끝낸다(받은 토큰과 준비한 저장소도 버린다). 진행 중인 준비·연결은 끝나도 연결을 확정하지 못한다.
     fn reset(&self) {
         self.login().reset();
     }
@@ -253,11 +270,11 @@ impl Connect {
 
 impl Login {
     fn reset(&mut self) {
-        *self = Login { attempt: self.attempt + 1, preparing: self.preparing, ..Login::default() };
+        *self = Login { attempt: self.attempt + 1, busy: self.busy, ..Login::default() };
     }
 }
 
-/// 지금 노트 폴더가 정해졌는지: 안내(`onboarding`), GitHub에 연결됨(`github`), 이 Mac에만(`local`).
+/// 지금 노트 폴더가 정해졌는지: 안내(`onboarding`), GitHub에 연결됨(`github`), 연결 없이 이 Mac에만(`local`).
 #[tauri::command]
 pub fn connection_status(vault: State<'_, Vault>) -> &'static str {
     match vault.current() {
@@ -267,10 +284,50 @@ pub fn connection_status(vault: State<'_, Vault>) -> &'static str {
     }
 }
 
+/// 설정 창의 `GitHub` 묶음에 보이는 연결 상태. `folder`는 문서 폴더 기준으로 보인다(`문서/C2Kim Notes/계정/vaults-test`).
+#[derive(Serialize)]
+pub struct ConnectionInfo {
+    login: Option<String>,
+    folder: String,
+}
+
+#[tauri::command]
+pub fn connection_info(connect: State<'_, Connect>, vault: State<'_, Vault>) -> CommandResult<ConnectionInfo> {
+    let root = vault.root()?;
+    Ok(ConnectionInfo { folder: shown_folder(&connect.dirs, &root.path), login: root.login })
+}
+
+/// 노트 폴더를 사람이 읽는 모양으로: `C2Kim Notes` 아래면 `문서/C2Kim Notes/…`, 아니면 전체 경로.
+fn shown_folder(dirs: &Dirs, path: &std::path::Path) -> String {
+    match (dirs.notes.file_name(), path.strip_prefix(&dirs.notes)) {
+        (Some(notes), Ok(rel)) => {
+            let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+            let notes = notes.to_string_lossy();
+            if rel.is_empty() { format!("문서/{notes}") } else { format!("문서/{notes}/{rel}") }
+        }
+        _ => path.to_string_lossy().into_owned(),
+    }
+}
+
+/// `GitHub에서 보기`: 연결된 계정의 노트 저장소 페이지(`https://github.com/<계정>/vaults-test`)만 연다.
+#[tauri::command]
+pub fn open_repo_page(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<()> {
+    let login = vault.root()?.login.ok_or_else(|| CommandError::other("연결돼 있지 않다"))?;
+    app.opener()
+        .open_url(format!("https://github.com/{login}/{REPO_NAME}"), None::<&str>)
+        .map_err(|e| CommandError::other(e.to_string()))
+}
+
+/// `Finder에서 보기`: 지금 노트 폴더만 연다.
+#[tauri::command]
+pub fn open_notes_folder(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<()> {
+    open_path(&app, vault.path()?)
+}
+
 /// `다음에`로 안내를 끝낸다: 로컬 노트 폴더를 쓰고 그렇게 남긴다. GitHub와는 통신하지 않는다.
 #[tauri::command]
 pub fn use_local(connect: State<'_, Connect>, vault: State<'_, Vault>) -> CommandResult<()> {
-    // 연결 상태 바꾸기(로그인 무효화 → 연결 정보 → 노트 폴더)는 로그인 상태를 잡은 채 한다: 준비 확정·해제와 엇갈리지 않는다.
+    // 연결 상태 바꾸기(로그인 무효화 → 연결 정보 → 노트 폴더)는 로그인 상태를 잡은 채 한다: 연결 확정·로그아웃과 엇갈리지 않는다.
     let mut login = connect.login();
     connection::save(&connect.dirs.config, &Saved::Local)?;
     login.reset();
@@ -362,97 +419,200 @@ pub async fn auth_poll(connect: State<'_, Connect>, attempt: u64) -> CommandResu
     })
 }
 
-/// `취소`: 기다리기를 멈추고 받은 로그인 정보를 버린다. 그 뒤에 오는 응답은 모두 버린다.
+/// `취소`: 기다리기를 멈추고 받은 로그인 정보와 준비한 저장소를 버린다. 그 뒤에 오는 응답은 모두 버린다.
 #[tauri::command]
 pub fn auth_cancel(connect: State<'_, Connect>) {
     connect.reset();
 }
 
-/// 승인된 로그인으로 노트 저장소를 준비한다: 계정 조회 → 저장소 찾기·만들기 → 내려받기(빈 저장소면 첫 커밋 푸시) →
-/// 키체인에 토큰 → 연결 정보. 키체인에 넣지 못하면 연결 정보를 쓰지 않는다. 실패하면 로그인은 그대로라 다시 시도할 수 있다.
-/// 준비는 한 번에 하나이고, 끝났을 때 그 로그인이 여전히 지금 차례일 때만 연결을 확정한다(그사이 취소·새 로그인·`다음에`면 버린다).
+/// 준비한 저장소와 지금 노트 폴더. `same`: 지금 노트 폴더가 바로 그 저장소 폴더다(같은 계정으로 다시 연결).
+/// `local_notes`: 지금 노트 폴더에서 쓰던 노트 수, `repo_notes`: 저장소 폴더의 노트 수(둘 다 처음 그대로의 `시작하기`는 세지 않는다).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparedRepo {
+    same: bool,
+    local_notes: usize,
+    repo_notes: usize,
+}
+
+/// 승인된 로그인으로 노트 저장소를 준비한다: 계정 조회 → 저장소 찾기·만들기 → 내려받기(빈 저장소면 첫 커밋 푸시) → 노트 수 세기.
+/// 연결은 아직 확정하지 않는다(`connect_repo`). 실패하면 로그인은 그대로라 다시 시도할 수 있다.
+/// 준비는 한 번에 하나이고, 끝났을 때 그 로그인이 여전히 지금 차례일 때만 준비한 저장소를 남긴다.
 #[tauri::command]
-pub async fn prepare_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, attempt: u64) -> CommandResult<()> {
+pub async fn prepare_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, attempt: u64) -> CommandResult<PreparedRepo> {
     let token = {
         let mut login = connect.login();
-        if login.preparing {
+        if login.busy {
             return Err(CommandError::other("저장소를 이미 준비하는 중이다"));
         }
         let token = match (&login.token, login.attempt == attempt) {
             (Some(token), true) => token.clone(),
             _ => return Err(CommandError::other("승인된 로그인이 없다")),
         };
-        login.preparing = true;
+        login.busy = true;
         token
     };
     let dirs = connect.dirs.clone();
-    let worker_token = token.clone();
-    let prepared = tauri::async_runtime::spawn_blocking(move || -> Result<(String, PathBuf), GithubError> {
-        let token = worker_token;
+    let current = vault.current().map(|root| root.path);
+    let prepared = tauri::async_runtime::spawn_blocking(move || -> Result<(Prepared, PreparedRepo), GithubError> {
         let account = github::account(&token)?;
         github::ensure_repo(&token, &account)?;
-        let folder = repo::prepare(&repo::Target {
-            base: &dirs.notes,
-            login: &account.login,
-            name: REPO_NAME,
-            url: &account.repo_url(),
-            token: &token,
-            email: &account.noreply_email(),
-        })
-        .map_err(|_| GithubError::Failed)?;
-        Ok((account.login, folder))
+        let (login, email, url) = (account.login.clone(), account.noreply_email(), account.repo_url());
+        let target = repo::Target { base: &dirs.notes, login: &login, name: REPO_NAME, url: &url, token: &token, email: &email };
+        let folder = repo::prepare(&target).map_err(|_| GithubError::Failed)?;
+        let same = current.as_ref().is_some_and(|path| same_folder(path, &folder));
+        let local_notes = match &current {
+            Some(path) if !same => merge::count_notes(path).map_err(|_| GithubError::Failed)?,
+            _ => 0,
+        };
+        let repo_notes = merge::count_notes(&folder).map_err(|_| GithubError::Failed)?;
+        Ok((Prepared { login, email, url, folder }, PreparedRepo { same, local_notes, repo_notes }))
     })
     .await;
     let mut login = connect.login();
-    login.preparing = false;
-    let (account, folder) = prepared.map_err(|_| CommandError::other("저장소를 준비하지 못했다"))??;
-    // 확정: 차례를 확인하고, 키체인 → 연결 정보 → 노트 폴더 순서. 로그인 상태를 잡은 채 해서 취소와 엇갈리지 않는다.
+    login.busy = false;
+    let (prepared, result) = prepared.map_err(|_| CommandError::other("저장소를 준비하지 못했다"))??;
     if login.attempt != attempt {
         return Err(CommandError::other("취소된 로그인"));
     }
-    // 연결 정보를 쓰지 못하면 키체인도 되돌린다(성공한 연결만 남긴다). 그 계정의 앞선 토큰이 있었으면 그것으로.
-    // 앞선 토큰을 읽지 못하면(없음이 아니라 읽지 못함) 되돌릴 수 없으므로 바꾸지 않고 실패한다.
-    let previous = keychain::read(&account).map_err(|_| CommandError::other("키체인의 기존 토큰을 읽지 못해 바꾸지 않는다"))?;
-    keychain::store(&account, &token).map_err(|_| CommandError::other("키체인에 넣지 못했다"))?;
-    if let Err(e) = connection::save(&connect.dirs.config, &Saved::Github { login: account.clone(), folder: folder.clone() }) {
+    login.prepared = Some(prepared);
+    Ok(result)
+}
+
+fn same_folder(a: &std::path::Path, b: &std::path::Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// 연결한 결과. `push_failed`: 합친 노트의 커밋을 GitHub에 올리지 못했다(연결은 됐다).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Connected {
+    push_failed: bool,
+}
+
+/**
+ * 준비한 저장소로 연결한다. `merge`면 먼저 지금 노트 폴더의 노트를 저장소 폴더에 합친다(복사 → 이번에 복사한 파일만 담은 커밋).
+ * 그다음 확정(키체인 → 연결 정보 → 노트 폴더 바꾸기)하고, 합친 커밋이 있으면 원격 `main`에 올린다.
+ * 합치기나 확정이 실패하면 이번 커밋과 복사한 것을 되돌려 저장소 폴더를 합치기 전과 같게 하고 실패한다. 로그인과 준비한 저장소는
+ * 그대로라 로그인 없이 다시 시도할 수 있다. 올리기만 실패하면 연결은 그대로이고 `push_failed`다.
+ * 쓰던 노트가 없거나 지금 노트 폴더가 그 저장소 폴더면 합치지 않는다. 열린 노트 저장과 설정 쓰기 마침은 화면이 먼저 한다.
+ */
+#[tauri::command]
+pub async fn connect_repo(connect: State<'_, Connect>, vault: State<'_, Vault>, attempt: u64, merge: bool) -> CommandResult<Connected> {
+    let (token, prepared) = {
+        let mut login = connect.login();
+        if login.busy {
+            return Err(CommandError::other("이미 연결하는 중이다"));
+        }
+        let ready = match (&login.token, &login.prepared, login.attempt == attempt) {
+            (Some(token), Some(prepared), true) => (token.clone(), prepared.clone()),
+            _ => return Err(CommandError::other("준비한 저장소가 없다")),
+        };
+        login.busy = true;
+        ready
+    };
+    let source = vault.current().map(|root| root.path).filter(|path| merge && !same_folder(path, &prepared.folder));
+    let base = connect.dirs.notes.clone();
+    let (worker_token, worker) = (token.clone(), prepared.clone());
+    // 합친 것: 복사한 것과(복사한 파일이 있으면) 그 커밋.
+    let merged = tauri::async_runtime::spawn_blocking(move || -> io::Result<Option<(merge::Copied, Option<repo::Import>)>> {
+        let Some(source) = source else { return Ok(None) };
+        if merge::count_notes(&source)? == 0 {
+            return Ok(None);
+        }
+        let copied = merge::copy_into(&source, &worker.folder)?;
+        if copied.files.is_empty() {
+            return Ok(Some((copied, None)));
+        }
+        match repo::commit_import(&worker.folder, &copied.files, &worker.target(&base, &worker_token)) {
+            Ok(import) => Ok(Some((copied, Some(import)))),
+            Err(e) => {
+                merge::undo(&copied);
+                Err(e)
+            }
+        }
+    })
+    .await;
+
+    // 확정은 로그인 상태를 잡은 채 한다(올리기는 놓은 뒤에).
+    let merged = {
+        let mut login = connect.login();
+        login.busy = false;
+        let merged = merged.map_err(|_| CommandError::other("노트를 합치지 못했다"))??;
+        let undo = |merged: &Option<(merge::Copied, Option<repo::Import>)>| {
+            if let Some((copied, import)) = merged {
+                if let Some(import) = import {
+                    repo::undo_import(&prepared.folder, import);
+                }
+                merge::undo(copied);
+            }
+        };
+        // 확정: 차례를 확인하고, 키체인 → 연결 정보 → 노트 폴더 순서. 취소·로그아웃과 엇갈리지 않는다.
+        if login.attempt != attempt {
+            undo(&merged);
+            return Err(CommandError::other("취소된 로그인"));
+        }
+        if let Err(e) = save_connection(&connect.dirs, &prepared, &token) {
+            undo(&merged);
+            return Err(e);
+        }
+        *login = Login { attempt: login.attempt + 1, ..Login::default() };
+        vault.set(Some(Root { path: prepared.folder.clone(), create: false, login: Some(prepared.login.clone()) }));
+        merged
+    };
+
+    let Some((_, Some(import))) = merged else { return Ok(Connected { push_failed: false }) };
+    let base = connect.dirs.notes.clone();
+    let pushed = tauri::async_runtime::spawn_blocking(move || {
+        repo::push_import(&prepared.folder, &import, &prepared.target(&base, &token))
+    })
+    .await;
+    Ok(Connected { push_failed: !matches!(pushed, Ok(Ok(()))) })
+}
+
+/// 토큰을 키체인에, 연결 정보를 파일에 남긴다. 연결 정보를 쓰지 못하면 키체인도 되돌린다(성공한 연결만 남긴다).
+/// 그 계정의 앞선 토큰이 있었으면 그것으로. 앞선 토큰을 읽지 못하면(없음이 아니라 읽지 못함) 되돌릴 수 없으므로 바꾸지 않고 실패한다.
+fn save_connection(dirs: &Dirs, prepared: &Prepared, token: &str) -> CommandResult<()> {
+    let account = &prepared.login;
+    let previous = keychain::read(account).map_err(|_| CommandError::other("키체인의 기존 토큰을 읽지 못해 바꾸지 않는다"))?;
+    keychain::store(account, token).map_err(|_| CommandError::other("키체인에 넣지 못했다"))?;
+    if let Err(e) = connection::save(&dirs.config, &Saved::Github { login: account.clone(), folder: prepared.folder.clone() }) {
         let restored = match previous {
-            Some(old) => keychain::store(&account, &old),
-            None => keychain::delete(&account),
+            Some(old) => keychain::store(account, &old),
+            None => keychain::delete(account),
         };
         return Err(match restored {
             Ok(()) => e.into(),
             Err(_) => CommandError::other("연결 정보를 쓰지 못했고 키체인도 되돌리지 못했다"),
         });
     }
-    *login = Login { attempt: login.attempt + 1, ..Login::default() };
-    vault.set(Some(Root { path: folder, create: false, login: Some(account) }));
     Ok(())
 }
 
-/// `시작하기`: 안내를 끝내고 창을 노트 창 크기로 키운다(연결돼 있으면 `연결 해제…`를 켠다).
+/// `시작하기`: 안내를 끝내고 창을 노트 창 크기로 키운다.
 #[tauri::command]
 pub fn start_notes(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<()> {
-    let root = vault.root()?;
+    vault.root()?;
     // 창을 맞추지 못해도 노트 폴더는 이미 정해졌다: 화면은 노트 화면으로 간다(상태와 화면을 어긋나게 하지 않는다).
-    let _ = window::apply(&app, window::Mode::Notes { connected: root.login.is_some() });
+    let _ = window::apply(&app, window::Mode::Notes);
     Ok(())
 }
 
-/// 연결 해제: 키체인의 토큰(지우지 못해도 계속)과 연결 정보를 지우고 노트 폴더를 정해지지 않은 상태로 둔다.
-/// 창은 안내 창 크기로 돌아가고 `연결 해제…`는 흐려진다. 노트 폴더와 GitHub 쪽 승인은 그대로 둔다. 열린 노트 저장은 화면이 먼저 한다.
+/// 로그아웃: 연결 정보를 '로그아웃한 폴더'로 먼저 고쳐 쓰고, 그것이 성공한 뒤에 키체인의 토큰을 지운다(지우지 못해도 계속:
+/// 남은 토큰은 다음 연결 때 덮어쓴다). 노트 폴더와 노트 화면은 그대로다. GitHub 쪽 승인과 저장소는 건드리지 않는다.
+/// 연결 정보를 고쳐 쓰지 못하면 아무것도 바꾸지 않고 실패한다.
 #[tauri::command]
-pub fn disconnect(app: AppHandle, connect: State<'_, Connect>, vault: State<'_, Vault>) -> CommandResult<()> {
-    // 로그인 상태를 잡은 채 한다(준비 확정·`다음에`와 엇갈리지 않는다). 연결 정보부터 지운다: 지우지 못하면 아무것도 바꾸지 않는다.
+pub fn logout(connect: State<'_, Connect>, vault: State<'_, Vault>) -> CommandResult<()> {
+    // 로그인 상태를 잡은 채 한다(연결 확정·`다음에`와 엇갈리지 않는다).
     let mut login = connect.login();
-    connection::clear(&connect.dirs.config)?;
-    if let Some(Root { login: Some(account), .. }) = vault.current() {
-        let _ = keychain::delete(&account);
-    }
+    let Some(Root { path, login: Some(account), .. }) = vault.current() else { return Ok(()) };
+    connection::save(&connect.dirs.config, &Saved::Folder { folder: path.clone() })?;
+    let _ = keychain::delete(&account);
     login.reset();
-    vault.set(None);
-    drop(login);
-    // 창을 맞추지 못해도 해제는 끝났다: 화면은 안내로 간다.
-    let _ = window::apply(&app, window::Mode::Onboarding);
+    vault.set(Some(Root { path, create: false, login: None }));
     Ok(())
 }
 
@@ -469,5 +629,13 @@ mod tests {
         assert_eq!(vault.root().unwrap(), root);
         vault.set(None);
         assert!(vault.root().is_err());
+    }
+
+    #[test]
+    fn the_note_folder_is_shown_from_the_documents_folder() {
+        let dirs = Dirs { config: PathBuf::from("/c"), notes: PathBuf::from("/Users/me/Documents/C2Kim Notes") };
+        assert_eq!(shown_folder(&dirs, &dirs.notes.join("octocat/vaults-test")), "문서/C2Kim Notes/octocat/vaults-test");
+        assert_eq!(shown_folder(&dirs, &dirs.local_folder()), "문서/C2Kim Notes/_local");
+        assert_eq!(shown_folder(&dirs, std::path::Path::new("/elsewhere/notes")), "/elsewhere/notes");
     }
 }
