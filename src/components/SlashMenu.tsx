@@ -12,11 +12,14 @@ const GAP = 4;
 const MAX_WIDTH = 280;
 /** 편집 영역 좌우 끝에서 띄우는 여백. */
 const EDGE = 8;
+/** 메뉴를 띄울 최소 높이(안쪽 여백 4px 위아래 + 항목 한 줄 32px). */
+const ROW_MIN = 4 * 2 + 32;
 
 /**
  * 편집기 안의 슬래시 메뉴(design.md '슬래시 메뉴'). 창 기준(`position: fixed`)으로 `/` 글자 아래에 띄우고, 편집 영역(`.page`) 밖으로 나가지 않는다:
  * 아래에 자리가 없으면 커서 줄 위에 뜨고, 위아래 어디에도 다 들어가지 않으면 넓은 쪽에 그 높이만큼만 보인다(안에서 스크롤).
- * 한 번 정한 위아래는 그쪽에 들어가는 동안 지킨다(걸러서 낮아져도 뛰지 않게). `/` 줄이 편집 영역 밖으로 스크롤되면 숨는다.
+ * 한 번 정한 위아래는 그쪽에 들어가는 동안 지킨다(걸러서 낮아져도 뛰지 않게).
+ * `/` 줄이 편집 영역 밖으로 스크롤되거나 메뉴를 놓을 자리가 없으면 메뉴를 닫는다(친 글자는 남는다): 보이지 않는 메뉴가 키를 받지 않게.
  * 포커스는 편집기에 남는다: 키는 편집기가 받고(editor/slash.ts), 메뉴를 눌러도 포커스가 옮겨 가지 않는다.
  * 뒤에 막을 깔지 않는다: 메뉴 밖을 누르면 메뉴만 닫히고 그 누름은 평소대로 간다.
  */
@@ -25,7 +28,7 @@ export function SlashMenu({ view, slash }: Props) {
   const up = useRef<boolean | null>(null);
   /** CSS의 최대 높이(이름표 한 줄 + 여덟 줄). 자리가 모자라면 그보다 낮게 보인다. */
   const cssMax = useRef(0);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | { visibility: "hidden" } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
   const [, relayout] = useReducer((n: number) => n + 1, 0);
 
   // 편집 영역을 스크롤하면 `/`를 따라간다.
@@ -56,11 +59,6 @@ export function SlashMenu({ view, slash }: Props) {
     const line = view.lineBlockAt(slash.from);
     const lineTop = view.documentTop + line.top;
     const lineBottom = view.documentTop + line.bottom;
-    const hide = () => {
-      if (!pos || !("visibility" in pos)) setPos({ visibility: "hidden" });
-    };
-    // `/` 줄이 편집 영역 밖이면 낡은 자리에 남기지 않고 숨긴다.
-    if (!slashAt || lineBottom <= area.top || lineTop >= area.bottom) return hide();
     const width = Math.min(MAX_WIDTH, area.width - EDGE * 2);
     // 다 보일 때의 높이(테두리 포함, CSS 최대 높이까지).
     const natural = Math.min(menu.scrollHeight + menu.offsetHeight - menu.clientHeight, cssMax.current);
@@ -69,12 +67,16 @@ export function SlashMenu({ view, slash }: Props) {
     if (up.current === null || natural > (up.current ? above : below)) {
       up.current = natural > below && (natural <= above || above > below);
     }
-    const maxHeight = Math.max(0, Math.min(natural, up.current ? above : below));
+    const maxHeight = Math.min(natural, up.current ? above : below);
+    // 항목 한 줄도 들어가지 않으면(줄이 영역 밖이거나 위아래가 모두 막힘) 놓을 곳이 없다.
+    const minHeight = menu.offsetHeight - menu.clientHeight + ROW_MIN;
+    if (!slashAt || lineBottom <= area.top || lineTop >= area.bottom || maxHeight < minHeight || width <= 0) {
+      view.dispatch({ effects: closeSlash.of(null) });
+      return;
+    }
     const top = up.current ? lineTop - GAP - maxHeight : lineBottom + GAP;
     const left = Math.max(area.left + EDGE, Math.min(slashAt.left, area.right - EDGE - width));
-    if (!pos || "visibility" in pos || pos.top !== top || pos.left !== left || pos.width !== width || pos.maxHeight !== maxHeight) {
-      setPos({ top, left, width, maxHeight });
-    }
+    if (pos?.top !== top || pos.left !== left || pos.width !== width || pos.maxHeight !== maxHeight) setPos({ top, left, width, maxHeight });
   });
 
   // 골라진 줄은 늘 메뉴 안에 보이게 한다(가장 가까운 끝에 맞춘다).
@@ -86,7 +88,7 @@ export function SlashMenu({ view, slash }: Props) {
     else if (item.offsetTop + item.offsetHeight > menu.scrollTop + menu.clientHeight) {
       menu.scrollTop = item.offsetTop + item.offsetHeight - menu.clientHeight;
     }
-  }, [slash.active, slash.items]);
+  }, [slash.active, slash.items, pos?.maxHeight]);
 
   return (
     <div

@@ -214,7 +214,7 @@ const slashKeys = Prec.highest(
  * 조합 중의 Enter: 편집기는 조합을 마치는 Enter를 키 묶음에 보내지 않는다(Safari는 조합이 끝난 직후의 Enter도).
  * 그래서 메뉴가 떠 있는데 Enter를 아무도 받지 않았으면 그 메뉴에 예약해 두고, 조합이 끝나면 골라진 항목을 넣는다(완료 조건 13: `/표` 조합 중 Enter).
  * 예약은 그 메뉴가 닫히거나 다른 메뉴가 뜨면 버린다. 넣은 뒤 같은 Enter를 떼기 전에 키가 한 번 더 오면(브라우저가 조합을 마치는 Enter를 다시 보내는 경우)
- * 줄이 바뀌지 않게 삼키고, 한 번 뗀 뒤의 새 Enter는 그대로 둔다.
+ * 줄이 바뀌지 않게 그 하나만 삼킨다. 뗀 뒤의 새 Enter, 누르고 있어 반복되는 Enter, 포커스를 잃었다 돌아온 뒤의 Enter는 그대로 둔다.
  * 편집기가 포커스를 잃으면 메뉴를 닫는다(메뉴 밖을 누르는 것은 SlashMenu가 본다).
  */
 const slashInput = ViewPlugin.fromClass(
@@ -233,7 +233,8 @@ const slashInput = ViewPlugin.fromClass(
     }
     swallow = (e: KeyboardEvent) => {
       if (e.key !== "Enter") return;
-      if (this.held && !e.isComposing) {
+      if (this.held && !e.isComposing && !e.repeat) {
+        this.held = false;
         e.preventDefault();
         e.stopPropagation();
       }
@@ -282,6 +283,8 @@ const slashInput = ViewPlugin.fromClass(
   {
     eventHandlers: {
       blur(_e, view) {
+        // 편집기 밖에서 뗀 키는 keyup이 오지 않는다: 키 상태를 비운다.
+        this.down = this.held = false;
         if (view.state.field(slashField, false)) view.dispatch({ effects: closeSlash.of(null) });
         return false;
       },
