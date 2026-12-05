@@ -1,0 +1,163 @@
+import { isolateHistory } from "@codemirror/commands";
+import { syntaxTree } from "@codemirror/language";
+import { StateEffect, StateField, type EditorState, type Line } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
+import type { SyntaxNode } from "@lezer/common";
+import { errorKind } from "../store/types";
+import { imageSource } from "./image";
+
+/*
+ * 그림 넣기(S010): 붙여넣기·끌어다 놓기·메뉴가 같은 길로 넣는다. 저장이 모두 끝난 뒤 성공한 것만 한 번에(되돌리기 한 번) 넣고,
+ * 실패는 알림 하나로 알린다. 저장하는 사이의 편집은 기준 줄이 따라가고(상태 필드), 다른 노트로 바뀌었으면 넣지 않는다.
+ */
+
+/** 넣지 못한 까닭. 알림의 종류다(story.md 범위 6). */
+export type ImageFailKind = "imageType" | "imageSize" | "imageSave";
+
+/** 여러 실패가 섞이면 하나만 보인다: 저장 실패, 10MB 초과, 받지 않는 종류 순. */
+const FAIL_ORDER: ImageFailKind[] = ["imageSave", "imageSize", "imageType"];
+
+/** 저장 하나의 결과: 노트에 적을 경로, 실패의 까닭, 또는 넣을 것 없음(고르기 취소). */
+export type SaveResult = string | { fail: ImageFailKind } | null;
+
+/** 받은 파일을 그대로 저장소 통로에 넘긴다. 종류·크기는 저장소가 가린다. */
+export async function saveFile(view: EditorView, file: Blob): Promise<SaveResult> {
+  const source = view.state.facet(imageSource);
+  if (!source) return { fail: "imageSave" };
+  try {
+    return await source.save(new Uint8Array(await file.arrayBuffer()));
+  } catch (e) {
+    return { fail: failKind(e) };
+  }
+}
+
+export function failKind(e: unknown): ImageFailKind {
+  const kind = errorKind(e);
+  return kind === "imageType" || kind === "imageSize" ? kind : "imageSave";
+}
+
+const addPending = StateEffect.define<{ id: number; pos: number }>();
+const removePending = StateEffect.define<number>();
+
+/** 저장을 기다리는 넣기의 기준 자리(기준 줄의 맨 앞). 본문을 고치면 함께 옮겨진다. */
+const pendingField = StateField.define<ReadonlyMap<number, number>>({
+  create: () => new Map(),
+  update(value, tr) {
+    const effects = tr.effects.filter((e) => e.is(addPending) || e.is(removePending));
+    if (!effects.length && !(tr.docChanged && value.size)) return value;
+    const next = new Map(tr.docChanged ? [...value].map(([id, pos]) => [id, tr.changes.mapPos(pos, -1)]) : value);
+    for (const e of effects) {
+      if (e.is(addPending)) next.set(e.value.id, e.value.pos);
+      else if (e.is(removePending)) next.delete(e.value);
+    }
+    return next;
+  },
+});
+
+let pendingSeq = 0;
+
+/**
+ * `pos`가 든 줄을 기준으로 저장들(`jobs`)이 끝나면 그림을 넣는다. 저장은 이미 시작된 것이다.
+ * 고르기 창처럼 저장이 끝나기 전에 노트가 바뀌어도 파일은 남는다(본문에는 넣지 않는다).
+ */
+export async function placeImages(view: EditorView, pos: number, jobs: Promise<SaveResult>[]): Promise<void> {
+  const id = ++pendingSeq;
+  view.dispatch({ effects: addPending.of({ id, pos: view.state.doc.lineAt(pos).from }) });
+  const results = await Promise.all(jobs);
+  // 편집기가 닫혔으면(다른 노트로 바뀜) 넣지 않는다.
+  if (!view.dom.isConnected) return;
+  const at = view.state.field(pendingField).get(id);
+  const paths = results.filter((r): r is string => typeof r === "string");
+  const fails = new Set(results.flatMap((r) => (r && typeof r === "object" ? [r.fail] : [])));
+  const insert = at !== undefined && paths.length ? imageInsert(view.state, at, paths) : null;
+  view.dispatch({
+    effects: removePending.of(id),
+    ...(insert && {
+      changes: insert.changes,
+      selection: { anchor: insert.cursor },
+      scrollIntoView: true,
+      annotations: isolateHistory.of("full"),
+      userEvent: "input.paste",
+    }),
+  });
+  const fail = FAIL_ORDER.find((kind) => fails.has(kind));
+  if (fail) view.state.facet(imageSource)?.onFail(fail);
+}
+
+/** 그림을 덩어리 아래로 넣어야 하는 블록: 목록·인용(콜아웃 포함)·표·코드 블록. 그 아래에 바로 붙은 그림 문법은 그 덩어리 안의 글이 된다. */
+const BLOCKS = new Set(["BulletList", "OrderedList", "Blockquote", "Table", "FencedCode", "CodeBlock"]);
+
+/** 그 줄이 든 문서 바로 아래의 덩어리(BLOCKS). 없으면 null. */
+export function blockAt(state: EditorState, line: Line): SyntaxNode | null {
+  for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(line.from, 1); node; node = node.parent) {
+    if (node.parent?.name !== "Document") continue;
+    return BLOCKS.has(node.name) && node.from <= line.to && node.to >= line.from ? node : null;
+  }
+  return null;
+}
+
+/**
+ * 그림이 들어갈 덩어리: 기준 줄이 덩어리에 속하면 그 덩어리. 기준 줄이 비어 있고 바로 위 줄이 덩어리의 줄이어도 그 덩어리다
+ * (그 빈 줄에 넣으면 그림이 위 덩어리에 붙는다). 그 밖에는 null.
+ */
+export function targetBlock(state: EditorState, line: Line): SyntaxNode | null {
+  const own = blockAt(state, line);
+  if (own || line.text.trim() || line.number === 1) return own;
+  const above = state.doc.line(line.number - 1);
+  return above.text.trim() ? blockAt(state, above) : null;
+}
+
+/**
+ * 그림 줄들을 넣는 바꿈과 넣은 뒤의 커서(story.md 범위 4). 기준 줄이 비어 있으면 그 줄에, 글자가 있으면 바로 아래에 새 줄로,
+ * 덩어리면 그 마지막 줄 아래에 빈 줄 하나를 두고 넣는다. 커서는 그림 줄의 다음 줄 맨 앞(없으면 새 줄을 만든다).
+ */
+export function imageInsert(state: EditorState, pos: number, paths: string[]) {
+  const { doc } = state;
+  const line = doc.lineAt(pos);
+  const images = paths.map((p) => `![](${p})`).join("\n");
+  const block = targetBlock(state, line);
+  let from: number;
+  let to: number;
+  let text: string;
+  if (block) {
+    from = to = doc.lineAt(block.to).to;
+    text = `\n\n${images}`;
+  } else if (!line.text.trim()) {
+    from = line.from;
+    to = line.to;
+    text = images;
+  } else {
+    from = to = line.to;
+    text = `\n${images}`;
+  }
+  const hasNext = to < doc.length;
+  if (!hasNext) text += "\n";
+  const cursor = from + text.length + (hasNext ? 1 : 0);
+  return { changes: { from, to, insert: text }, cursor };
+}
+
+/**
+ * 붙여넣기: 클립보드에 파일이 있고 글자가 없거나 글자가 그 파일들의 이름뿐이면(Finder에서 복사한 그림 파일) 그림으로 넣는다.
+ * 글자가 함께 있으면(표 계산 앱·웹 페이지) 지금처럼 글자만 붙는다. 파일을 얻지 못하면 글자만 붙는다.
+ */
+function pastedFiles(data: DataTransfer): File[] {
+  const files = [...data.files];
+  if (!files.length) return [];
+  const text = data.getData("text/plain").trim();
+  if (!text) return files;
+  const names = new Set(files.map((f) => f.name.normalize("NFC")));
+  const lines = text.split(/[\r\n]+/).map((l) => l.trim().normalize("NFC")).filter(Boolean);
+  return lines.every((l) => names.has(l)) ? files : [];
+}
+
+const pasteImages = EditorView.domEventHandlers({
+  paste(e, view) {
+    const files = e.clipboardData ? pastedFiles(e.clipboardData) : [];
+    if (!files.length) return false;
+    e.preventDefault();
+    void placeImages(view, view.state.selection.main.head, files.map((f) => saveFile(view, f)));
+    return true;
+  },
+});
+
+export const imageInserting = [pendingField, pasteImages];

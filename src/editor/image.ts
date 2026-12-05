@@ -2,6 +2,7 @@ import { Facet, type Range, type Text } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { blockIconElement } from "../components/blockIcons";
+import type { ImageFailKind } from "./imageInsert";
 
 /*
  * 본문의 그림 줄(S010): 한 줄에 그림 문법 하나만 있으면(문서 바로 아래 문단의 줄) 그 줄 바로 아래에 그림 블록을 둔다.
@@ -9,12 +10,18 @@ import { blockIconElement } from "../components/blockIcons";
  * 블록이 다시 만들어지지 않고, 움직이는 높이는 원문 한 줄뿐이다(design.md 화면 2). 클래스 이름은 styles/editor.css와 맞춘다.
  */
 
-/** 편집기가 그림을 읽는 곳. 노트 하나에 편집기 하나라 열 때의 노트 경로를 쓴다(옮긴 뒤에는 다음에 열 때 새 자리로 푼다). */
+/** 편집기가 그림을 읽고 넣는 곳. 노트 하나에 편집기 하나라 열 때의 노트 경로를 쓴다(옮긴 뒤에는 다음에 열 때 새 자리로 푼다). */
 export interface ImageSource {
   /** 열린 노트의 노트 폴더 기준 경로(`개발/표와 그림.md`). 상대 경로의 그림을 이 노트의 폴더 기준으로 푼다. */
   notePath: string;
   /** 노트 폴더 기준 경로(앞의 `/` 없이)의 그림. */
   read: (path: string) => Promise<Blob>;
+  /** 그림을 저장하고 노트에 적을 경로를 돌려준다(`NoteStore.saveImage`). */
+  save: (bytes: Uint8Array) => Promise<string>;
+  /** 파일 고르기 창으로 골라 저장한 경로. 취소하면 null(`NoteStore.pickImage`). */
+  pick: () => Promise<string | null>;
+  /** 넣지 못했다(알림). */
+  onFail: (kind: ImageFailKind) => void;
 }
 
 export const imageSource = Facet.define<ImageSource, ImageSource | null>({ combine: (values) => values[0] ?? null });

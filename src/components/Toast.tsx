@@ -21,6 +21,9 @@ const TEXT: Record<ToastKind, { title: string; detail?: string }> = {
   logout: { title: "로그아웃하지 못했습니다" },
   connect: { title: "연결하지 못했습니다" },
   pushFailed: { title: "노트를 GitHub에 올리지 못했습니다", detail: "노트는 이 Mac에 있습니다." },
+  imageType: { title: "이미지를 넣지 못했습니다", detail: "PNG, JPEG, GIF, WebP 파일만 넣을 수 있습니다." },
+  imageSize: { title: "이미지를 넣지 못했습니다", detail: "10MB보다 큰 파일은 넣을 수 없습니다." },
+  imageSave: { title: "이미지를 저장하지 못했습니다" },
 };
 
 /** 이만큼 지나면 사라진다. 마우스를 올리거나 포커스가 있으면 멈춘다. */

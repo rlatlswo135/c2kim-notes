@@ -837,7 +837,13 @@ export default function App({ folderChange, onFolderChanged }: Props) {
             highlight={searchNeedle(search.query)}
             handleRef={editor}
             outline={outline}
-            images={{ notePath: doc.node.path, read: (path) => store.readImage(path) }}
+            images={{
+              notePath: doc.node.path,
+              read: (path) => store.readImage(path),
+              save: (bytes) => store.saveImage(bytes),
+              pick: () => store.pickImage(),
+              onFail: showToast,
+            }}
             onChange={session.edit}
           />
         )}

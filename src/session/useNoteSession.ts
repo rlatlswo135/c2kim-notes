@@ -23,7 +23,10 @@ export type ToastKind =
   | "openFile"
   | "logout"
   | "connect"
-  | "pushFailed";
+  | "pushFailed"
+  | "imageType"
+  | "imageSize"
+  | "imageSave";
 /** 확인 창의 종류와 문구에 들어가는 값. */
 export type ConfirmRequest =
   | { kind: "move" }

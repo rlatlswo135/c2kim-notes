@@ -8,6 +8,7 @@ import { SlashMenu } from "../components/SlashMenu";
 import { findAll, searchNeedle } from "../store/search";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
 import { imageLoader, imageSource, type ImageSource } from "./image";
+import { imageInserting } from "./imageInsert";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
 import { outlineReporter, type OutlineStore } from "./outline";
@@ -47,7 +48,7 @@ interface Props {
   handleRef: RefObject<EditorHandle | null>;
   /** 이 노트의 목차(헤딩과 지금 위치)를 쓰는 곳. 편집기가 닫히면 비운다. */
   outline: OutlineStore;
-  /** 본문의 그림을 읽는 곳. 열 때의 값을 쓴다. */
+  /** 본문의 그림을 읽고 넣는 곳. 열 때의 값을 쓴다. */
   images: ImageSource;
   onChange: (content: string) => void;
 }
@@ -94,6 +95,7 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           livePreview,
           imageSource.of(images),
           imageLoader,
+          imageInserting,
           linkClick,
           EditorView.lineWrapping,
           labelRef.current.of(EditorView.contentAttributes.of({ "aria-label": label })),
