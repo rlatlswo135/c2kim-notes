@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language";
 import { EditorState, StateField, type Range } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import type { SyntaxNodeRef } from "@lezer/common";
+import { blockIconElement, type BlockIconName } from "../components/blockIcons";
 import { isMac } from "../platform";
 
 const LINK_TITLE = isMac ? "⌘ 클릭으로 열기" : "Ctrl 클릭으로 열기";
@@ -90,6 +91,32 @@ class HrWidget extends WidgetType {
   }
 }
 
+/** 콜아웃의 종류(GitHub의 다섯): 원문의 `[!NOTE]` → 이름표와 아이콘. */
+const CALLOUT: Record<string, { label: string; icon: BlockIconName }> = {
+  note: { label: "참고", icon: "note" },
+  tip: { label: "팁", icon: "tip" },
+  important: { label: "중요", icon: "important" },
+  warning: { label: "주의", icon: "warning" },
+  caution: { label: "경고", icon: "caution" },
+};
+const CALLOUT_LINE = /^\s*\[!(note|tip|important|warning|caution)\]\s*$/i;
+
+/** 콜아웃 첫 줄의 `[!종류]` 자리에 서는 아이콘과 이름표. 아이콘은 줄의 왼쪽 홈에 선다(editor.css). */
+class CalloutLabelWidget extends WidgetType {
+  constructor(readonly kind: string) {
+    super();
+  }
+  eq(other: CalloutLabelWidget) {
+    return other.kind === this.kind;
+  }
+  toDOM() {
+    const label = document.createElement("span");
+    label.className = "cm-callout-label";
+    label.append(blockIconElement(CALLOUT[this.kind].icon), CALLOUT[this.kind].label);
+    return label;
+  }
+}
+
 /** 체크 목록의 상자. 클릭하면 `[ ]` ↔ `[x]`를 바꾸고 커서는 옮기지 않는다. */
 class CheckboxWidget extends WidgetType {
   constructor(readonly checked: boolean) {
@@ -144,8 +171,10 @@ function buildDecorations(state: EditorState): DecorationSet {
   const symbol = (from: number, to: number) => {
     if (from < to) deco.push((onActiveLine(from) ? markVisible : hidden).range(from, to));
   };
-  /** 코드블록 안의 커서 줄에는 띠를 깔지 않는다. */
+  /** 코드블록·콜아웃 안의 커서 줄에는 띠를 깔지 않는다. */
   const noBand = new Set<number>();
+  /** 콜아웃인 인용 블록의 줄. 이 줄의 `>`에는 인용 꾸밈(`cm-quote`)을 붙이지 않는다. */
+  const calloutLines = new Set<number>();
 
   syntaxTree(state).iterate({
     enter(node) {
@@ -160,8 +189,11 @@ function buildDecorations(state: EditorState): DecorationSet {
           // 여는 `#`은 뒤 공백까지, 닫는 `#`은 그것만.
           symbol(node.from, node.from === node.node.parent?.from ? afterSpace(node.to) : node.to);
           return;
+        case "Blockquote":
+          callout(node);
+          return;
         case "QuoteMark":
-          deco.push(lineClass("cm-quote").range(lineStart(node.from)));
+          if (!calloutLines.has(lineNo(node.from))) deco.push(lineClass("cm-quote").range(lineStart(node.from)));
           symbol(node.from, afterSpace(node.to));
           return;
         case "ListMark":
@@ -229,6 +261,33 @@ function buildDecorations(state: EditorState): DecorationSet {
     } else {
       deco.push(Decoration.replace({ widget: new BulletWidget() }).range(mark.from, afterSpace(mark.to)));
     }
+  }
+
+  /**
+   * 첫 줄이 `> [!NOTE]`처럼 종류만 있는 인용 블록은 콜아웃이다: 줄마다 종류의 바탕(`cm-callout`), 첫 줄의 `[!종류]`는
+   * 아이콘과 이름표(커서 줄이면 원문 기호), 위아래는 코드블록과 같은 간격 위젯. 종류를 모르면 보통 인용 그대로다.
+   */
+  function callout(quote: SyntaxNodeRef) {
+    const first = lineNo(quote.from);
+    if (calloutLines.has(first)) return;
+    const mark = quote.node.getChild("QuoteMark");
+    if (!mark || lineNo(mark.from) !== first) return;
+    const head = doc.line(first);
+    const textFrom = afterSpace(mark.to);
+    const kind = CALLOUT_LINE.exec(doc.sliceString(textFrom, head.to))?.[1].toLowerCase();
+    if (!kind) return;
+    const last = lineNo(quote.to);
+    for (let n = first; n <= last; n++) {
+      calloutLines.add(n);
+      if (active.has(n)) noBand.add(n);
+      const cls = ["cm-callout"];
+      if (n === first) cls.push("cm-callout-first");
+      if (n === last) cls.push("cm-callout-last");
+      deco.push(Decoration.line({ class: cls.join(" "), attributes: { "data-kind": kind } }).range(doc.line(n).from));
+    }
+    deco.push(codeGapAbove.range(head.from), codeGapBelow.range(doc.line(last).to));
+    if (active.has(first)) deco.push(markVisible.range(textFrom, head.to));
+    else deco.push(Decoration.replace({ widget: new CalloutLabelWidget(kind) }).range(textFrom, head.to));
   }
 
   function fencedCode(block: SyntaxNodeRef) {

@@ -42,6 +42,20 @@
 
 /* 인용: 왼쪽 2px 선과 인용 글자색. 구분선: 1px */
 .page .cm-editor .cm-quote { padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--color-quote-line); color: var(--quote-color); }
+/* 콜아웃(S009): 인용 블록의 줄마다 종류의 옅은 바탕. 첫 줄·끝 줄에 모서리 4px와 안쪽 여백 12px(코드블록과 같은 방식), 위아래 8px은 .cm-code-gap.
+   아이콘은 왼쪽 홈(16px)에 서고 이름표와 글은 같은 왼쪽 끝(16 + 16 + 12 = 44px)에서 시작한다. 글자는 인용 글자색이 아니라 본문 글자색이다 */
+.page .cm-editor .cm-callout[data-kind="note"] { --kind: var(--callout-note); }
+.page .cm-editor .cm-callout[data-kind="tip"] { --kind: var(--callout-tip); }
+.page .cm-editor .cm-callout[data-kind="important"] { --kind: var(--callout-important); }
+.page .cm-editor .cm-callout[data-kind="warning"] { --kind: var(--callout-warning); }
+.page .cm-editor .cm-callout[data-kind="caution"] { --kind: var(--callout-caution); }
+.page .cm-editor .cm-callout { position: relative; padding-inline: calc(var(--space-4) + 16px + var(--space-3)) var(--space-4); background: color-mix(in oklab, var(--kind) var(--callout-tint), var(--color-surface)); }
+.page .cm-editor .cm-callout-first { padding-block-start: var(--space-3); border-start-start-radius: var(--radius-sm); border-start-end-radius: var(--radius-sm); }
+.page .cm-editor .cm-callout-last { padding-block-end: var(--space-3); border-end-start-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); }
+.page .cm-editor .cm-callout-label { color: var(--kind); font-weight: var(--weight-medium); }
+.page .cm-editor .cm-callout-label .ico { position: absolute; width: 16px; height: 16px; inset-inline-start: var(--space-4); inset-block-start: calc(var(--space-3) + (1em * var(--editor-leading) - 16px) / 2); }
+/* 옅은 바탕 위의 인라인 코드: 코드 바탕이 종류 바탕에 묻히지 않게 글자색을 섞는다 */
+.page .cm-editor .cm-callout .cm-inline-code { background: color-mix(in oklab, var(--color-text) 8%, transparent); }
 .page .cm-editor .cm-hr { display: inline-block; width: 100%; vertical-align: middle; border-top: var(--border-width) solid var(--color-border); }
 
 /* 인라인: 굵게·기울임·취소선(취소선 글자색, 선 1.5px)·인라인 코드·링크(밑줄 색·굵기) */
