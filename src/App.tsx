@@ -8,6 +8,7 @@ import { SearchResults, type ResultTarget, type SearchResultsHandle } from "./co
 import { SideResizer } from "./components/SideResizer";
 import { StatusBar } from "./components/StatusBar";
 import { Toast } from "./components/Toast";
+import { Toc } from "./components/Toc";
 import { Tree, type PurgeResult, type TreeLoad } from "./components/Tree";
 import { connection } from "./connect";
 import { Editor, type EditorHandle } from "./editor/Editor";
@@ -52,6 +53,32 @@ function saveSideWidth(width: number) {
   }
 }
 
+/** 목차 칸의 너비(px): 기본 224, 최소 176, 최대 480이고 창 너비의 절반을 넘지 않는다(목록과 같은 규칙). */
+const TOC_WIDTH = { default: 224, min: 176, max: 480 };
+const TOC_WIDTH_KEY = "c2kim-notes.tocWidth";
+const TOC_OPEN_KEY = "c2kim-notes.tocOpen";
+
+/** 목차 칸의 열림 여부와 너비. 이 기기에 기억한다(앱을 다시 열어도 그대로). 처음에는 닫혀 있다. 읽지 못하면 기본값. */
+function loadToc(): { open: boolean; width: number } {
+  try {
+    const width = Number(localStorage.getItem(TOC_WIDTH_KEY));
+    return {
+      open: localStorage.getItem(TOC_OPEN_KEY) === "true",
+      width: Number.isFinite(width) && width > 0 ? width : TOC_WIDTH.default,
+    };
+  } catch {
+    return { open: false, width: TOC_WIDTH.default };
+  }
+}
+
+function saveToc(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // 기억하지 못해도 지금 상태는 그대로 쓴다.
+  }
+}
+
 function useWindowWidth(): number {
   const [width, setWidth] = useState(window.innerWidth);
   useEffect(() => {
@@ -74,12 +101,32 @@ export default function App({ folderChange, onFolderChanged }: Props) {
   const [sideOpen, setSideOpen] = useState(true);
   const toggleSide = useCallback(() => setSideOpen((open) => !open), []);
   const [sideWidth, setSideWidth] = useState(loadSideWidth);
-  const sideMax = Math.min(SIDE_WIDTH.max, Math.floor(useWindowWidth() / 2));
+  const windowWidth = useWindowWidth();
+  const sideMax = Math.min(SIDE_WIDTH.max, Math.floor(windowWidth / 2));
   const sideWidthNow = Math.min(sideMax, Math.max(SIDE_WIDTH.min, sideWidth));
   const changeSideWidth = useCallback((width: number) => {
     setSideWidth(width);
     saveSideWidth(width);
   }, []);
+  // 창 너비로 다시 그려질 때마다 다시 본다(useWindowWidth). 좁은 창에서는 목차 칸이 없다.
+  const narrow = narrowWindow.matches;
+  const [tocOpen, setTocOpen] = useState(() => loadToc().open);
+  const [tocWidth, setTocWidth] = useState(() => loadToc().width);
+  const tocMax = Math.min(TOC_WIDTH.max, Math.floor(windowWidth / 2));
+  const tocWidthNow = Math.min(tocMax, Math.max(TOC_WIDTH.min, tocWidth));
+  const changeTocWidth = useCallback((width: number) => {
+    setTocWidth(width);
+    saveToc(TOC_WIDTH_KEY, String(width));
+  }, []);
+  /** 목차 칸 여닫기. 좁은 창에서는 아무 일도 하지 않는다(기억해 둔 열림 여부도 그대로). */
+  const toggleToc = useCallback(() => {
+    if (narrowWindow.matches) return;
+    setTocOpen((open) => {
+      saveToc(TOC_OPEN_KEY, String(!open));
+      return !open;
+    });
+  }, []);
+  const tocShown = tocOpen && !narrow;
 
   const [tree, setTree] = useState<TreeLoad>({ status: "loading" });
   /** 목록 위 검색창. 검색어가 있는 동안 목록 자리에 결과가 보인다. */
@@ -599,6 +646,9 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       } else if (!shift && (key === "n" || e.code === "KeyN")) {
         e.preventDefault();
         void createNote();
+      } else if (shift && (e.key === "\\" || e.key === "|" || e.code === "Backslash")) {
+        e.preventDefault();
+        toggleToc();
       } else if (!shift && (key === "f" || e.code === "KeyF")) {
         // 노트가 열려 있지 않으면 아무 일도 하지 않는다(브라우저의 찾기 창도 뜨지 않는다).
         e.preventDefault();
@@ -610,15 +660,16 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleSide, createNote, focusSearch, confirmOpen, settingsOpen, toggleSettings]);
+  }, [toggleSide, toggleToc, createNote, focusSearch, confirmOpen, settingsOpen, toggleSettings]);
 
   return (
     <div
       className="app"
       data-side={sideOpen ? "open" : "closed"}
       data-side-pos={look.settings.sidePosition}
+      data-toc={tocShown ? "open" : "closed"}
       data-theme={appearance.dataTheme}
-      style={{ ...appearance.vars, "--side-w": `${sideWidthNow}px` } as CSSProperties}
+      style={{ ...appearance.vars, "--side-w": `${sideWidthNow}px`, "--toc-w": `${tocWidthNow}px` } as CSSProperties}
     >
       <h1 className="visually-hidden">Mindleaf</h1>
       <aside className="side" inert={settingsOpen}>
@@ -724,6 +775,20 @@ export default function App({ folderChange, onFolderChanged }: Props) {
           </div>
         )}
       </main>
+      {/* 목차 칸: 편집 영역 옆, 목록의 반대편 */}
+      {tocShown && <Toc outline={outline} onGo={(from) => editor.current?.goToHeading(from)} inert={settingsOpen} />}
+      {tocShown && !settingsOpen && (
+        <SideResizer
+          width={tocWidthNow}
+          min={TOC_WIDTH.min}
+          max={tocMax}
+          onChange={changeTocWidth}
+          onReset={() => changeTocWidth(TOC_WIDTH.default)}
+          side={look.settings.sidePosition === "left" ? "right" : "left"}
+          label="목차 너비"
+          className="toc-resizer"
+        />
+      )}
       <StatusBar
         sideOpen={sideOpen}
         sidePosition={look.settings.sidePosition}
@@ -734,6 +799,8 @@ export default function App({ folderChange, onFolderChanged }: Props) {
         settingsOpen={settingsOpen}
         onOpenSettings={toggleSettings}
         settingsButtonRef={settingsButton}
+        tocOpen={tocShown}
+        onToggleToc={toggleToc}
         inert={settingsOpen}
       />
       {settingsOpen && (

@@ -74,6 +74,15 @@ export function ChevronDownIcon() {
   );
 }
 
+/** 목차: 들여 쓴 선 세 줄. */
+export function TocIcon() {
+  return (
+    <svg className="ico" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.75 4h10.5M5.75 8h7.5M8.75 12h4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function MoreIcon() {
   return (
     <svg className="ico" viewBox="0 0 16 16" aria-hidden="true">

@@ -17,7 +17,9 @@ export function useNameTip() {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       const name = row.querySelector<HTMLElement>(":scope > .name");
-      if (!name || !row.isConnected || name.scrollWidth <= name.clientWidth) return;
+      // 한 줄 말줄임(가로)이나 두 줄에서 자른 것(세로) 모두.
+      const clipped = name && (name.scrollWidth > name.clientWidth || name.scrollHeight > name.clientHeight);
+      if (!clipped || !row.isConnected) return;
       setTip({ text, row: row.getBoundingClientRect(), nameLeft: name.getBoundingClientRect().left });
     }, TIP_DELAY_MS);
   }, []);

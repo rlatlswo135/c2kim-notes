@@ -11,12 +11,15 @@ interface Props {
   onChange: (width: number) => void;
   /** 두 번 클릭: 기본 너비로. */
   onReset: () => void;
-  /** 목록이 있는 쪽. 오른쪽이면 왼쪽으로 끌거나 `←`를 누를 때 목록이 넓어진다. */
+  /** 칸이 있는 쪽. 오른쪽이면 왼쪽으로 끌거나 `←`를 누를 때 칸이 넓어진다. */
   side: "left" | "right";
+  /** 화면 낭독 이름. 기본은 목록의 손잡이. */
+  label?: string;
+  className?: string;
 }
 
-/** 목록과 편집 영역의 경계 위 손잡이. 끌거나 ←→·Home·End로 목록 너비를 바꾼다. */
-export function SideResizer({ width, min, max, onChange, onReset, side }: Props) {
+/** 칸(목록·목차)과 편집 영역의 경계 위 손잡이. 끌거나 ←→·Home·End로 칸 너비를 바꾼다. */
+export function SideResizer({ width, min, max, onChange, onReset, side, label = "목록 너비", className = "" }: Props) {
   /** 오른쪽으로 끌 때 목록 너비가 느는 방향(목록이 오른쪽이면 줄어든다). */
   const dir = side === "left" ? 1 : -1;
   const start = useRef<{ x: number; width: number } | null>(null);
@@ -51,10 +54,10 @@ export function SideResizer({ width, min, max, onChange, onReset, side }: Props)
 
   return (
     <div
-      className={active ? "side-resizer is-active" : "side-resizer"}
+      className={["side-resizer", className, active ? "is-active" : ""].filter(Boolean).join(" ")}
       role="separator"
       aria-orientation="vertical"
-      aria-label="목록 너비"
+      aria-label={label}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}

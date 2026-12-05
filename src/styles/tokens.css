@@ -54,6 +54,7 @@
   --row-h: 32px;         /* 목록의 줄 */
   --control-h: 36px;     /* 버튼 */
   --statusbar-h: 36px;   /* 아래 상태 막대 */
+  --toc-w: 224px;        /* 목차 칸(S008). 목록처럼 끌어 176~480px */
 
   /* 편집 영역 (뒤 스토리의 서식 설정이 바꾼다) */
   --editor-font-size: var(--text-md);

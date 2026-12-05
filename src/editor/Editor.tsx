@@ -23,6 +23,8 @@ export interface EditorHandle {
   focus: () => void;
   /** 그 줄이 보이는 자리로 가서 커서를 놓고 포커스를 준다. */
   goToLine: (target: LineTarget) => void;
+  /** 헤딩 줄(`from`은 줄의 맨 앞)이 편집 영역의 위쪽에 보이게 가서 커서를 그 줄의 맨 앞에 두고 포커스를 준다. */
+  goToHeading: (from: number) => void;
   /** 찾기 막대를 열고(열려 있으면 그대로) 입력 칸의 글자를 모두 선택한다. 글자를 선택해 두었으면 그 글자로 찾는다. */
   openFind: () => void;
 }
@@ -77,7 +79,8 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
         extensions: [
           history(),
           drawSelection(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
+          // ⌘⇧\는 목차 여닫기다: 기본 키 묶음의 '짝 괄호로 커서 옮기기'를 뺀다(story.md).
+          keymap.of([...defaultKeymap.filter((b) => b.key !== "Shift-Mod-\\"), ...historyKeymap]),
           markdown({ base: markdownLanguage }),
           livePreview,
           linkClick,
@@ -102,6 +105,10 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
     handleRef.current = {
       focus: () => view.focus(),
       goToLine: (target) => goToLine(view, target),
+      goToHeading: (from) => {
+        view.dispatch({ selection: { anchor: from }, effects: EditorView.scrollIntoView(from, { y: "start", yMargin: 16 }) });
+        view.focus();
+      },
       openFind: () => {
         const { from, to, head } = view.state.selection.main;
         const picked = view.state.sliceDoc(from, to).split("\n")[0];

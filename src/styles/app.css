@@ -1,18 +1,22 @@
-/* 공통 틀: 목록 | 편집 영역, 아래 상태 막대. 값은 tokens.css 변수만 쓴다(DESIGN.md) */
+/* 공통 틀: 목록 | 편집 영역 | 목차, 아래 상태 막대. 값은 tokens.css 변수만 쓴다(DESIGN.md) */
 
 html, body, #root { height: 100%; }
 body { overflow: hidden; }
 [hidden] { display: none !important; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-.app { position: relative; display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) var(--statusbar-h); height: 100dvh; overflow: hidden; background: var(--color-bg); color: var(--color-text); font-family: var(--font-body); font-weight: var(--weight-normal); font-size: var(--text-sm); scrollbar-color: var(--color-text-3) var(--color-bg); }
-.app[data-side="closed"] { grid-template-columns: minmax(0, 1fr); }
+.app { position: relative; display: grid; grid-template: "side page" minmax(0, 1fr) "bar bar" var(--statusbar-h) / var(--side-w) minmax(0, 1fr); height: 100dvh; overflow: hidden; background: var(--color-bg); color: var(--color-text); font-family: var(--font-body); font-weight: var(--weight-normal); font-size: var(--text-sm); scrollbar-color: var(--color-text-3) var(--color-bg); }
+.app[data-side="closed"] { grid-template: "page" minmax(0, 1fr) "bar" var(--statusbar-h) / minmax(0, 1fr); }
 .app[data-side="closed"] .side { display: none; }
 /* 노트 목록이 오른쪽(설정 `화면`의 배치): 격자 순서만 바뀐다. 경계선·너비 손잡이·접기 버튼이 목록 쪽으로 간다 */
-.app[data-side-pos="right"] { grid-template-columns: minmax(0, 1fr) var(--side-w); }
-.app[data-side-pos="right"][data-side="closed"] { grid-template-columns: minmax(0, 1fr); }
-.app[data-side-pos="right"] .side { grid-column: 2; grid-row: 1; border-inline-end: 0; border-inline-start: var(--border-width) solid var(--color-border); }
-.app[data-side-pos="right"] .page { grid-column: 1; grid-row: 1; }
+.app[data-side-pos="right"] { grid-template: "page side" minmax(0, 1fr) "bar bar" var(--statusbar-h) / minmax(0, 1fr) var(--side-w); }
+.app[data-side-pos="right"][data-side="closed"] { grid-template: "page" minmax(0, 1fr) "bar" var(--statusbar-h) / minmax(0, 1fr); }
+.app[data-side-pos="right"] .side { border-inline-end: 0; border-inline-start: var(--border-width) solid var(--color-border); }
+/* 목차 칸이 열리면 편집 영역 옆, 목록의 반대편에 칸이 더해진다(좁은 창에서는 열리지 않는다: data-toc가 closed) */
+.app[data-toc="open"] { grid-template: "side page toc" minmax(0, 1fr) "bar bar bar" var(--statusbar-h) / var(--side-w) minmax(0, 1fr) var(--toc-w); }
+.app[data-toc="open"][data-side="closed"] { grid-template: "page toc" minmax(0, 1fr) "bar bar" var(--statusbar-h) / minmax(0, 1fr) var(--toc-w); }
+.app[data-toc="open"][data-side-pos="right"] { grid-template: "toc page side" minmax(0, 1fr) "bar bar bar" var(--statusbar-h) / var(--toc-w) minmax(0, 1fr) var(--side-w); }
+.app[data-toc="open"][data-side-pos="right"][data-side="closed"] { grid-template: "toc page" minmax(0, 1fr) "bar bar" var(--statusbar-h) / var(--toc-w) minmax(0, 1fr); }
 .app ::selection { background: var(--color-accent-soft); color: var(--color-text); }
 
 /* 버튼 */
@@ -35,7 +39,7 @@ body { overflow: hidden; }
 }
 
 /* 목록 구역 */
-.side { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-inline-end: var(--border-width) solid var(--color-border); container-type: inline-size; }
+.side { grid-area: side; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; border-inline-end: var(--border-width) solid var(--color-border); container-type: inline-size; }
 /* 목록 머리: 첫 줄은 새 노트(강조색, 남는 너비 전부) 옆에 새 폴더(아이콘 버튼, 강조색을 채우지 않는다), 둘째 줄은 검색창 */
 .side-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3) var(--space-3) var(--space-2); }
 .side-actions { display: flex; gap: var(--space-2); }
@@ -57,7 +61,7 @@ body { overflow: hidden; }
 .app[data-side-pos="right"] .side-resizer { inset-inline: auto calc(var(--side-w) - var(--space-1) - var(--border-width)); }
 
 /* 편집 영역 */
-.page { min-width: 0; min-height: 0; overflow-y: auto; background: var(--color-surface); color: var(--color-text); scrollbar-color: var(--color-text-3) var(--color-surface); }
+.page { grid-area: page; min-width: 0; min-height: 0; overflow-y: auto; background: var(--color-surface); color: var(--color-text); scrollbar-color: var(--color-text-3) var(--color-surface); }
 
 /* 빈 상태: 글이 시작될 자리에 둔다 */
 .empty { box-sizing: content-box; display: grid; gap: var(--space-2); max-width: var(--editor-measure); margin-inline: auto; padding: var(--space-6) var(--editor-pad-x); }
@@ -65,7 +69,7 @@ body { overflow: hidden; }
 .empty p { color: var(--color-text-2); font-size: var(--text-md); }
 
 /* 아래 상태 막대: 목록 접기, 열린 노트의 경로, 저장 상태, 설정 */
-.statusbar { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding-inline: var(--space-1); border-top: var(--border-width) solid var(--color-border); }
+.statusbar { grid-area: bar; display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding-inline: var(--space-1); border-top: var(--border-width) solid var(--color-border); }
 .path { display: flex; gap: var(--space-1); min-width: 0; color: var(--color-text-2); white-space: nowrap; }
 .path-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .path-name { flex: 0 2 auto; min-width: var(--space-8); overflow: hidden; text-overflow: ellipsis; color: var(--color-text); }
@@ -78,10 +82,10 @@ body { overflow: hidden; }
 
 /* 좁은 창(48rem 미만): 목록과 편집 영역을 한 번에 하나만 보여 준다 */
 @media (max-width: 48rem) {
-  .app { --editor-pad-x: var(--space-4); grid-template-columns: minmax(0, 1fr); }
-  .side, .app[data-side-pos="right"] .side { grid-column: 1; border-inline: 0; }
-  .app[data-side-pos="right"] { grid-template-columns: minmax(0, 1fr); }
-  .app[data-side="open"] .page, .side-resizer { display: none; }
+  .app, .app[data-side-pos="right"] { --editor-pad-x: var(--space-4); grid-template: "side" minmax(0, 1fr) "bar" var(--statusbar-h) / minmax(0, 1fr); }
+  .app[data-side="closed"], .app[data-side-pos="right"][data-side="closed"] { grid-template: "page" minmax(0, 1fr) "bar" var(--statusbar-h) / minmax(0, 1fr); }
+  .side, .app[data-side-pos="right"] .side { border-inline: 0; }
+  .app[data-side="open"] .page, .side-resizer, .toc, .toc-toggle { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
