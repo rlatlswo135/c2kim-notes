@@ -102,6 +102,7 @@ export function Onboarding({ boxed, onStart }: Props) {
             onOpen={() => void connection.openLoginPage()}
             onCancel={cancel}
             onRetry={retry}
+            codeOnStage
           />
         )}
       </>
@@ -157,7 +158,13 @@ export function Onboarding({ boxed, onStart }: Props) {
   const sheet = (
     <div className="ob">
       <h1 className="visually-hidden">Mindleaf 시작 안내</h1>
-      <OnboardingStage at={at} scene={SCENES[page]} busy={page === "github" && link.step === "preparing"} />
+      <OnboardingStage
+        at={at}
+        scene={SCENES[page]}
+        busy={page === "github" && link.step === "preparing"}
+        code={page === "github" && link.step === "code" ? link.code.userCode : undefined}
+        onCopy={(code) => void copyCode(code)}
+      />
       <main className="ob-main">
         {/* 장마다 새로 만들어 글이 차례로 들어온다. 같은 장 안에서 상태만 바뀌면 제목은 그대로 있고 새로 생긴 것만 들어온다 */}
         <div className="ob-body" key={page}>

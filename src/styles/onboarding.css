@@ -119,6 +119,10 @@
 .mini-commit { display: flex; align-items: center; gap: var(--space-2); }
 .mini-commit::before { content: ""; flex: none; width: 8px; height: 8px; border: 1.5px solid var(--color-text-3); border-radius: 50%; }
 
+/* 연결하는 중: 옮겨 적을 코드가 무대 가운데에 놓인다. 장면처럼 줄어들지 않는다(좁은 창에서도 S004의 24px). 누르면 복사된다(화면 낭독기는 글 기둥의 숨은 코드를 읽는다) */
+.ob-stage-code { position: absolute; inset: 0; display: grid; place-items: center; }
+.ob-stage .ob-code { border: var(--border-width) solid var(--color-border); background: var(--color-surface); box-shadow: var(--shadow-2); white-space: nowrap; }
+
 /* 테마 석 장: 같은 글이 테마마다 다르게 보인다(카드의 data-theme이 그 안의 토큰을 바꾼다) */
 .mini-theme { top: 18px; width: 120px; height: 148px; display: grid; align-content: start; gap: var(--space-2); padding: var(--space-3); color: var(--color-text); rotate: var(--r, 0deg); animation: ob-deal 600ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 110ms + 120ms); }
 @keyframes ob-deal { from { opacity: 0; translate: var(--from, 0) var(--space-4); rotate: 0deg; } }

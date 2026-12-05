@@ -19,10 +19,12 @@ interface Props {
   onOpen: () => void;
   onCancel: () => void;
   onRetry: () => void;
+  /** 코드를 다른 곳(첫 실행 안내의 무대)에 크게 보인다: 여기에는 화면 낭독기가 읽을 숨은 코드만 둔다. */
+  codeOnStage?: boolean;
 }
 
 /** 로그인 진행 중의 모습(첫 실행 안내의 연동 장과 설정 창의 `GitHub` 묶음이 같이 쓴다): 코드 받는 중 · 코드 · 준비 중 · 실패. */
-export function GithubFlow({ link, copied, onCopy, onOpen, onCancel, onRetry }: Props) {
+export function GithubFlow({ link, copied, onCopy, onOpen, onCancel, onRetry, codeOnStage = false }: Props) {
   switch (link.step) {
     case "requesting":
       return (
@@ -39,11 +41,15 @@ export function GithubFlow({ link, copied, onCopy, onOpen, onCancel, onRetry }: 
       return (
         <>
           <p className="ob-lead">브라우저의 GitHub 페이지에 이 코드를 입력하고 승인하세요.</p>
-          {/* 코드를 눌러도 복사된다(사용자 요청). 키보드로는 `코드 복사` 버튼을 쓴다 */}
-          <p className="ob-code" title="눌러서 복사" onClick={() => onCopy(link.code.userCode)}>
-            <span className="visually-hidden">코드 </span>
-            {link.code.userCode}
-          </p>
+          {codeOnStage ? (
+            <p className="visually-hidden">코드 {link.code.userCode}</p>
+          ) : (
+            // 코드를 눌러도 복사된다(사용자 요청). 키보드로는 `코드 복사` 버튼을 쓴다
+            <p className="ob-code" title="눌러서 복사" onClick={() => onCopy(link.code.userCode)}>
+              <span className="visually-hidden">코드 </span>
+              {link.code.userCode}
+            </p>
+          )}
           <div className="ob-actions">
             <button type="button" className="btn btn--primary ob-copy" onClick={() => onCopy(link.code.userCode)}>
               {copied ? "복사됨" : "코드 복사"}

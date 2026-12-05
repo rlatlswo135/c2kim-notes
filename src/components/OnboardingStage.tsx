@@ -10,6 +10,9 @@ interface Props {
   scene: SceneName;
   /** 저장소를 준비하는 중: 저장소 장면의 점이 계속 건너간다. */
   busy: boolean;
+  /** 옮겨 적을 코드. 있으면 장면 대신 무대 가운데에 크게 놓이고, 누르면 `onCopy`. */
+  code?: string;
+  onCopy: (code: string) => void;
 }
 
 /**
@@ -17,19 +20,28 @@ interface Props {
  * 장면은 이름을 `key`로 둬서 같은 장면이 이어지면 다시 만들어지지 않는다(들어오는 움직임이 되풀이되지 않는다).
  * 가지의 새 잎은 앞으로 넘겨 온 장에서만 펴진다. `뒤로`면 잎이 움직임 없이 한 장 준다.
  */
-export function OnboardingStage({ at, scene, busy }: Props) {
+export function OnboardingStage({ at, scene, busy, code, onCopy }: Props) {
   // 직전 장과 비교해 앞으로 왔는지 기억한다. 같은 장 안에서 다시 그려져도 값이 그대로라 잎의 움직임이 처음부터 되풀이되지 않는다.
   const [shown, setShown] = useState({ at, grew: true });
   if (shown.at !== at) setShown({ at, grew: at > shown.at });
   return (
     <div className="ob-stage" aria-hidden="true">
       <Branch leaves={at + 1} grew={shown.grew} />
-      <div className="ob-scene" key={scene}>
-        {scene === "note" && <NoteScene />}
-        {scene === "repo" && <RepoScene busy={busy} />}
-        {scene === "themes" && <ThemesScene />}
-        {scene === "ready" && <ReadyScene />}
-      </div>
+      {code !== undefined ? (
+        <div className="ob-stage-code" key="code">
+          {/* 보이는 코드다. 화면 낭독기는 글 기둥의 숨은 코드를, 키보드는 `코드 복사` 버튼을 쓴다 */}
+          <p className="ob-code ob-in" title="눌러서 복사" onClick={() => onCopy(code)}>
+            {code}
+          </p>
+        </div>
+      ) : (
+        <div className="ob-scene" key={scene}>
+          {scene === "note" && <NoteScene />}
+          {scene === "repo" && <RepoScene busy={busy} />}
+          {scene === "themes" && <ThemesScene />}
+          {scene === "ready" && <ReadyScene />}
+        </div>
+      )}
     </div>
   );
 }
