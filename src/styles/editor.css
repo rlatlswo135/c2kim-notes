@@ -121,6 +121,6 @@
 .page .cm-editor .cm-img-title { margin-inline-end: var(--space-1); color: var(--color-text); font-weight: var(--weight-medium); }
 .page .cm-editor .cm-img-src { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .page .cm-editor .cm-img-dot::before { animation: none; } }
-/* 놓일 자리: 그림의 윗변이 올 자리에 글 기둥 너비의 2px 강조선. 줄 높이를 차지하지 않는다 */
-.page .cm-editor .cm-drop-mark { position: relative; height: 0; pointer-events: none; }
+/* 놓일 자리: 그림의 윗변이 올 자리에 글 기둥 너비의 2px 강조선. 줄 높이를 차지하지 않는다. 바로 아래 그림 블록의 종이 바탕이 선의 아래 절반을 덮지 않게 위로 올린다 */
+.page .cm-editor .cm-drop-mark { position: relative; z-index: 1; height: 0; pointer-events: none; }
 .page .cm-editor .cm-drop-mark::before { content: ""; position: absolute; inset-inline: 0; inset-block-start: -1px; height: 2px; border-radius: 1px; background: var(--color-accent); }

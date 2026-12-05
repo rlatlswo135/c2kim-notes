@@ -1,6 +1,6 @@
 import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
-import { StateEffect, StateField, type EditorState, type Line } from "@codemirror/state";
+import { MapMode, StateEffect, StateField, type ChangeDesc, type EditorState, type Line } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { MAX_IMAGE_BYTES } from "../store/images";
@@ -61,21 +61,34 @@ export function failKind(e: unknown): ImageFailKind {
   return kind === "imageType" || kind === "imageSize" ? kind : "imageSave";
 }
 
-const addPending = StateEffect.define<{ id: number; pos: number }>();
+/**
+ * 기다리는 넣기. `line`은 기준 줄의 맨 앞이다: 그 자리에 들어온 글의 뒤로 옮겨져, 기준 줄 앞에 줄바꿈이 든 글을 넣어도 기준 줄을 따라간다.
+ * `paste`는 붙여넣기를 시작할 때의 선택 범위다(글자로 대신 붙일 곳). 그 범위가 지워지면 null이 되고 그때는 글자도 붙이지 않는다.
+ */
+interface Pending {
+  line: number;
+  paste: { from: number; to: number } | null;
+}
+
+const addPending = StateEffect.define<{ id: number; pending: Pending }>();
 const removePending = StateEffect.define<number>();
 
-/**
- * 저장을 기다리는 넣기의 기준 자리(기준 줄의 맨 앞). 본문을 고치면 함께 옮겨진다: 그 자리에 들어온 글의 뒤로 가서,
- * 기준 줄 앞에 줄바꿈이 든 글을 넣어도 기준 줄을 따라간다.
- */
-const pendingField = StateField.define<ReadonlyMap<number, number>>({
+function mapPending({ line, paste }: Pending, changes: ChangeDesc): Pending {
+  if (!paste) return { line: changes.mapPos(line, 1), paste };
+  const from = changes.mapPos(paste.from, 1, MapMode.TrackDel);
+  const to = changes.mapPos(paste.to, -1, MapMode.TrackDel);
+  return { line: changes.mapPos(line, 1), paste: from === null || to === null ? null : { from, to: Math.max(from, to) } };
+}
+
+/** 저장을 기다리는 넣기(`Pending`). 본문을 고치면 함께 옮겨진다. */
+const pendingField = StateField.define<ReadonlyMap<number, Pending>>({
   create: () => new Map(),
   update(value, tr) {
     const effects = tr.effects.filter((e) => e.is(addPending) || e.is(removePending));
     if (!effects.length && !(tr.docChanged && value.size)) return value;
-    const next = new Map(tr.docChanged ? [...value].map(([id, pos]) => [id, tr.changes.mapPos(pos, 1)]) : value);
+    const next = new Map(tr.docChanged ? [...value].map(([id, p]) => [id, mapPending(p, tr.changes)]) : value);
     for (const e of effects) {
-      if (e.is(addPending)) next.set(e.value.id, e.value.pos);
+      if (e.is(addPending)) next.set(e.value.id, e.value.pending);
       else if (e.is(removePending)) next.delete(e.value);
     }
     return next;
@@ -87,22 +100,34 @@ let pendingSeq = 0;
 /**
  * `pos`가 든 줄을 기준으로 저장들(`jobs`)이 끝나면 그림을 넣는다. 저장은 이미 시작된 것이다.
  * 고르기 창처럼 저장이 끝나기 전에 노트가 바뀌어도 파일은 남는다(본문에는 넣지 않는다).
- * `pastedText`(붙여넣기의 글자)가 있고 어느 파일의 내용도 얻지 못했으면 그림 대신 그 글자를 붙인다.
+ * `pastedText`(붙여넣기의 글자)가 있고 모든 파일의 내용을 얻지 못했으면(하나라도 읽었거나 크기·종류·저장에서 걸린 것이 섞이면 아니다:
+ * 그때는 알림의 우선순위대로) 그림 대신 그 글자를 붙여넣기를 시작한 범위에 붙인다. 그사이 고른 다른 글은 덮지 않는다.
  */
 export async function placeImages(view: EditorView, pos: number, jobs: Promise<SaveResult>[], pastedText?: string): Promise<void> {
   const id = ++pendingSeq;
-  view.dispatch({ effects: addPending.of({ id, pos: view.state.doc.lineAt(pos).from }) });
+  const { from, to } = view.state.selection.main;
+  const pending = { line: view.state.doc.lineAt(pos).from, paste: pastedText ? { from, to } : null };
+  view.dispatch({ effects: addPending.of({ id, pending }) });
   const results = await Promise.all(jobs);
   // 편집기가 닫혔으면(다른 노트로 바뀜) 넣지 않는다.
   if (!view.dom.isConnected) return;
-  const at = view.state.field(pendingField).get(id);
+  const now = view.state.field(pendingField).get(id);
   const paths = results.filter((r): r is string => typeof r === "string");
   const fails = new Set(results.flatMap((r) => (r && typeof r === "object" ? [r.fail] : [])));
   if (pastedText && results.every((r) => r && typeof r === "object" && r.unreadable)) {
-    view.dispatch({ ...view.state.replaceSelection(pastedText), effects: removePending.of(id), scrollIntoView: true, userEvent: "input.paste" });
+    const range = now?.paste;
+    view.dispatch({
+      effects: removePending.of(id),
+      ...(range && {
+        changes: { ...range, insert: pastedText },
+        selection: { anchor: range.from + pastedText.length },
+        scrollIntoView: true,
+        userEvent: "input.paste",
+      }),
+    });
     return;
   }
-  const insert = at !== undefined && paths.length ? imageInsert(view.state, at, paths) : null;
+  const insert = now && paths.length ? imageInsert(view.state, now.line, paths) : null;
   view.dispatch({
     effects: removePending.of(id),
     ...(insert && {
