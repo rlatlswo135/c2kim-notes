@@ -63,8 +63,6 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
   const [findValue, setFindValue] = useState("");
   const [findCount, setFindCount] = useState({ current: 0, total: 0 });
   const findInput = useRef<HTMLInputElement>(null);
-  /** 막대를 열 때 커서가 있던 자리. 글자를 넣으면 여기서 아래로 처음 만나는 일치가 지금 것이다. */
-  const findOrigin = useRef(0);
   /** 다시 열 때 앞에 찾던 말을 그대로 쓴다. */
   const findValueRef = useRef(findValue);
   findValueRef.current = findValue;
@@ -112,9 +110,9 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
         const picked = view.state.sliceDoc(from, to).split("\n")[0];
         const value = picked.trim() ? picked : findValueRef.current;
         if (!view.state.field(findField)) {
-          findOrigin.current = head;
+          // 처음 열 때만 커서 자리가 기준이다. 열린 뒤에는 본문을 고치며 옮겨진 상태의 기준을 쓴다.
           setFindValue(value);
-          find(view, value);
+          find(view, value, head);
         } else if (picked.trim()) {
           setFindValue(value);
           find(view, value);
@@ -158,9 +156,12 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
     });
   }, [queryShown]);
 
-  /** 찾을 말을 바꾸고 지금 것이 보이는 자리로 간다. */
-  function find(view: EditorView, value: string) {
-    view.dispatch({ effects: setFind.of({ needle: searchNeedle(value), origin: findOrigin.current }) });
+  /**
+   * 찾을 말을 바꾸고 지금 것이 보이는 자리로 간다. 지금 것은 기준 자리(`origin`, 없으면 열린 막대의 기준)에서 아래로
+   * 처음 만나는 일치다. 막대를 열 때 커서가 있던 자리가 기준이고, 본문을 고치면 상태 안에서 함께 옮겨진다.
+   */
+  function find(view: EditorView, value: string, origin = view.state.field(findField)?.origin ?? 0) {
+    view.dispatch({ effects: setFind.of({ needle: searchNeedle(value), origin }) });
     showCurrent(view);
   }
 
