@@ -63,7 +63,8 @@ export function failKind(e: unknown): ImageFailKind {
 
 /**
  * 기다리는 넣기. `line`은 기준 줄의 맨 앞이다: 그 자리에 들어온 글의 뒤로 옮겨져, 기준 줄 앞에 줄바꿈이 든 글을 넣어도 기준 줄을 따라간다.
- * `paste`는 붙여넣기를 시작할 때의 선택 범위다(글자로 대신 붙일 곳). 그 범위가 지워지면 null이 되고 그때는 글자도 붙이지 않는다.
+ * `paste`는 붙여넣기를 시작할 때의 선택 범위다(글자로 대신 붙일 곳). 그 범위를 지우거나 바꾸거나 그 안에 글을 넣으면 null이 되고
+ * 그때는 글자도 붙이지 않는다(사용자가 그사이 고친 글을 덮지 않는다). 범위 밖의 편집은 따라간다.
  */
 interface Pending {
   line: number;
@@ -75,6 +76,13 @@ const removePending = StateEffect.define<number>();
 
 function mapPending({ line, paste }: Pending, changes: ChangeDesc): Pending {
   if (!paste) return { line: changes.mapPos(line, 1), paste };
+  if (paste.from < paste.to) {
+    let touched = false;
+    changes.iterChangedRanges((fromA, toA) => {
+      if (fromA < toA ? fromA < paste.to && toA > paste.from : fromA > paste.from && fromA < paste.to) touched = true;
+    });
+    if (touched) return { line: changes.mapPos(line, 1), paste: null };
+  }
   const from = changes.mapPos(paste.from, 1, MapMode.TrackDel);
   const to = changes.mapPos(paste.to, -1, MapMode.TrackDel);
   return { line: changes.mapPos(line, 1), paste: from === null || to === null ? null : { from, to: Math.max(from, to) } };
@@ -116,11 +124,13 @@ export async function placeImages(view: EditorView, pos: number, jobs: Promise<S
   const fails = new Set(results.flatMap((r) => (r && typeof r === "object" ? [r.fail] : [])));
   if (pastedText && results.every((r) => r && typeof r === "object" && r.unreadable)) {
     const range = now?.paste;
+    // 편집기의 줄바꿈으로 맞춘 글(Finder의 여러 이름은 CRLF일 수 있다). 커서도 그 길이로 놓는다.
+    const text = view.state.toText(pastedText);
     view.dispatch({
       effects: removePending.of(id),
       ...(range && {
-        changes: { ...range, insert: pastedText },
-        selection: { anchor: range.from + pastedText.length },
+        changes: { ...range, insert: text },
+        selection: { anchor: range.from + text.length },
         scrollIntoView: true,
         userEvent: "input.paste",
       }),
