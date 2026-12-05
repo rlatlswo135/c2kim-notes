@@ -50,3 +50,6 @@
 .page .cm-editor .cm-strike { color: var(--strike-color); text-decoration-line: line-through; text-decoration-thickness: 1.5px; }
 .page .cm-editor .cm-inline-code { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--code-inline-size); letter-spacing: 0; }
 .page .cm-editor .cm-link { text-decoration: underline; text-decoration-color: var(--color-link-line); text-decoration-thickness: var(--link-underline); text-underline-offset: 0.2em; }
+
+/* 일치한 말(S008): 검색창의 검색어. 옅은 바탕, 굵기는 바꾸지 않는다(글이 밀린다) */
+.page .cm-editor .cm-queryHit { border-radius: var(--radius-sm); background: var(--color-hit); }

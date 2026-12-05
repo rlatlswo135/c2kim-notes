@@ -10,7 +10,7 @@ import { StatusBar } from "./components/StatusBar";
 import { Toast } from "./components/Toast";
 import { Tree, type PurgeResult, type TreeLoad } from "./components/Tree";
 import { connection } from "./connect";
-import { Editor } from "./editor/Editor";
+import { Editor, type EditorHandle } from "./editor/Editor";
 import { SettingsDialog, type SettingsGroup } from "./components/settings/SettingsDialog";
 import { GithubPane } from "./components/settings/GithubPane";
 import { ScreenPane } from "./components/settings/ScreenPane";
@@ -19,11 +19,12 @@ import { TextPane } from "./components/settings/TextPane";
 import { ThemePane } from "./components/settings/ThemePane";
 import { useSettings } from "./settings/useSettings";
 import { hasAppMenu, hasModKey, shortcutLabel } from "./platform";
-import { useNoteSearch } from "./search/useNoteSearch";
+import { useNoteSearch, type SearchView } from "./search/useNoteSearch";
 import { useNoteSession } from "./session/useNoteSession";
 import type { FolderChange } from "./Root";
 import { errorKind, store, type TreeNode } from "./store";
 import { baseName, noteStem, parentDir, remapPath } from "./store/rules";
+import { searchNeedle } from "./store/search";
 
 /** 좁은 창(48rem 미만)에서는 목록과 편집 영역을 한 번에 하나만 보여 준다. */
 const narrowWindow = window.matchMedia("(max-width: 48rem)");
@@ -172,14 +173,15 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     }
     return left;
   }, [settleNotes, look.flush, look.stay, flush, showToast]);
-  const focusEditor = useRef<(() => void) | null>(null);
+  /** 열린 노트의 편집기. 열린 노트가 없으면 null. */
+  const editor = useRef<EditorHandle | null>(null);
   const settingsButton = useRef<HTMLButtonElement>(null);
   /** 닫으면 열린 노트의 편집 영역(커서 자리 그대로), 열린 노트가 없으면 설정 버튼으로 포커스가 간다. */
   const closeSettings = useCallback(() => {
     // 숫자·글꼴 칸은 떠날 때 값을 확정한다: 칸이 사라지기 전에 먼저 떠난다.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     flushSync(() => setSettingsOpen(false));
-    if (focusEditor.current) focusEditor.current();
+    if (editor.current) editor.current.focus();
     else settingsButton.current?.focus();
   }, []);
   /** 설정 창에서 끝날 때까지 기다려야 하는 일(노트를 저장하고 연결하는 중). 그동안 설정 창을 닫지 않는다. */
@@ -498,12 +500,35 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     [showToast, reloadTree, expandTo, endBusy, search.clear],
   );
 
-  /** 검색 결과를 연다. 여는 길은 목록에서 노트를 고를 때와 같다(저장하지 못했으면 묻는다). */
+  /** 마지막에 연 `본문`의 줄. 그 결과(`view`)가 보이는 동안만 표시한다: 다시 찾으면 지워진다. */
+  const [lastOpened, setLastOpened] = useState<{ view: SearchView; path: string; line: number } | null>(null);
+
+  /**
+   * 검색 결과를 연다. 여는 길은 목록에서 노트를 고를 때와 같다(저장하지 못했으면 묻고, 그만두면 이동도 하지 않는다).
+   * `본문`의 줄이면 그 줄의 일치한 말 앞으로, `노트`의 줄이면 문서 맨 앞에 커서를 두고 포커스는 편집기로 간다.
+   * 이미 열린 노트면 다시 열지 않고 커서만 옮긴다(`노트`의 줄이면 포커스만).
+   */
   const openResult = useCallback(
-    (target: ResultTarget) => {
-      void requestOpen({ kind: "note", name: target.name, path: target.path });
+    (target: ResultTarget, view: SearchView | null = search.view) => {
+      const node: TreeNode = { kind: "note", name: target.name, path: target.path };
+      // 커서는 그 결과를 찾은 검색어 앞에 둔다(그 뒤 고쳐 입력 중인 글자가 아니다).
+      const needle = view?.status === "ready" ? view.needle : searchNeedle(search.query);
+      const goto = target.line && { line: target.line.line, needle };
+      if (target.line && view) setLastOpened({ view, path: target.path, line: target.line.line });
+      if (busy.current) {
+        // 목록에서 고를 때처럼 이름 바꾸기·이동이 끝난 뒤 연다(갈 줄 없이).
+        deferredOpen.current = node;
+        return;
+      }
+      if (doc?.node.path === target.path) {
+        void requestOpen(node);
+        if (goto) editor.current?.goToLine(goto);
+        else editor.current?.focus();
+        return;
+      }
+      void requestOpen(node, { focus: true, goto: goto || undefined });
     },
-    [requestOpen],
+    [requestOpen, doc, search.query, search.view],
   );
 
   /** 검색창의 Enter: 기다리지 않고 지금 검색어로 찾아 맨 위 결과를 연다. */
@@ -511,8 +536,8 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     const view = await search.searchNow();
     if (view?.status !== "ready") return;
     const { names, bodies } = view.result;
-    if (names[0]) openResult(names[0]);
-    else if (bodies[0]) openResult({ name: bodies[0].name, path: bodies[0].path, line: bodies[0].lines[0] });
+    if (names[0]) openResult(names[0], view);
+    else if (bodies[0]) openResult({ name: bodies[0].name, path: bodies[0].path, line: bodies[0].lines[0] }, view);
   }, [search.searchNow, openResult]);
 
   /** ⌘P·⌘⇧F: 검색창으로 가서 안의 글자를 모두 선택한다. 목록이 접혀 있으면 편다. */
@@ -616,7 +641,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
             onEnter={() => void openTopResult()}
             onDown={() => searchResults.current?.focusFirst()}
             onLeave={() => {
-              if (focusEditor.current) focusEditor.current();
+              if (editor.current) editor.current.focus();
               else searchInput.current?.blur();
             }}
           />
@@ -651,8 +676,8 @@ export default function App({ folderChange, onFolderChanged }: Props) {
                 ref={searchResults}
                 view={search.view}
                 openNote={doc?.node.path ?? null}
-                lastOpened={null}
-                onOpen={openResult}
+                lastOpened={lastOpened?.view === search.view ? lastOpened : null}
+                onOpen={(target) => openResult(target)}
                 onExitTop={() => searchInput.current?.focus()}
               />
             ) : undefined
@@ -678,7 +703,9 @@ export default function App({ folderChange, onFolderChanged }: Props) {
             autoFocus={doc.autoFocus}
             label={`${doc.node.name} 본문`}
             layoutKey={layoutKey}
-            focusRef={focusEditor}
+            goto={doc.goto}
+            highlight={searchNeedle(search.query)}
+            handleRef={editor}
             onChange={session.edit}
           />
         )}

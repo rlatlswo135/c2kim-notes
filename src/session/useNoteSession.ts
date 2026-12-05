@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SaveStatus } from "../components/StatusBar";
+import type { LineTarget } from "../editor/Editor";
 import { store, StoreError, type NoteFile, type TreeNode } from "../store";
 import { baseName, noteStem, remapPath } from "../store/rules";
 import { createSaver, type Saver } from "./saver";
@@ -39,6 +40,14 @@ export interface OpenDoc {
   /** 열 때마다 새 값. 편집기는 이 값이 바뀌면 문서를 갈아 끼운다. */
   key: number;
   autoFocus: boolean;
+  /** 열자마자 갈 줄(검색 결과의 `본문` 줄). */
+  goto?: LineTarget;
+}
+
+/** 노트를 여는 방식: 열면서 편집기에 포커스를 줄지, 갈 줄이 있는지(검색 결과로 열 때). */
+export interface OpenOptions {
+  focus?: boolean;
+  goto?: LineTarget;
 }
 
 /**
@@ -165,7 +174,7 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
    * 입력한 것이 있으면 바꾸기 직전에 한 번 더 저장한다. 저장하지 못한 내용은 여기서 노트를 바꿀 때 버려진다.
    */
   const switchTo = useCallback(
-    async (turn: number, target: TreeNode, file: NoteFile, autoFocus: boolean) => {
+    async (turn: number, target: TreeNode, file: NoteFile, autoFocus: boolean, goto?: LineTarget) => {
       let node: TreeNode;
       for (;;) {
         if (!(await mayLeave(turn))) return false;
@@ -181,24 +190,27 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
       }
       // 마지막 저장 확인과 문서 교체 사이에는 기다림이 없다: 그 사이 입력이 들어와 버려지는 일이 없다.
       saver.open(node.path, file);
-      setDoc({ node, content: file.content, key: ++openCount.current, autoFocus });
+      setDoc({ node, content: file.content, key: ++openCount.current, autoFocus, goto });
       onOpenedRef.current(node);
       return true;
     },
     [saver, mayLeave, relocated],
   );
 
-  /** 노트를 연다. 읽지 못하면 지금 노트와 선택을 그대로 두고 토스트로 알린다. */
+  /**
+   * 노트를 연다. 읽지 못하면 지금 노트와 선택을 그대로 두고 토스트로 알린다. 열었으면 true.
+   * 이미 열린 노트면 다시 읽지 않고 false(갈 줄·포커스는 부른 쪽이 열린 편집기에 맡긴다).
+   */
   const requestOpen = useCallback(
-    async (node: TreeNode) => {
+    async (node: TreeNode, options: OpenOptions = {}) => {
       if (node.path === saver.path) {
         // 열린 노트를 다시 고르면 기다리던 다른 전환은 취소한다.
         ++navigation.current;
         onOpenedRef.current(node);
-        return;
+        return false;
       }
       const turn = await leaveCurrent();
-      if (turn === null) return;
+      if (turn === null) return false;
       let target = node;
       let file: NoteFile;
       for (;;) {
@@ -206,20 +218,20 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
           file = await store.readNote(target.path);
           break;
         } catch {
-          if (turn !== navigation.current) return;
+          if (turn !== navigation.current) return false;
           // 읽는 사이 이 노트(또는 든 폴더)의 이름이 바뀌거나 옮겨져 옛 경로를 읽지 못했으면, 바꾸기가 끝난 뒤 새 경로로 다시 읽는다.
           const pending = pendingChange.current;
           if (pending && remapPath(target.path, pending.entry, pending.entry) !== null) await pending.done;
           const moved = relocated(turn, node);
-          if (turn !== navigation.current || !moved) return;
+          if (turn !== navigation.current || !moved) return false;
           if (moved.path === target.path) {
             showToast("open");
-            return;
+            return false;
           }
           target = moved;
         }
       }
-      await switchTo(turn, target, file, false);
+      return switchTo(turn, target, file, options.focus ?? false, options.goto);
     },
     [saver, leaveCurrent, switchTo, showToast, relocated],
   );
