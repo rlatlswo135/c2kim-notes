@@ -2,10 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { connection } from "../connect";
 import { useGithubLogin } from "../connect/useGithubLogin";
 import { GithubFlow, REPO_NAME } from "./GithubFlow";
+import { OnboardingStage, type SceneName } from "./OnboardingStage";
 
 type Page = "intro" | "github" | "custom" | "done";
 
 const STEP_NAMES = ["소개", "GitHub 연동", "꾸미기", "완료"];
+
+/** 장마다 무대의 장면. */
+const SCENES: Record<Page, SceneName> = { intro: "note", github: "repo", custom: "themes", done: "ready" };
 
 interface Props {
   /** `.ob-desk`(브라우저 모드: 빈 바탕 가운데의 720x520 상자) 안에 그린다. 실제 앱은 창 전체가 안내다. */
@@ -153,10 +157,9 @@ export function Onboarding({ boxed, onStart }: Props) {
   const sheet = (
     <div className="ob">
       <h1 className="visually-hidden">Mindleaf 시작 안내</h1>
+      <OnboardingStage at={at} scene={SCENES[page]} busy={page === "github" && link.step === "preparing"} />
       <main className="ob-main">
         <div className="ob-body">
-          {/* 그림이 들어갈 자리. 이번에는 비어 있다 */}
-          <div className="ob-art" aria-hidden="true" />
           {body}
         </div>
       </main>

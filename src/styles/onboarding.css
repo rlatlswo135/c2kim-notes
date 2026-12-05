@@ -3,13 +3,11 @@
 .ob-desk { display: grid; place-items: center; height: 100dvh; padding: var(--space-4); overflow: hidden; background: var(--color-surface-2); }
 .ob-desk .ob { width: min(100%, 720px); height: min(100%, 520px); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); }
 
-/* 한 장: 위에 내용(가운데 한 기둥), 아래에 뒤로·단계 표시·넘기는 버튼 */
-.ob { --ob-art-h: calc(var(--space-7) * 2); display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100dvh; overflow: hidden; background: var(--color-surface); color: var(--color-text); font-family: var(--font-body); font-size: var(--text-sm); scrollbar-color: var(--color-text-3) var(--color-surface); }
+/* 한 장: 위에 무대(216px), 가운데 글 기둥, 아래에 뒤로·단계 표시·넘기는 버튼 */
+.ob { --ob-stage-h: 216px; --ob-step: 90ms; display: grid; grid-template-rows: var(--ob-stage-h) minmax(0, 1fr) auto; height: 100dvh; overflow: hidden; background: var(--color-surface); color: var(--color-text); font-family: var(--font-body); font-size: var(--text-sm); scrollbar-color: var(--color-text-3) var(--color-surface); }
 .ob ::selection { background: var(--color-accent-soft); color: var(--color-text); }
-.ob-main { display: grid; justify-content: center; align-content: start; min-height: 0; padding: var(--space-6) var(--space-5) 0; overflow-y: auto; }
+.ob-main { display: grid; justify-content: center; align-content: start; min-height: 0; padding: var(--space-5) var(--space-5) 0; overflow-y: auto; }
 .ob-body { display: grid; gap: var(--space-4); justify-items: start; width: min(100vw - var(--space-7), 440px); max-width: 100%; }
-/* 그림 자리: 이번에는 비어 있다. 높이만 차지해서 장과 상태가 바뀌어도 제목이 같은 자리에 있다 */
-.ob-art { width: 100%; height: var(--ob-art-h); }
 .ob-title { font-size: var(--text-xl); }
 .ob-title:focus { outline: none; }
 .ob-title + .ob-lead, .ob-title + .ob-alert { margin-block-start: calc(var(--space-2) * -1); }
@@ -41,9 +39,101 @@
 @media (max-width: 30rem) {
   .ob-main { padding: var(--space-5) var(--space-4) 0; }
   .ob-foot { padding: var(--space-3) var(--space-4) var(--space-4); }
-  .ob { --ob-art-h: var(--space-7); }
   .ob-code { font-size: var(--text-xl); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ob-wait::before { animation: none; }
+}
+
+/* 무대: 그 장이 말하는 것을 작은 실물로 보여 주는 자리. 장식이다(aria-hidden). 강조색을 채우지 않는다.
+   움직임은 안내의 무대에서만 쓴다(design.md '움직임'): opacity·translate·scale·rotate·clip-path·stroke-dashoffset만 움직인다 */
+.ob-stage { position: relative; overflow: hidden; background: var(--color-bg); border-bottom: var(--border-width) solid var(--color-border); }
+.ob-scene { position: absolute; left: 50%; top: 50%; width: 400px; height: 184px; translate: -50% -50%; scale: var(--ob-scene-scale, 1); font-size: var(--text-xs); line-height: var(--leading-tight); color: var(--color-text); }
+.ob-scene > * { position: absolute; }
+
+/* 들어올 때 한 번: 아래에서 12px 올라오며 나타난다. --i가 차례다 */
+.ob-in { animation: ob-in var(--dur-long) var(--ease-out) both; animation-delay: calc(var(--i, 0) * var(--ob-step) + 80ms); }
+@keyframes ob-in { from { opacity: 0; translate: 0 var(--space-3); } }
+/* 잎: 밑동에서 펴지고, 그 뒤로 천천히 흔들린다. 이미 있던 잎은 흔들리기만 한다 */
+.ob-leaf { transform-origin: 0 0; animation: ob-sway 5s ease-in-out infinite alternate; animation-delay: calc(var(--i, 0) * -1300ms); }
+.ob-leaf.is-new { animation: ob-unfurl 700ms var(--ease-out) both, ob-sway 5s ease-in-out infinite alternate; animation-delay: calc(var(--i, 0) * var(--ob-step) + 200ms), calc(var(--i, 0) * var(--ob-step) + 900ms); }
+@keyframes ob-unfurl { from { opacity: 0; scale: 0.2; } }
+@keyframes ob-sway { from { rotate: -2.5deg; } to { rotate: 2.5deg; } }
+/* 선이 그려진다(체크). pathLength="1"인 선에 쓴다 */
+.ob-draw { stroke-dasharray: 1; animation: ob-draw 420ms var(--ease-out) 760ms both; }
+@keyframes ob-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+/* 가지: 무대 오른쪽 위. 장마다 잎이 한 장씩 늘고 지금 장의 잎만 옅은 강조 바탕이다. 장면 뒤에 깔린다 */
+.ob-branch { position: absolute; top: 0; right: 0; width: 336px; height: 232px; pointer-events: none; }
+.ob-branch .stem { fill: none; stroke: var(--color-text-3); stroke-width: 1.5; stroke-linecap: round; }
+.ob-branch .leaf { fill: var(--color-border); }
+.ob-branch .is-current .leaf { fill: var(--color-accent-soft); }
+.ob-branch .rib { fill: none; stroke: var(--color-bg); stroke-width: 1.5; stroke-linecap: round; }
+
+/* 장면의 재료 */
+.ob-art-line { fill: none; stroke: var(--color-text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ob-art-line--thin { stroke-width: 1.5; }
+.ob-art-line--dash { stroke: var(--color-text-3); stroke-width: 1.5; stroke-dasharray: 3 5; }
+.ob-art-soft { fill: var(--color-accent-soft); }
+.mini { border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-2); overflow: hidden; }
+.mini-bar { display: block; height: 4px; width: var(--w, 100%); border-radius: var(--radius-sm); background: var(--color-border); }
+.mini-bar--text { background: var(--color-text-3); }
+.mini-bar--strong { height: 6px; background: var(--color-text); }
+
+/* 작은 노트 창: 왼쪽 목록, 오른쪽 글, 아래 상태 막대 */
+.mini-app { left: 40px; top: 12px; width: 320px; height: 160px; display: grid; grid-template-columns: 96px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 12px; }
+.mini-side { display: grid; align-content: start; gap: var(--space-1); padding: var(--space-2); background: var(--color-bg); border-right: var(--border-width) solid var(--color-border); }
+.mini-new { height: 14px; border-radius: var(--radius-sm); background: var(--color-accent-soft); margin-block-end: var(--space-1); }
+.mini-row { display: flex; align-items: center; height: 12px; padding: 0 var(--space-1); border-radius: 2px; }
+.mini-row--sub { padding-inline-start: var(--space-3); }
+.mini-row.is-selected { background: var(--color-accent-soft); }
+.mini-page { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-4) var(--space-5); }
+.mini-h { position: relative; margin: 0 0 var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-bold); white-space: nowrap; }
+/* 제목이 한 글자씩 찍히고, 다 찍히면 앞의 # 이 사라진다(이 앱의 편집 방식) */
+.mini-mark { position: absolute; right: 100%; margin-inline-end: var(--space-1); color: var(--color-text-3); font-weight: var(--weight-normal); opacity: 0; animation: ob-mark-out 300ms linear 1700ms both; }
+@keyframes ob-mark-out { from { opacity: 1; } }
+.mini-type { display: inline-block; animation: ob-type 900ms steps(7, end) 600ms both; }
+@keyframes ob-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.mini-status { grid-column: 1 / -1; background: var(--color-bg); border-top: var(--border-width) solid var(--color-border); }
+.ob-scene-leaf { left: 318px; top: 106px; width: 72px; height: 72px; overflow: visible; }
+
+/* 노트 석 장 → 비공개 저장소 */
+.mini-sheet { width: 72px; height: 92px; display: grid; align-content: start; gap: 6px; padding: var(--space-3) var(--space-2); box-shadow: var(--shadow-1); rotate: var(--r, 0deg); }
+.ob-flow { left: 150px; top: 84px; width: 76px; height: 16px; overflow: visible; }
+.ob-flow circle { fill: var(--color-text-3); opacity: 0; animation: ob-flow 900ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 220ms + 700ms); }
+@keyframes ob-flow { from { opacity: 1; translate: 0 0; } 80% { opacity: 1; } to { opacity: 0; translate: 64px 0; } }
+/* 저장소를 준비하는 동안에는 점이 계속 건너간다 */
+.ob-flow.is-busy circle { animation: ob-flow 1400ms linear infinite; animation-delay: calc(var(--i, 0) * 460ms); }
+.mini-repo { left: 232px; top: 22px; width: 148px; height: 140px; display: grid; align-content: start; }
+.mini-repo-head { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--color-border); }
+.mini-repo-name { display: flex; align-items: center; gap: var(--space-1); font-weight: var(--weight-bold); white-space: nowrap; }
+.mini-repo-name svg { flex: none; width: 12px; height: 12px; }
+.mini-tag { width: fit-content; padding: 0 var(--space-1); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text-2); }
+.mini-commits { display: grid; gap: var(--space-3); padding: var(--space-3); }
+.mini-commit { display: flex; align-items: center; gap: var(--space-2); }
+.mini-commit::before { content: ""; flex: none; width: 8px; height: 8px; border: 1.5px solid var(--color-text-3); border-radius: 50%; }
+
+/* 테마 석 장: 같은 글이 테마마다 다르게 보인다(카드의 data-theme이 그 안의 토큰을 바꾼다) */
+.mini-theme { top: 18px; width: 120px; height: 148px; display: grid; align-content: start; gap: var(--space-2); padding: var(--space-3); color: var(--color-text); rotate: var(--r, 0deg); animation: ob-deal 600ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 110ms + 120ms); }
+@keyframes ob-deal { from { opacity: 0; translate: var(--from, 0) var(--space-4); rotate: 0deg; } }
+.mini-chips { display: flex; gap: 2px; margin-block-end: var(--space-1); }
+.mini-chips span { width: 16px; height: 16px; border: var(--border-width) solid var(--color-border); border-radius: 2px; }
+.mini-chips span:nth-child(1) { background: var(--color-bg); }
+.mini-chips span:nth-child(2) { background: var(--color-surface); }
+.mini-chips span:nth-child(3) { background: var(--color-accent); border-color: var(--color-accent); }
+.mini-theme-h { margin: 0; font-size: var(--text-md); font-weight: var(--weight-bold); white-space: nowrap; }
+.mini-link { width: 44%; height: 4px; border-radius: var(--radius-sm); background: var(--color-text-3); box-shadow: 0 4px 0 -2px var(--color-accent); }
+
+/* 됐다: 체크 동그라미가 창 모서리에 올라온다(설정의 연결됨과 같은 모양) */
+.ob-check { left: 334px; top: -4px; width: 48px; height: 48px; overflow: visible; animation: ob-pop 420ms var(--ease-out) 500ms both; }
+@keyframes ob-pop { from { opacity: 0; scale: 0.6; } }
+
+/* 좁은 창(브라우저 모드에서만): 무대가 줄고 장면이 작아지며 가지는 감춘다 */
+@media (max-width: 30rem) {
+  .ob { --ob-stage-h: 120px; --ob-scene-scale: 0.6; }
+  .ob-branch { display: none; }
+}
+/* 동작 줄이기: 아무것도 움직이지 않고 다 펼쳐진 모습으로 있다 */
+@media (prefers-reduced-motion: reduce) {
+  .ob-in, .ob-leaf, .ob-leaf.is-new, .ob-draw, .mini-mark, .mini-type, .mini-theme, .ob-check, .ob-flow circle, .ob-flow.is-busy circle { animation: none; }
 }
