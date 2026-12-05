@@ -159,7 +159,8 @@ export function Onboarding({ boxed, onStart }: Props) {
       <h1 className="visually-hidden">Mindleaf 시작 안내</h1>
       <OnboardingStage at={at} scene={SCENES[page]} busy={page === "github" && link.step === "preparing"} />
       <main className="ob-main">
-        <div className="ob-body">
+        {/* 장마다 새로 만들어 글이 차례로 들어온다. 같은 장 안에서 상태만 바뀌면 제목은 그대로 있고 새로 생긴 것만 들어온다 */}
+        <div className="ob-body" key={page}>
           {body}
         </div>
       </main>

@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import { REPO_NAME } from "./GithubFlow";
 
 /** 무대의 장면: 소개 · 연동(저장소) · 꾸미기 · 완료. */
@@ -15,11 +15,15 @@ interface Props {
 /**
  * 첫 실행 안내의 무대(design.md): 장마다 장면 하나와 오른쪽 위의 가지. 장식이라 읽히지 않고 포커스가 가는 요소가 없다.
  * 장면은 이름을 `key`로 둬서 같은 장면이 이어지면 다시 만들어지지 않는다(들어오는 움직임이 되풀이되지 않는다).
+ * 가지의 새 잎은 앞으로 넘겨 온 장에서만 펴진다. `뒤로`면 잎이 움직임 없이 한 장 준다.
  */
 export function OnboardingStage({ at, scene, busy }: Props) {
+  // 직전 장과 비교해 앞으로 왔는지 기억한다. 같은 장 안에서 다시 그려져도 값이 그대로라 잎의 움직임이 처음부터 되풀이되지 않는다.
+  const [shown, setShown] = useState({ at, grew: true });
+  if (shown.at !== at) setShown({ at, grew: at > shown.at });
   return (
     <div className="ob-stage" aria-hidden="true">
-      <Branch leaves={at + 1} />
+      <Branch leaves={at + 1} grew={shown.grew} />
       <div className="ob-scene" key={scene}>
         {scene === "note" && <NoteScene />}
         {scene === "repo" && <RepoScene busy={busy} />}
@@ -76,8 +80,8 @@ const BRANCH_LEAVES = [
   [296, 24, 74, 1.8],
 ] as const;
 
-/** 무대 오른쪽 위의 가지. 지금 장의 잎(마지막 잎)만 옅은 강조 바탕이다. */
-function Branch({ leaves }: { leaves: number }) {
+/** 무대 오른쪽 위의 가지. 지금 장의 잎(마지막 잎)만 옅은 강조 바탕이고, `grew`면 밑동에서 펴진다. */
+function Branch({ leaves, grew }: { leaves: number; grew: boolean }) {
   return (
     <svg className="ob-branch" viewBox="0 0 336 232" focusable="false">
       <path className="stem" d="M340 14C300 18 222 34 168 92" />
@@ -92,7 +96,7 @@ function Branch({ leaves }: { leaves: number }) {
               scale={scale}
               className="leaf"
               ribClassName="rib"
-              isNew={false}
+              isNew={current && grew}
               i={current ? 2 : i}
               stem={2}
             />

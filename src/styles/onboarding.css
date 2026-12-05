@@ -70,6 +70,12 @@
 .ob-branch .is-current .leaf { fill: var(--color-accent-soft); }
 .ob-branch .rib { fill: none; stroke: var(--color-bg); stroke-width: 1.5; stroke-linecap: round; }
 
+/* 글은 장이 바뀔 때 차례로 들어온다(글 기둥을 장마다 새로 만든다). 같은 장 안에서 상태만 바뀌면 새로 생긴 것만 들어온다 */
+.ob-body > * { animation: ob-in 420ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.ob-body > :nth-child(2) { --i: 1; }
+.ob-body > :nth-child(3) { --i: 2; }
+.ob-body > :nth-child(n + 4) { --i: 3; }
+
 /* 장면의 재료 */
 .ob-art-line { fill: none; stroke: var(--color-text); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .ob-art-line--thin { stroke-width: 1.5; }
@@ -135,5 +141,5 @@
 }
 /* 동작 줄이기: 아무것도 움직이지 않고 다 펼쳐진 모습으로 있다 */
 @media (prefers-reduced-motion: reduce) {
-  .ob-in, .ob-leaf, .ob-leaf.is-new, .ob-draw, .mini-mark, .mini-type, .mini-theme, .ob-check, .ob-flow circle, .ob-flow.is-busy circle { animation: none; }
+  .ob-in, .ob-leaf, .ob-leaf.is-new, .ob-draw, .ob-body > *, .mini-mark, .mini-type, .mini-theme, .ob-check, .ob-flow circle, .ob-flow.is-busy circle { animation: none; }
 }
