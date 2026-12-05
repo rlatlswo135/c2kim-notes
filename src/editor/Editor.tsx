@@ -7,6 +7,7 @@ import { FindBar } from "../components/FindBar";
 import { SlashMenu } from "../components/SlashMenu";
 import { findAll, searchNeedle } from "../store/search";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
+import { imageLoader, imageSource, type ImageSource } from "./image";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
 import { outlineReporter, type OutlineStore } from "./outline";
@@ -46,6 +47,8 @@ interface Props {
   handleRef: RefObject<EditorHandle | null>;
   /** 이 노트의 목차(헤딩과 지금 위치)를 쓰는 곳. 편집기가 닫히면 비운다. */
   outline: OutlineStore;
+  /** 본문의 그림을 읽는 곳. 열 때의 값을 쓴다. */
+  images: ImageSource;
   onChange: (content: string) => void;
 }
 
@@ -54,7 +57,7 @@ interface Props {
  * 노트 하나에 편집기 하나다: 다른 노트는 새로 만든 편집기로 연다(App이 `key`로 갈아 끼운다).
  * 문서를 같은 편집기에 갈아 끼우면 헤딩처럼 높이가 다른 줄을 다시 재지 않아 첫 클릭이 다른 줄로 가는 일이 있었다.
  */
-export function Editor({ initialContent, autoFocus, label, layoutKey, goto, highlight, handleRef, outline, onChange }: Props) {
+export function Editor({ initialContent, autoFocus, label, layoutKey, goto, highlight, handleRef, outline, images, onChange }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -89,6 +92,8 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           markdown({ base: markdownLanguage }),
           slashMenu,
           livePreview,
+          imageSource.of(images),
+          imageLoader,
           linkClick,
           EditorView.lineWrapping,
           labelRef.current.of(EditorView.contentAttributes.of({ "aria-label": label })),

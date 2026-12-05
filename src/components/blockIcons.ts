@@ -1,5 +1,5 @@
 /**
- * 슬래시 메뉴와 콜아웃 이름표의 아이콘(16px, 선 1.5px, 끝과 모서리 둥글게: Icons.tsx와 같은 규칙).
+ * 슬래시 메뉴·콜아웃 이름표·읽지 못한 그림의 아이콘(16px, 선 1.5px, 끝과 모서리 둥글게: Icons.tsx와 같은 규칙).
  * 메뉴는 React(`BlockIcon`)로, 편집기의 콜아웃 위젯은 DOM(`blockIconElement`)으로 그리므로 모양은 여기 한 곳에만 적는다.
  */
 
@@ -19,7 +19,9 @@ export type BlockIconName =
   | "number"
   | "todo"
   | "quote"
-  | "divider";
+  | "divider"
+  | "image"
+  | "imageOff";
 
 /** 선(`line`), 채운 점(`dot`), 굵은 숫자(`text`). */
 export type IconShape =
@@ -49,6 +51,9 @@ export const BLOCK_ICONS: Record<BlockIconName, IconShape[]> = {
   todo: [{ kind: "line", tag: "rect", attrs: { x: 2.75, y: 2.75, width: 10.5, height: 10.5, rx: 2 } }, path("M5.25 8.25l1.9 1.9 3.6-4")],
   quote: [path("M3 3.5v9"), path("M6.5 5h7.5M6.5 8h7.5M6.5 11h4.5")],
   divider: [path("M2 8h12")],
+  image: [{ kind: "line", tag: "rect", attrs: { x: 1.75, y: 2.75, width: 12.5, height: 10.5, rx: 2 } }, path("M2 11l3.25-3 2.75 2.5 2.25-2 3.75 3.25"), dot(10.25, 5.75, 1)],
+  // 오른쪽 위가 열린 그림 틀에 ×(틀에 ×만 넣으면 `닫기`로 읽힌다).
+  imageOff: [path("M6.5 2.75H3.75a2 2 0 0 0-2 2v6.5a2 2 0 0 0 2 2h8.5a2 2 0 0 0 2-2V9"), path("M1.75 10.75l3-2.75 2.5 2.25"), path("M10 2l4.5 4.5M14.5 2L10 6.5")],
 };
 
 const SVG_NS = "http://www.w3.org/2000/svg";

@@ -5,6 +5,7 @@ import type { SyntaxNodeRef } from "@lezer/common";
 import { blockIconElement, type BlockIconName } from "../components/blockIcons";
 import { isMac } from "../platform";
 import { currentMatch, findField } from "./find";
+import { imageBlock, imageLine } from "./image";
 import { rawTable, tableLines, tableWidget } from "./table";
 
 const LINK_TITLE = isMac ? "⌘ 클릭으로 열기" : "Ctrl 클릭으로 열기";
@@ -232,11 +233,29 @@ function buildDecorations(state: EditorState): DecorationSet {
           link(node);
           return;
         case "Image":
-          // 이미지는 이 스토리에서 원문 그대로 둔다(그 안의 링크 기호도).
+          // 그림 줄이 아닌 그림 문법(글 중간·목록·인용·표 안)은 원문 그대로 둔다(그 안의 링크 기호도).
+          image(node);
           return false;
       }
     },
   });
+
+  /**
+   * 그림 줄(S010): 줄 아래에 그림 블록을 두고, 커서가 그 줄에 없으면 원문 줄을 높이 0으로 가린다. 있으면 `![`와 `](주소)`는 원문 기호 색,
+   * 설명은 본문 글자색이다. 찾기의 지금 일치가 그 줄에 있어도 원문을 보인다(표와 같다).
+   */
+  function image(node: SyntaxNodeRef) {
+    const line = imageLine(doc, node.node);
+    if (!line) return;
+    const n = lineNo(line.from);
+    const byFind = !!found && found.from >= line.from && found.from <= line.to;
+    if (byFind) foundLines.add(n);
+    if (active.has(n) || byFind) {
+      symbol(node.from, line.altFrom);
+      symbol(line.altTo, node.to);
+    } else deco.push(hiddenLine.range(line.from, line.to));
+    deco.push(imageBlock(line.to, line.src, line.alt));
+  }
 
   /** `[글자](주소 "제목")`: 글자만 남기고 나머지는 기호로 다룬다. 주소가 없는 참조 링크는 그대로 둔다. */
   function link(node: SyntaxNodeRef) {
