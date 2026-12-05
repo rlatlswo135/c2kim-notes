@@ -4,6 +4,7 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemir
 import type { SyntaxNodeRef } from "@lezer/common";
 import { blockIconElement, type BlockIconName } from "../components/blockIcons";
 import { isMac } from "../platform";
+import { rawTable, tableLines, tableWidget } from "./table";
 
 const LINK_TITLE = isMac ? "⌘ 클릭으로 열기" : "Ctrl 클릭으로 열기";
 
@@ -210,6 +211,8 @@ function buildDecorations(state: EditorState): DecorationSet {
         case "FencedCode":
           fencedCode(node);
           return false;
+        case "Table":
+          return table(node);
         case "StrongEmphasis":
         case "Emphasis":
         case "Strikethrough":
@@ -261,6 +264,23 @@ function buildDecorations(state: EditorState): DecorationSet {
     } else {
       deco.push(Decoration.replace({ widget: new BulletWidget() }).range(mark.from, afterSpace(mark.to)));
     }
+  }
+
+  /**
+   * 문서 바로 아래의 표: 커서가 표의 어느 줄에도 없으면 표 위젯으로 바꾸고(안은 보지 않는다), 있으면 원문에 세로선 색만 입힌다.
+   * 인용·목록 안의 표는 원문 그대로 둔다.
+   */
+  function table(node: SyntaxNodeRef) {
+    if (node.node.parent?.name !== "Document") return;
+    const { from, to } = tableLines(doc, node.node);
+    for (let n = lineNo(from); n <= lineNo(to); n++) {
+      if (active.has(n)) {
+        deco.push(...rawTable(doc, node.node));
+        return;
+      }
+    }
+    deco.push(tableWidget(doc, node.node));
+    return false;
   }
 
   /**

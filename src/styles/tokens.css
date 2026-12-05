@@ -128,6 +128,11 @@
   --color-hit: color-mix(in oklab, var(--color-accent) 28%, var(--color-surface));
   --color-hit-now-bg: var(--color-text);       /* 찾기 막대의 '지금 것': 반전 색. 강조색을 채우지 않는다 */
   --color-hit-now-text: var(--color-surface);
+  /* 표(S009): 선은 테두리색, 머리 줄은 눌린 바탕. 칸의 좌우 여백은 위아래 여백보다 한 단계(4px) 넓다 */
+  --table-line: var(--color-border);
+  --table-head-bg: var(--color-surface-2);
+  --table-pad-y: var(--space-2);
+  --table-pad-x: calc(var(--table-pad-y) + var(--space-1));
   /* 콜아웃(S009): 종류의 색은 역할 색에서 끌어온다(테마마다 따로 적지 않는다). 상자의 바탕은 그 색을 종이 바탕에 --callout-tint만큼 섞은 값 */
   --callout-note: var(--color-text-2);
   --callout-tip: var(--color-accent);

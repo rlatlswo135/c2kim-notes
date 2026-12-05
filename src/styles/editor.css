@@ -42,6 +42,24 @@
 
 /* 인용: 왼쪽 2px 선과 인용 글자색. 구분선: 1px */
 .page .cm-editor .cm-quote { padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--color-quote-line); color: var(--quote-color); }
+/* 표(S009): 원문 줄 전체를 대신하는 블록 위젯. 위아래 8px 간격은 위젯 안쪽 여백(줄의 margin은 쓰지 않는다). 글 기둥 가득이고 바깥 틀은 스크롤 상자에 있어
+   넘쳐도 틀은 제자리다. 짧은 칸(16자까지)은 줄을 바꾸지 않고 긴 칸(.is-long)만 바꾸되 16em 아래로 줄지 않는다: 칸이 찌그러지는 대신 표만 가로로 스크롤된다.
+   누르면 원문으로 바뀌므로 포인터는 글자 커서다(링크도) */
+.page .cm-editor .cm-table-block { padding-block: var(--space-2); cursor: text; }
+.page .cm-editor .cm-table-scroll { max-width: 100%; overflow-x: auto; border: var(--border-width) solid var(--table-line); border-radius: var(--radius-sm); scrollbar-color: var(--color-text-3) var(--color-surface); scrollbar-width: thin; }
+.page .cm-editor .cm-table { width: 100%; border-collapse: collapse; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.page .cm-editor .cm-table th, .page .cm-editor .cm-table td { min-width: var(--space-7); padding: var(--table-pad-y) var(--table-pad-x); text-align: start; vertical-align: top; white-space: nowrap; }
+.page .cm-editor .cm-table .is-long { min-width: 16em; white-space: normal; word-break: keep-all; }
+/* 빈 칸도 한 줄 높이를 지킨다 */
+.page .cm-editor .cm-table th:empty::before, .page .cm-editor .cm-table td:empty::before { content: "\200b"; }
+.page .cm-editor .cm-table th { background: var(--table-head-bg); font-weight: var(--weight-medium); }
+.page .cm-editor .cm-table td { border-block-start: var(--border-width) solid var(--table-line); }
+.page .cm-editor .cm-table th + th, .page .cm-editor .cm-table td + td { border-inline-start: var(--border-width) solid var(--table-line); }
+.page .cm-editor .cm-table .c { text-align: center; }
+.page .cm-editor .cm-table .r { text-align: end; }
+/* 표의 원문(커서가 표 안): 세로선과 구분 줄은 원문 기호 색(.cm-md-mark), 머리 줄의 글자는 굵게 */
+.page .cm-editor .cm-table-raw-head { font-weight: var(--weight-medium); }
+
 /* 콜아웃(S009): 인용 블록의 줄마다 종류의 옅은 바탕. 첫 줄·끝 줄에 모서리 4px와 안쪽 여백 12px(코드블록과 같은 방식), 위아래 8px은 .cm-code-gap.
    아이콘은 왼쪽 홈(16px)에 서고 이름표와 글은 같은 왼쪽 끝(16 + 16 + 12 = 44px)에서 시작한다. 글자는 인용 글자색이 아니라 본문 글자색이다 */
 .page .cm-editor .cm-callout[data-kind="note"] { --kind: var(--callout-note); }
