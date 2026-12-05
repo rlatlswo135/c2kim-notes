@@ -8,7 +8,8 @@
     "typecheck": "tsc",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "harness": "node .harness/bin/c2h.mjs start --attach"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

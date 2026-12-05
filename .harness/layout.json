@@ -1,0 +1,16 @@
+{
+  "roles": [
+    "planner",
+    "executor",
+    "reviewer",
+    "designer",
+    "qa"
+  ],
+  "agents": {
+    "planner": "claude",
+    "executor": "claude",
+    "reviewer": "pi",
+    "designer": "claude",
+    "qa": "pi"
+  }
+}

@@ -1,0 +1,25 @@
+[
+ {
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "custom",
+  "axes": "light/grotesk-sans/cool",
+  "nav": "collapsible left tree, bottom status bar",
+  "footer": "none",
+  "imagery": "none",
+  "photos": [],
+  "entry": "S001 notes editor",
+  "signature": "caret line band with raw markdown marks",
+  "sections": [
+   "tree",
+   "editor",
+   "status bar"
+  ],
+  "waived": [
+   "72"
+  ],
+  "prompt": "C2Kim Notes S001: folder tree, live preview editor, autosave status",
+  "date": "2026-12-02",
+  "mode": "build"
+ }
+]
