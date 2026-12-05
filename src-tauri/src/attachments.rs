@@ -69,8 +69,16 @@ fn save_with(root: &Path, bytes: &[u8], mut name: impl FnMut() -> String) -> Res
     match fs::symlink_metadata(&dir) {
         Ok(meta) if meta.is_dir() => {}
         // 링크면 그 안에 쓰지 않는다(노트 폴더 밖에 쓰게 된다).
-        Ok(_) => return Err(io::Error::other("`.attachments`가 폴더가 아니거나 링크다").into()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => fs::create_dir(&dir)?,
+        Ok(_) => return Err(not_a_folder().into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::create_dir(&dir) {
+            // 여러 장을 함께 넣으면 다른 저장이 먼저 만들었을 수 있다: 그것이 보통 폴더일 때만 잇는다.
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                if !fs::symlink_metadata(&dir)?.is_dir() {
+                    return Err(not_a_folder().into());
+                }
+            }
+            other => other?,
+        },
         Err(e) => return Err(e.into()),
     }
     for _ in 0..100 {
@@ -91,8 +99,12 @@ fn save_with(root: &Path, bytes: &[u8], mut name: impl FnMut() -> String) -> Res
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "그림 이름이 모두 쓰였다").into())
 }
 
-/// 노트 폴더 기준 경로(`/` 구분, 앞의 `/` 없이)의 그림을 읽는다. 노트 폴더 밖·링크·숨김 경로(맨 위 `.attachments` 안은 빼고)는
-/// 거절하고, 저장과 같은 검사(종류·크기)를 거친 것만 돌려준다.
+fn not_a_folder() -> io::Error {
+    io::Error::other("`.attachments`가 폴더가 아니거나 링크다")
+}
+
+/// 노트 폴더 기준 경로(`/` 구분, 앞의 `/` 없이)의 그림을 읽는다. 노트 폴더 밖·링크(중간 폴더 포함)·숨김 경로(맨 위 `.attachments` 안은 빼고)는
+/// 거절하고, 저장과 같은 검사(종류·크기)를 거친 것만 돌려준다. 중간 링크를 거절하므로 적힌 경로의 조각이 곧 실제 경로의 조각이다.
 pub fn read(root: &Path, rel: &str) -> Result<Vec<u8>, ImageError> {
     let parts: Vec<&str> = rel.split('/').collect();
     let mut path = root.to_path_buf();
@@ -104,6 +116,10 @@ pub fn read(root: &Path, rel: &str) -> Result<Vec<u8>, ImageError> {
             return Err(invalid_path().into());
         }
         path.push(part);
+        // 노트 폴더 안의 링크 폴더로 숨김 폴더(`.mindleaf`·`.trash`)를 열 수 없게 한다.
+        if i + 1 < parts.len() && !fs::symlink_metadata(&path)?.is_dir() {
+            return Err(invalid_path().into());
+        }
     }
     let dir = path.parent().unwrap_or(root);
     if !fs::canonicalize(dir)?.starts_with(fs::canonicalize(root)?) {
@@ -348,6 +364,22 @@ mod tests {
             "링크 폴더/밖.png",
             "개발",
         ] {
+            assert!(read(&root, rel).is_err(), "{rel}");
+        }
+    }
+
+    #[test]
+    fn a_linked_folder_inside_the_notes_folder_does_not_open_hidden_folders() {
+        let t = TempDir::new();
+        let root = notes(&t);
+        t.file("notes/.mindleaf/a.png", PNG);
+        t.file("notes/.trash/b.png", PNG);
+        t.file("notes/개발/c.png", PNG);
+        std::os::unix::fs::symlink(root.join(".mindleaf"), root.join("설정")).unwrap();
+        std::os::unix::fs::symlink(root.join(".trash"), root.join("개발/휴지통")).unwrap();
+        std::os::unix::fs::symlink(root.join("개발"), root.join(".attachments")).unwrap();
+
+        for rel in ["설정/a.png", "개발/휴지통/b.png", ".attachments/c.png"] {
             assert!(read(&root, rel).is_err(), "{rel}");
         }
     }

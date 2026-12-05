@@ -237,7 +237,10 @@ export function createMemoryStore({ failSave = false } = {}): MemoryStore {
     },
     async pickImage() {
       const file = await pickFile();
-      return file ? saveImage(new Uint8Array(await file.arrayBuffer())) : null;
+      if (!file) return null;
+      // 한도를 넘는 파일은 통째로 읽기 전에 거른다(실제 앱의 고르기도 한도까지만 읽는다).
+      if (file.size > MAX_IMAGE_BYTES) throw new StoreError("imageSize", "10MB보다 큰 그림");
+      return saveImage(new Uint8Array(await file.arrayBuffer()));
     },
     async search(query) {
       // 실제 앱처럼 목록에 보이는 노트만, 저장된 내용으로 찾는다.

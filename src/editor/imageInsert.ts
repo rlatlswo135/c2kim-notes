@@ -3,6 +3,7 @@ import { syntaxTree } from "@codemirror/language";
 import { StateEffect, StateField, type EditorState, type Line } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
+import { MAX_IMAGE_BYTES } from "../store/images";
 import { errorKind } from "../store/types";
 import { imageSource } from "./image";
 
@@ -17,18 +18,25 @@ export type ImageFailKind = "imageType" | "imageSize" | "imageSave";
 /** 여러 실패가 섞이면 하나만 보인다: 저장 실패, 10MB 초과, 받지 않는 종류 순. */
 const FAIL_ORDER: ImageFailKind[] = ["imageSave", "imageSize", "imageType"];
 
-/** 저장 하나의 결과: 노트에 적을 경로, 실패의 까닭, 또는 넣을 것 없음(고르기 취소). */
-export type SaveResult = string | { fail: ImageFailKind } | null;
+/**
+ * 저장 하나의 결과: 노트에 적을 경로, 실패의 까닭, 또는 넣을 것 없음(고르기 취소).
+ * `unreadable`은 파일의 내용을 얻지 못한 것이다(폴더, 읽을 수 없는 클립보드 파일): 붙여넣기는 이때 글자를 붙인다.
+ */
+export type SaveResult = string | { fail: ImageFailKind; unreadable?: true } | null;
 
-/** 받은 파일을 그대로 저장소 통로에 넘긴다. 종류·크기는 저장소가 가린다. 내용을 읽을 수 없는 것(폴더 등)은 받지 않는 종류다. */
+/**
+ * 받은 파일을 그대로 저장소 통로에 넘긴다. 종류·크기는 저장소가 가린다. 다만 한도를 넘는 파일은 통째로 읽기 전에 거른다
+ * (저장소의 검사는 그대로 거친다). 내용을 읽을 수 없는 것은 받지 않는 종류다.
+ */
 export async function saveFile(view: EditorView, file: Blob): Promise<SaveResult> {
   const source = view.state.facet(imageSource);
   if (!source) return { fail: "imageSave" };
+  if (file.size > MAX_IMAGE_BYTES) return { fail: "imageSize" };
   let bytes: Uint8Array;
   try {
     bytes = new Uint8Array(await file.arrayBuffer());
   } catch {
-    return { fail: "imageType" };
+    return { fail: "imageType", unreadable: true };
   }
   try {
     return await source.save(bytes);
@@ -56,13 +64,16 @@ export function failKind(e: unknown): ImageFailKind {
 const addPending = StateEffect.define<{ id: number; pos: number }>();
 const removePending = StateEffect.define<number>();
 
-/** 저장을 기다리는 넣기의 기준 자리(기준 줄의 맨 앞). 본문을 고치면 함께 옮겨진다. */
+/**
+ * 저장을 기다리는 넣기의 기준 자리(기준 줄의 맨 앞). 본문을 고치면 함께 옮겨진다: 그 자리에 들어온 글의 뒤로 가서,
+ * 기준 줄 앞에 줄바꿈이 든 글을 넣어도 기준 줄을 따라간다.
+ */
 const pendingField = StateField.define<ReadonlyMap<number, number>>({
   create: () => new Map(),
   update(value, tr) {
     const effects = tr.effects.filter((e) => e.is(addPending) || e.is(removePending));
     if (!effects.length && !(tr.docChanged && value.size)) return value;
-    const next = new Map(tr.docChanged ? [...value].map(([id, pos]) => [id, tr.changes.mapPos(pos, -1)]) : value);
+    const next = new Map(tr.docChanged ? [...value].map(([id, pos]) => [id, tr.changes.mapPos(pos, 1)]) : value);
     for (const e of effects) {
       if (e.is(addPending)) next.set(e.value.id, e.value.pos);
       else if (e.is(removePending)) next.delete(e.value);
@@ -76,8 +87,9 @@ let pendingSeq = 0;
 /**
  * `pos`가 든 줄을 기준으로 저장들(`jobs`)이 끝나면 그림을 넣는다. 저장은 이미 시작된 것이다.
  * 고르기 창처럼 저장이 끝나기 전에 노트가 바뀌어도 파일은 남는다(본문에는 넣지 않는다).
+ * `pastedText`(붙여넣기의 글자)가 있고 어느 파일의 내용도 얻지 못했으면 그림 대신 그 글자를 붙인다.
  */
-export async function placeImages(view: EditorView, pos: number, jobs: Promise<SaveResult>[]): Promise<void> {
+export async function placeImages(view: EditorView, pos: number, jobs: Promise<SaveResult>[], pastedText?: string): Promise<void> {
   const id = ++pendingSeq;
   view.dispatch({ effects: addPending.of({ id, pos: view.state.doc.lineAt(pos).from }) });
   const results = await Promise.all(jobs);
@@ -86,6 +98,10 @@ export async function placeImages(view: EditorView, pos: number, jobs: Promise<S
   const at = view.state.field(pendingField).get(id);
   const paths = results.filter((r): r is string => typeof r === "string");
   const fails = new Set(results.flatMap((r) => (r && typeof r === "object" ? [r.fail] : [])));
+  if (pastedText && results.every((r) => r && typeof r === "object" && r.unreadable)) {
+    view.dispatch({ ...view.state.replaceSelection(pastedText), effects: removePending.of(id), scrollIntoView: true, userEvent: "input.paste" });
+    return;
+  }
   const insert = at !== undefined && paths.length ? imageInsert(view.state, at, paths) : null;
   view.dispatch({
     effects: removePending.of(id),
@@ -101,8 +117,13 @@ export async function placeImages(view: EditorView, pos: number, jobs: Promise<S
   if (fail) view.state.facet(imageSource)?.onFail(fail);
 }
 
-/** 그림을 덩어리 아래로 넣어야 하는 블록: 목록·인용(콜아웃 포함)·표·코드 블록. 그 아래에 바로 붙은 그림 문법은 그 덩어리 안의 글이 된다. */
-const BLOCKS = new Set(["BulletList", "OrderedList", "Blockquote", "Table", "FencedCode", "CodeBlock"]);
+/**
+ * 그림을 덩어리 아래로 넣어야 하는 블록: 목록·인용(콜아웃 포함)·표·코드 블록, 밑줄형 제목. 그 사이나 바로 아래에 붙은 그림 문법은
+ * 그 덩어리 안의 글이 된다(밑줄형 제목은 제목 줄과 밑줄 사이에 넣으면 그림이 제목이 된다).
+ */
+const BLOCKS = new Set(["BulletList", "OrderedList", "Blockquote", "Table", "FencedCode", "CodeBlock", "SetextHeading1", "SetextHeading2"]);
+/** 그 아래 빈 줄에 넣어도 그 덩어리의 글이 되지 않는 것. */
+const NO_LAZY = new Set(["SetextHeading1", "SetextHeading2"]);
 
 /** 그 줄이 든 문서 바로 아래의 덩어리(BLOCKS). 없으면 null. */
 export function blockAt(state: EditorState, line: Line): SyntaxNode | null {
@@ -121,7 +142,17 @@ export function targetBlock(state: EditorState, line: Line): SyntaxNode | null {
   const own = blockAt(state, line);
   if (own || line.text.trim() || line.number === 1) return own;
   const above = state.doc.line(line.number - 1);
-  return above.text.trim() ? blockAt(state, above) : null;
+  const block = above.text.trim() ? blockAt(state, above) : null;
+  return block && !NO_LAZY.has(block.name) ? block : null;
+}
+
+/** 닫히지 않은 코드 블록(```로 열고 닫지 않음)이면 닫는 줄. 그대로 아래에 넣으면 그림이 코드 안의 글이 된다. */
+function closingFence(state: EditorState, block: SyntaxNode): string {
+  if (block.name !== "FencedCode") return "";
+  const marks = block.getChildren("CodeMark");
+  const { doc } = state;
+  const closed = marks.length > 1 && doc.lineAt(marks[marks.length - 1].from).number > doc.lineAt(block.from).number;
+  return closed || !marks.length ? "" : `\n${doc.sliceString(marks[0].from, marks[0].to)}`;
 }
 
 /**
@@ -138,7 +169,7 @@ export function imageInsert(state: EditorState, pos: number, paths: string[]) {
   let text: string;
   if (block) {
     from = to = doc.lineAt(block.to).to;
-    text = `\n\n${images}`;
+    text = `${closingFence(state, block)}\n\n${images}`;
   } else if (!line.text.trim()) {
     from = line.from;
     to = line.to;
@@ -263,7 +294,8 @@ const pasteImages = EditorView.domEventHandlers({
     const files = e.clipboardData ? pastedFiles(e.clipboardData) : [];
     if (!files.length) return false;
     e.preventDefault();
-    void placeImages(view, view.state.selection.main.head, files.map((f) => saveFile(view, f)));
+    const text = e.clipboardData!.getData("text/plain");
+    void placeImages(view, view.state.selection.main.head, files.map((f) => saveFile(view, f)), text);
     return true;
   },
 });

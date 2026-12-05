@@ -7,7 +7,7 @@ import { FindBar } from "../components/FindBar";
 import { SlashMenu } from "../components/SlashMenu";
 import { findAll, searchNeedle } from "../store/search";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
-import { imageLoader, imageSource, type ImageSource } from "./image";
+import { imageKeys, imageLoader, imageSource, type ImageSource } from "./image";
 import { imageInserting } from "./imageInsert";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
@@ -88,6 +88,8 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           drawSelection(),
           // 위아래 줄에서 표로 들어오는 ↑·↓는 기본 이동보다 먼저 본다.
           tableKeys,
+          // 커서가 없어 가려진 그림 줄에도 ↑·↓로 들어간다.
+          imageKeys,
           // ⌘⇧\는 목차 여닫기다: 기본 키 묶음의 '짝 괄호로 커서 옮기기'를 뺀다(story.md).
           keymap.of([...defaultKeymap.filter((b) => b.key !== "Shift-Mod-\\"), ...historyKeymap]),
           markdown({ base: markdownLanguage }),

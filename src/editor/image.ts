@@ -1,5 +1,6 @@
-import { Facet, type Range, type Text } from "@codemirror/state";
-import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
+import { syntaxTree } from "@codemirror/language";
+import { Facet, type EditorState, type Range, type Text } from "@codemirror/state";
+import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { blockIconElement } from "../components/blockIcons";
 import type { ImageFailKind } from "./imageInsert";
@@ -93,7 +94,10 @@ class ImageLoader {
     try {
       if (target && "web" in target) entry = await probe(target.web);
       else if (target) {
-        const url = URL.createObjectURL(await source.read(target.path));
+        const blob = await source.read(target.path);
+        // 읽는 사이 편집기가 닫혔으면 주소를 만들지 않는다(버릴 곳이 없다).
+        if (this.destroyed) return;
+        const url = URL.createObjectURL(blob);
         this.urls.push(url);
         entry = await probe(url);
       }
@@ -236,3 +240,48 @@ export function imageLine(doc: Text, node: SyntaxNode): { from: number; to: numb
 export function imageBlock(at: number, src: string, alt: string): Range<Decoration> {
   return Decoration.widget({ widget: new ImageWidget(src, alt), block: true, side: 1 }).range(at);
 }
+
+/** 그 줄(번호)이 그림 줄인지. */
+function isImageLine(state: EditorState, n: number): boolean {
+  const line = state.doc.line(n);
+  let found = false;
+  syntaxTree(state).iterate({
+    from: line.from,
+    to: line.to,
+    enter(node) {
+      if (found) return false;
+      if (node.name === "Image") {
+        found = !!imageLine(state.doc, node.node) && state.doc.lineAt(node.from).number === n;
+        return false;
+      }
+    },
+  });
+  return found;
+}
+
+/**
+ * ↑·↓로 위아래 줄에서 그림 줄에 들어오기: 커서가 없는 그림 줄은 높이 0으로 가려져 있어 편집기의 위아래 이동이 그 줄을 건너뛴다.
+ * 바로 위(↑)·아래(↓) 줄이 그림 줄이고 기본 이동이 그 줄에 닿지 않으면 그 줄에 같은 칸 위치(줄이 짧으면 끝)로 커서를 놓는다.
+ * 들어가면 원문 줄이 나타난다(design.md 접근성). 긴 줄이 여러 줄로 넘어간 안에서의 이동은 그대로 둔다(표의 `enterTable`과 같은 방식).
+ */
+function enterImage(forward: boolean) {
+  return (view: EditorView) => {
+    const { state } = view;
+    const sel = state.selection;
+    if (sel.ranges.length > 1 || !sel.main.empty) return false;
+    const line = state.doc.lineAt(sel.main.head);
+    const next = forward ? line.number + 1 : line.number - 1;
+    if (next < 1 || next > state.doc.lines || !isImageLine(state, next)) return false;
+    const moved = state.doc.lineAt(view.moveVertically(sel.main, forward).head).number;
+    if (moved === line.number || moved === next) return false;
+    const target = state.doc.line(next);
+    const pos = target.from + Math.min(sel.main.head - line.from, target.length);
+    view.dispatch({ selection: { anchor: pos }, scrollIntoView: true, userEvent: "select" });
+    return true;
+  };
+}
+
+export const imageKeys = keymap.of([
+  { key: "ArrowUp", run: enterImage(false) },
+  { key: "ArrowDown", run: enterImage(true) },
+]);
