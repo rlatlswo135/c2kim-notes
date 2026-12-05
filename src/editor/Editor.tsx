@@ -2,8 +2,10 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { Compartment, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, keymap } from "@codemirror/view";
-import { useEffect, useRef, type RefObject } from "react";
-import { findAll } from "../store/search";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { FindBar } from "../components/FindBar";
+import { findAll, searchNeedle } from "../store/search";
+import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
 import { queryHighlight } from "./queryHighlight";
@@ -20,6 +22,8 @@ export interface EditorHandle {
   focus: () => void;
   /** 그 줄이 보이는 자리로 가서 커서를 놓고 포커스를 준다. */
   goToLine: (target: LineTarget) => void;
+  /** 찾기 막대를 열고(열려 있으면 그대로) 입력 칸의 글자를 모두 선택한다. 글자를 선택해 두었으면 그 글자로 찾는다. */
+  openFind: () => void;
 }
 
 interface Props {
@@ -49,6 +53,16 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
   const viewRef = useRef<EditorView | null>(null);
   const labelRef = useRef(new Compartment());
   const highlightRef = useRef(new Compartment());
+  /** 찾기 막대. 노트마다 새 편집기라 다른 노트를 열면 함께 닫힌다. */
+  const [findOpen, setFindOpen] = useState(false);
+  const [findValue, setFindValue] = useState("");
+  const [findCount, setFindCount] = useState({ current: 0, total: 0 });
+  const findInput = useRef<HTMLInputElement>(null);
+  /** 막대를 열 때 커서가 있던 자리. 글자를 넣으면 여기서 아래로 처음 만나는 일치가 지금 것이다. */
+  const findOrigin = useRef(0);
+  /** 다시 열 때 앞에 찾던 말을 그대로 쓴다. */
+  const findValueRef = useRef(findValue);
+  findValueRef.current = findValue;
 
   useEffect(() => {
     const view = new EditorView({
@@ -67,8 +81,13 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           EditorView.lineWrapping,
           labelRef.current.of(EditorView.contentAttributes.of({ "aria-label": label })),
           highlightRef.current.of(highlight ? queryHighlight(highlight) : []),
+          findField,
           EditorView.updateListener.of((update) => {
             if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+            const find = update.state.field(findField);
+            if (find !== update.startState.field(findField)) {
+              setFindCount({ current: find ? find.current + 1 : 0, total: find?.matches.length ?? 0 });
+            }
           }),
         ],
       }),
@@ -77,6 +96,24 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
     handleRef.current = {
       focus: () => view.focus(),
       goToLine: (target) => goToLine(view, target),
+      openFind: () => {
+        const { from, to, head } = view.state.selection.main;
+        const picked = view.state.sliceDoc(from, to).split("\n")[0];
+        const value = picked.trim() ? picked : findValueRef.current;
+        if (!view.state.field(findField)) {
+          findOrigin.current = head;
+          setFindValue(value);
+          find(view, value);
+        } else if (picked.trim()) {
+          setFindValue(value);
+          find(view, value);
+        }
+        setFindOpen(true);
+        requestAnimationFrame(() => {
+          findInput.current?.focus();
+          findInput.current?.select();
+        });
+      },
     };
     if (goto) goToLine(view, goto);
     else if (autoFocus) view.focus();
@@ -101,18 +138,66 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
     });
   }, [label]);
 
+  // 찾기 막대가 떠 있으면 검색창의 표시는 숨긴다(두 표시가 겹치면 지금 것을 알아볼 수 없다).
+  const queryShown = findOpen ? "" : highlight;
   useEffect(() => {
     viewRef.current?.dispatch({
-      effects: highlightRef.current.reconfigure(highlight ? queryHighlight(highlight) : []),
+      effects: highlightRef.current.reconfigure(queryShown ? queryHighlight(queryShown) : []),
     });
-  }, [highlight]);
+  }, [queryShown]);
+
+  /** 찾을 말을 바꾸고 지금 것이 보이는 자리로 간다. */
+  function find(view: EditorView, value: string) {
+    view.dispatch({ effects: setFind.of({ needle: searchNeedle(value), origin: findOrigin.current }) });
+    showCurrent(view);
+  }
+
+  function step(dir: 1 | -1) {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({ effects: stepFind.of(dir) });
+    showCurrent(view);
+  }
+
+  /** Esc·`닫기`: 막대를 닫고 커서를 지금 일치한 곳에 두며 포커스를 편집기로 돌려준다. */
+  function close() {
+    const view = viewRef.current;
+    setFindOpen(false);
+    if (!view) return;
+    const now = currentMatch(view.state);
+    view.dispatch({ effects: closeFind.of(null), selection: now ? { anchor: now.from } : undefined, scrollIntoView: !!now });
+    view.focus();
+  }
 
   // 설정이 바뀐 뒤에도 줄 높이를 다시 재야 클릭이 엉뚱한 줄로 가지 않는다(글꼴을 다 읽은 뒤와 같은 처리).
   useEffect(() => {
     viewRef.current?.requestMeasure();
   }, [layoutKey]);
 
-  return <div className="editor-host" ref={hostRef} />;
+  return (
+    <>
+      {findOpen && (
+        <FindBar
+          value={findValue}
+          onChange={(value) => {
+            setFindValue(value);
+            if (viewRef.current) find(viewRef.current, value);
+          }}
+          inputRef={findInput}
+          count={findCount}
+          onStep={step}
+          onClose={close}
+        />
+      )}
+      <div className="editor-host" ref={hostRef} />
+    </>
+  );
+}
+
+/** 찾기의 지금 것이 보이는 자리로 간다(커서는 옮기지 않는다). */
+function showCurrent(view: EditorView) {
+  const now = currentMatch(view.state);
+  if (now) view.dispatch({ effects: EditorView.scrollIntoView(now.from, { y: "nearest" }) });
 }
 
 /**

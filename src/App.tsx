@@ -596,6 +596,10 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       } else if (!shift && (key === "n" || e.code === "KeyN")) {
         e.preventDefault();
         void createNote();
+      } else if (!shift && (key === "f" || e.code === "KeyF")) {
+        // 노트가 열려 있지 않으면 아무 일도 하지 않는다(브라우저의 찾기 창도 뜨지 않는다).
+        e.preventDefault();
+        editor.current?.openFind();
       } else if ((!shift && (key === "p" || e.code === "KeyP")) || (shift && (key === "f" || e.code === "KeyF"))) {
         e.preventDefault();
         focusSearch();

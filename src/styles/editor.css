@@ -53,3 +53,18 @@
 
 /* 일치한 말(S008): 검색창의 검색어. 옅은 바탕, 굵기는 바꾸지 않는다(글이 밀린다) */
 .page .cm-editor .cm-queryHit { border-radius: var(--radius-sm); background: var(--color-hit); }
+/* 찾기 막대의 일치: 모두 옅게, 지금 것은 반전 색 */
+.page .cm-editor .cm-searchMatch { border-radius: var(--radius-sm); background: var(--color-hit); }
+.page .cm-editor .cm-searchMatch-selected { background: var(--color-hit-now-bg); color: var(--color-hit-now-text); }
+
+/* 찾기 막대: 편집 영역 맨 위의 띠(틀 바탕, 아래 1px 선). 스크롤해도 위에 붙어 있고 글을 덮지 않고 밀어 낸다.
+   안쪽은 글 기둥(.cm-content)과 같은 폭·여백이라 입력 칸의 왼쪽 끝과 닫기의 오른쪽 끝이 글의 양 끝에 맞는다 */
+.findbar { position: sticky; z-index: 100; inset-block-start: 0; border-bottom: var(--border-width) solid var(--color-border); background: var(--color-bg); font-size: var(--editor-font-size); }
+.findbar + .editor-host { min-height: calc(100% - var(--row-h) - var(--space-2) - var(--border-width)); }
+.findbar-in { box-sizing: content-box; display: flex; align-items: center; gap: var(--space-1); max-width: var(--editor-measure); height: calc(var(--row-h) + var(--space-2)); margin-inline: auto; padding-inline: var(--editor-pad-x); }
+.find-input { flex: 0 1 224px; min-width: calc(var(--space-8) + var(--space-6)); height: var(--row-h); padding: 0 var(--space-2); border: var(--border-width) solid var(--color-text-3); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--text-sm); }
+.find-input::placeholder { color: var(--color-text-3); }
+.find-input:focus { outline: none; }
+.find-input:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.find-count { flex: none; min-width: 6ch; padding-inline: var(--space-2) var(--space-1); color: var(--color-text-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.find-close { margin-inline-start: auto; }
