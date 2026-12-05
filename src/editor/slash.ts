@@ -4,6 +4,7 @@ import { Prec, StateEffect, StateField, type EditorState, type Transaction } fro
 import { EditorView, keymap, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import type { BlockIconName } from "../components/blockIcons";
+import { pickImage, placeImages } from "./imageInsert";
 
 /*
  * 슬래시 메뉴(S009): 띄어쓰기 말고는 아무 글자도 없는 줄에서 `/`를 치면 뜬다. 상태(열림·`/` 자리·친 글자·골라진 차례)는 여기 상태 필드에 두고,
@@ -23,6 +24,8 @@ export interface SlashItem {
    * `around`는 위아래 모두, `above`는 위만(구분선은 원문 끝의 빈 줄이 아래를 띄운다).
    */
   insert: () => { text: string; anchor: number; head?: number; gap?: "around" | "above" };
+  /** 넣은 뒤 이어서 할 일. `at`은 넣은 원문의 시작 자리다(`이미지`: 비운 그 줄에서 고르기 창을 연다). */
+  then?: (view: EditorView, at: number) => void;
 }
 
 /** 이 기기의 시간대로 본 오늘 날짜 `2026-12-05`(UTC로 바꾸지 않는다: 오전 9시 전에 하루 전 날짜가 되면 안 된다). */
@@ -44,7 +47,7 @@ const callout = (kind: string, label: string, icon: BlockIconName): SlashItem =>
   },
 });
 
-/** story.md 범위 2의 순서, 범위 3의 검색어, 범위 4의 원문. */
+/** S009 story.md 범위 2의 순서, 범위 3의 검색어, 범위 4의 원문. `이미지`는 S010 범위 3. */
 export const SLASH_ITEMS: SlashItem[] = [
   {
     group: "넣기",
@@ -54,6 +57,16 @@ export const SLASH_ITEMS: SlashItem[] = [
     keys: ["table"],
     // `제목 1`이 선택된 채로 들어가 바로 덮어쓴다.
     insert: () => ({ text: "| 제목 1 | 제목 2 | 제목 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |", anchor: 2, head: 6, gap: "around" }),
+  },
+  {
+    group: "넣기",
+    icon: "image",
+    label: "이미지",
+    hint: "![]()",
+    keys: ["image", "img", "그림", "사진"],
+    // 친 `/…`를 지우고 그 줄에서 고르기 창을 연다. 고른 그림은 저장이 끝난 뒤 그 줄에 들어간다(취소하면 아무것도 들어가지 않는다).
+    insert: () => ({ text: "", anchor: 0 }),
+    then: (view, at) => void placeImages(view, at, [pickImage(view)]),
   },
   { group: "넣기", icon: "code", label: "코드 블록", hint: "```", keys: ["code"], insert: () => ({ text: "```\n\n```", anchor: 4, gap: "around" }) },
   callout("NOTE", "참고", "note"),
@@ -171,6 +184,7 @@ export function pickSlash(view: EditorView, index?: number): boolean {
     userEvent: "input.complete",
     scrollIntoView: true,
   });
+  item.then?.(view, at);
   return true;
 }
 

@@ -37,6 +37,17 @@ export async function saveFile(view: EditorView, file: Blob): Promise<SaveResult
   }
 }
 
+/** 파일 고르기 창으로 골라 저장한다(메뉴의 `이미지`). 창을 취소하면 넣을 것이 없다. */
+export async function pickImage(view: EditorView): Promise<SaveResult> {
+  const source = view.state.facet(imageSource);
+  if (!source) return { fail: "imageSave" };
+  try {
+    return await source.pick();
+  } catch (e) {
+    return { fail: failKind(e) };
+  }
+}
+
 export function failKind(e: unknown): ImageFailKind {
   const kind = errorKind(e);
   return kind === "imageType" || kind === "imageSize" ? kind : "imageSave";
