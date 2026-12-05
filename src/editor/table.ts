@@ -1,5 +1,6 @@
-import type { Range, Text } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { syntaxTree } from "@codemirror/language";
+import type { EditorState, Range, Text } from "@codemirror/state";
+import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 
 /*
@@ -207,3 +208,47 @@ export function rawTable(doc: Text, table: SyntaxNode): Range<Decoration>[] {
   }
   return deco;
 }
+
+/** 그 줄이 든 표(문서 바로 아래의 것)의 줄 범위. 없으면 null. */
+function tableAtLine(state: EditorState, n: number): { from: number; to: number } | null {
+  const line = state.doc.line(n);
+  let found: { from: number; to: number } | null = null;
+  syntaxTree(state).iterate({
+    from: line.from,
+    to: line.to,
+    enter(node) {
+      if (found) return false;
+      if (node.name === "Table" && node.node.parent?.name === "Document") found = tableLines(state.doc, node.node);
+      return node.name === "Document";
+    },
+  });
+  return found;
+}
+
+/**
+ * ↑·↓로 위아래 줄에서 표에 들어오기: 표 위젯 앞뒤에서 편집기의 위아래 이동은 어느 줄에 놓일지 정해져 있지 않다.
+ * 바로 위(↑)·아래(↓) 줄이 표이고 기본 이동이 지금 줄을 벗어나면, 아래에서 올라올 때는 표의 마지막 줄, 위에서 내려올 때는 첫 줄에
+ * 같은 칸 위치(줄이 짧으면 끝)로 커서를 놓는다. 긴 줄이 여러 줄로 넘어간 안에서의 이동은 그대로 둔다.
+ */
+function enterTable(forward: boolean) {
+  return (view: EditorView) => {
+    const { state } = view;
+    const sel = state.selection;
+    if (sel.ranges.length > 1 || !sel.main.empty) return false;
+    const line = state.doc.lineAt(sel.main.head);
+    const next = forward ? line.number + 1 : line.number - 1;
+    if (next < 1 || next > state.doc.lines) return false;
+    const table = tableAtLine(state, next);
+    if (!table || (line.from >= table.from && line.to <= table.to)) return false;
+    if (state.doc.lineAt(view.moveVertically(sel.main, forward).head).number === line.number) return false;
+    const target = state.doc.lineAt(forward ? table.from : table.to);
+    const pos = target.from + Math.min(sel.main.head - line.from, target.length);
+    view.dispatch({ selection: { anchor: pos }, scrollIntoView: true, userEvent: "select" });
+    return true;
+  };
+}
+
+export const tableKeys = keymap.of([
+  { key: "ArrowUp", run: enterTable(false) },
+  { key: "ArrowDown", run: enterTable(true) },
+]);

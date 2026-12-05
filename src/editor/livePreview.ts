@@ -4,6 +4,7 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemir
 import type { SyntaxNodeRef } from "@lezer/common";
 import { blockIconElement, type BlockIconName } from "../components/blockIcons";
 import { isMac } from "../platform";
+import { currentMatch, findField } from "./find";
 import { rawTable, tableLines, tableWidget } from "./table";
 
 const LINK_TITLE = isMac ? "⌘ 클릭으로 열기" : "Ctrl 클릭으로 열기";
@@ -176,6 +177,7 @@ function buildDecorations(state: EditorState): DecorationSet {
   const noBand = new Set<number>();
   /** 콜아웃인 인용 블록의 줄. 이 줄의 `>`에는 인용 꾸밈(`cm-quote`)을 붙이지 않는다. */
   const calloutLines = new Set<number>();
+  const found = currentMatch(state);
 
   syntaxTree(state).iterate({
     enter(node) {
@@ -268,13 +270,13 @@ function buildDecorations(state: EditorState): DecorationSet {
 
   /**
    * 문서 바로 아래의 표: 커서가 표의 어느 줄에도 없으면 표 위젯으로 바꾸고(안은 보지 않는다), 있으면 원문에 세로선 색만 입힌다.
-   * 인용·목록 안의 표는 원문 그대로 둔다.
+   * 노트 안 찾기의 지금 일치가 표 안이어도 원문으로 둔다(그래야 일치 표시가 보인다). 인용·목록 안의 표는 원문 그대로 둔다.
    */
   function table(node: SyntaxNodeRef) {
     if (node.node.parent?.name !== "Document") return;
     const { from, to } = tableLines(doc, node.node);
     for (let n = lineNo(from); n <= lineNo(to); n++) {
-      if (active.has(n)) {
+      if (active.has(n) || (found && found.from >= from && found.from <= to)) {
         deco.push(...rawTable(doc, node.node));
         return;
       }
@@ -360,7 +362,9 @@ function buildDecorations(state: EditorState): DecorationSet {
 export const livePreview = StateField.define<DecorationSet>({
   create: buildDecorations,
   update(value, tr) {
-    if (tr.docChanged || tr.selection || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
+    // 찾기의 지금 일치가 바뀌면 표의 모습이 따라 바뀐다(커서는 그대로다).
+    const findMoved = tr.state.field(findField, false) !== tr.startState.field(findField, false);
+    if (tr.docChanged || tr.selection || findMoved || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
       return buildDecorations(tr.state);
     }
     return value;
