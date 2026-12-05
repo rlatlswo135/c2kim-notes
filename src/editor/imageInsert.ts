@@ -1,7 +1,7 @@
 import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
 import { StateEffect, StateField, type EditorState, type Line } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { errorKind } from "../store/types";
 import { imageSource } from "./image";
@@ -20,12 +20,18 @@ const FAIL_ORDER: ImageFailKind[] = ["imageSave", "imageSize", "imageType"];
 /** 저장 하나의 결과: 노트에 적을 경로, 실패의 까닭, 또는 넣을 것 없음(고르기 취소). */
 export type SaveResult = string | { fail: ImageFailKind } | null;
 
-/** 받은 파일을 그대로 저장소 통로에 넘긴다. 종류·크기는 저장소가 가린다. */
+/** 받은 파일을 그대로 저장소 통로에 넘긴다. 종류·크기는 저장소가 가린다. 내용을 읽을 수 없는 것(폴더 등)은 받지 않는 종류다. */
 export async function saveFile(view: EditorView, file: Blob): Promise<SaveResult> {
   const source = view.state.facet(imageSource);
   if (!source) return { fail: "imageSave" };
+  let bytes: Uint8Array;
   try {
-    return await source.save(new Uint8Array(await file.arrayBuffer()));
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } catch {
+    return { fail: "imageType" };
+  }
+  try {
+    return await source.save(bytes);
   } catch (e) {
     return { fail: failKind(e) };
   }
@@ -150,6 +156,97 @@ function pastedFiles(data: DataTransfer): File[] {
   return lines.every((l) => names.has(l)) ? files : [];
 }
 
+/** 놓일 자리 표시: 줄 사이의 높이 0인 블록(그 안의 2px 선은 CSS가 그린다). 글을 밀지 않는다. */
+class DropMarkWidget extends WidgetType {
+  eq() {
+    return true;
+  }
+  toDOM() {
+    const mark = document.createElement("div");
+    mark.className = "cm-drop-mark";
+    mark.setAttribute("aria-hidden", "true");
+    return mark;
+  }
+  get estimatedHeight() {
+    return 0;
+  }
+}
+
+/** 놓일 자리: 그 자리(`pos`)의 위(`side` < 0)나 아래(`side` > 0). */
+type DropMark = { pos: number; side: number };
+const setDropMark = StateEffect.define<DropMark | null>();
+
+const dropMarkField = StateField.define<DropMark | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setDropMark)) return e.value;
+    return value && tr.docChanged ? { ...value, pos: tr.changes.mapPos(value.pos) } : value;
+  },
+  provide: (field) =>
+    EditorView.decorations.from(field, (mark) =>
+      mark ? Decoration.set(Decoration.widget({ widget: new DropMarkWidget(), block: true, side: mark.side }).range(mark.pos)) : Decoration.none,
+    ),
+});
+
+/**
+ * 그 줄에 놓으면 그림의 윗변이 올 자리(design.md 화면 5): 덩어리면 그 아래 끝(간격 위젯·그림 블록보다 뒤), 빈 줄이면 그 줄의 위 끝,
+ * 글자가 있는 줄(그림 줄 포함)이면 그 줄의 아래 끝. `imageInsert`와 같은 판단이다.
+ */
+function dropMarkAt(state: EditorState, pos: number): DropMark {
+  const line = state.doc.lineAt(pos);
+  const block = targetBlock(state, line);
+  if (block) return { pos: state.doc.lineAt(block.to).to, side: 2 };
+  return line.text.trim() ? { pos: line.to, side: 2 } : { pos: line.from, side: -1 };
+}
+
+const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+
+/**
+ * 파일 끌어다 놓기. 그림·표 위젯 위의 사건은 편집기의 사건 처리가 받지 않으므로(위젯이 사건을 무시한다) 편집기 바깥 틀에서 먼저(capture) 받는다.
+ * 파일이 든 끌기만 받아 막으면 편집기의 기본 놓기(파일 내용을 글자로 넣기)는 돌지 않는다. 파일이 없는 끌기(본문의 글자, 다른 앱의 글자,
+ * 목록의 노트)는 지금처럼 둔다.
+ */
+const dropImages = ViewPlugin.fromClass(
+  class {
+    constructor(readonly view: EditorView) {
+      for (const type of ["dragenter", "dragover"] as const) view.dom.addEventListener(type, this.over, true);
+      view.dom.addEventListener("dragleave", this.leave, true);
+      view.dom.addEventListener("drop", this.drop, true);
+    }
+    /** 끄는 동안 놓일 자리를 보인다. 커서와 글은 움직이지 않는다. */
+    over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = "copy";
+      const mark = dropMarkAt(this.view.state, this.view.posAtCoords({ x: e.clientX, y: e.clientY }, false));
+      const now = this.view.state.field(dropMarkField);
+      if (now?.pos !== mark.pos || now.side !== mark.side) this.view.dispatch({ effects: setDropMark.of(mark) });
+    };
+    /** 편집기 안의 다른 요소로 옮겨 간 것은 떠난 것이 아니다. 밖으로 나가거나 Esc로 그만두면 지운다. */
+    leave = (e: DragEvent) => {
+      if (!(e.relatedTarget instanceof Node && this.view.dom.contains(e.relatedTarget))) this.clear();
+    };
+    /** 그림으로 넣는다(그림이 아닌 것은 알림만). 여러 개는 놓은 순서대로이고, 기준은 커서가 아니라 놓은 자리의 줄이다. */
+    drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      this.clear();
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (!files.length) return;
+      const pos = this.view.posAtCoords({ x: e.clientX, y: e.clientY }, false);
+      void placeImages(this.view, pos, files.map((f) => saveFile(this.view, f)));
+    };
+    clear() {
+      if (this.view.state.field(dropMarkField)) this.view.dispatch({ effects: setDropMark.of(null) });
+    }
+    destroy() {
+      for (const type of ["dragenter", "dragover"] as const) this.view.dom.removeEventListener(type, this.over, true);
+      this.view.dom.removeEventListener("dragleave", this.leave, true);
+      this.view.dom.removeEventListener("drop", this.drop, true);
+    }
+  },
+);
+
 const pasteImages = EditorView.domEventHandlers({
   paste(e, view) {
     const files = e.clipboardData ? pastedFiles(e.clipboardData) : [];
@@ -160,4 +257,4 @@ const pasteImages = EditorView.domEventHandlers({
   },
 });
 
-export const imageInserting = [pendingField, pasteImages];
+export const imageInserting = [pendingField, dropMarkField, dropImages, pasteImages];
