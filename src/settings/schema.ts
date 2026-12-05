@@ -61,7 +61,7 @@ export const SCREEN_COLORS: SettingItem[] = [
   color("color.danger", "위험색", "--color-danger"),
 ];
 
-/** `글` 묶음의 구역 넷. */
+/** `글` 묶음의 구역 다섯. */
 export const TEXT_SECTIONS: { id: string; title: string; items: SettingItem[] }[] = [
   {
     id: "body",
@@ -109,6 +109,23 @@ export const TEXT_SECTIONS: { id: string; title: string; items: SettingItem[] }[
       follow("color.linkLine", "링크 밑줄 색", "--color-link-line", "강조색을 따름"),
       { key: "link.underline", label: "링크 밑줄 굵기", cssVar: "--link-underline", type: "number", min: 0, max: 4, step: 1, unit: "px", fallback: 2, css: px },
       follow("strike.color", "취소선 글자색", "--strike-color", "보조 글자를 따름"),
+    ],
+  },
+  {
+    // 표·콜아웃(S009)은 색과 밀도만 바꾼다. 모양(선·면·모서리)은 고정이다.
+    id: "table",
+    title: "표·콜아웃",
+    items: [
+      follow("callout.note.color", "참고 색", "--callout-note", "보조 글자를 따름"),
+      follow("callout.tip.color", "팁 색", "--callout-tip", "강조색을 따름"),
+      follow("callout.important.color", "중요 색", "--callout-important", "강조색을 따름"),
+      follow("callout.warning.color", "주의 색", "--callout-warning", "위험색을 따름"),
+      follow("callout.caution.color", "경고 색", "--callout-caution", "위험색을 따름"),
+      { key: "callout.tint", label: "콜아웃 바탕 진하기", cssVar: "--callout-tint", type: "number", min: 0, max: 40, step: 1, unit: "%", fallback: 12, css: (n) => `${n}%` },
+      follow("table.head.bg", "표 머리 줄 바탕", "--table-head-bg", "눌린 바탕을 따름"),
+      follow("table.line", "표 선", "--table-line", "테두리를 따름"),
+      // 위아래 여백이다. 좌우 여백(--table-pad-x)은 늘 4px 더 넓게 따라간다(tokens.css).
+      { key: "table.pad", label: "표 칸 여백", cssVar: "--table-pad-y", type: "number", min: 2, max: 24, step: 1, unit: "px", fallback: 8, css: px },
     ],
   },
 ];

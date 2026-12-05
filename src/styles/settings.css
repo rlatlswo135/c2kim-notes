@@ -111,6 +111,17 @@
 .pv-icode { padding: 0 var(--space-1); border-radius: var(--radius-sm); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--code-inline-size); letter-spacing: 0; }
 .pv-code { margin: var(--space-2) 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-sm); background: var(--color-code-bg); font-family: var(--font-mono); font-size: var(--code-block-size); letter-spacing: 0; white-space: pre; overflow-x: auto; }
 .pv-quote { margin: 0; padding-inline-start: var(--space-4); border-inline-start: 2px solid var(--color-quote-line); color: var(--quote-color); }
+/* 예시 글의 표와 콜아웃(S009): 편집 영역의 표·콜아웃과 같은 변수·같은 값. 위아래 8px은 .pv-code와 같은 margin */
+.pv-table-scroll { margin: var(--space-2) 0; overflow-x: auto; border: var(--border-width) solid var(--table-line); border-radius: var(--radius-sm); }
+.pv-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pv-table th, .pv-table td { padding: var(--table-pad-y) var(--table-pad-x); text-align: start; white-space: nowrap; }
+.pv-table th { background: var(--table-head-bg); font-weight: var(--weight-medium); }
+.pv-table td { border-block-start: var(--border-width) solid var(--table-line); }
+.pv-table th + th, .pv-table td + td { border-inline-start: var(--border-width) solid var(--table-line); }
+.pv-table .r { text-align: end; }
+.pv-callout { --kind: var(--callout-warning); position: relative; margin: var(--space-2) 0; padding: var(--space-3) var(--space-4) var(--space-3) calc(var(--space-4) + 16px + var(--space-3)); border-radius: var(--radius-sm); background: color-mix(in oklab, var(--kind) var(--callout-tint), var(--color-surface)); }
+.pv-callout-label { color: var(--kind); font-weight: var(--weight-medium); }
+.pv-callout-label .ico { position: absolute; width: 16px; height: 16px; inset-inline-start: var(--space-4); inset-block-start: calc(var(--space-3) + (1em * var(--editor-leading) - 16px) / 2); }
 .pv-box { display: inline-block; width: 16px; height: 16px; margin-inline-end: var(--space-2); border: 2px solid var(--color-text-2); border-radius: var(--radius-sm); vertical-align: -0.15em; }
 .pv-box.is-on { position: relative; background: var(--color-text); border-color: var(--color-text); }
 .pv-box.is-on::after { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 3px; width: 5px; height: 9px; border: solid var(--color-surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
