@@ -1,3 +1,5 @@
+import { BLOCK_ICONS, type BlockIconName } from "./blockIcons";
+
 export function ChevronIcon() {
   return (
     <svg className="chev" viewBox="0 0 12 12" aria-hidden="true">
@@ -130,6 +132,26 @@ export function NotConnectedIcon() {
   return (
     <svg className="ico" viewBox="0 0 16 16" aria-hidden="true">
       <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="2.6 2.3" />
+    </svg>
+  );
+}
+
+/** 슬래시 메뉴의 항목 아이콘. 모양은 blockIcons.ts에 있다(편집기의 콜아웃 이름표와 같은 그림). */
+export function BlockIcon({ name }: { name: BlockIconName }) {
+  return (
+    <svg className="ico" viewBox="0 0 16 16" aria-hidden="true">
+      {BLOCK_ICONS[name].map((shape, i) => {
+        if (shape.kind === "dot") return <circle key={i} cx={shape.cx} cy={shape.cy} r={shape.r} fill="currentColor" />;
+        if (shape.kind === "text") {
+          return (
+            <text key={i} x={shape.x} y={shape.y} fontSize={shape.size} fontWeight="700" textAnchor="middle" fill="currentColor">
+              {shape.text}
+            </text>
+          );
+        }
+        const Tag = shape.tag;
+        return <Tag key={i} {...shape.attrs} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />;
+      })}
     </svg>
   );
 }

@@ -1,0 +1,91 @@
+/**
+ * 슬래시 메뉴와 콜아웃 이름표의 아이콘(16px, 선 1.5px, 끝과 모서리 둥글게: Icons.tsx와 같은 규칙).
+ * 메뉴는 React(`BlockIcon`)로, 편집기의 콜아웃 위젯은 DOM(`blockIconElement`)으로 그리므로 모양은 여기 한 곳에만 적는다.
+ */
+
+export type BlockIconName =
+  | "table"
+  | "code"
+  | "note"
+  | "tip"
+  | "important"
+  | "warning"
+  | "caution"
+  | "date"
+  | "h1"
+  | "h2"
+  | "h3"
+  | "bullet"
+  | "number"
+  | "todo"
+  | "quote"
+  | "divider";
+
+/** 선(`line`), 채운 점(`dot`), 굵은 숫자(`text`). */
+export type IconShape =
+  | { kind: "line"; tag: "path" | "rect" | "circle"; attrs: Record<string, string | number> }
+  | { kind: "dot"; cx: number; cy: number; r: number }
+  | { kind: "text"; x: number; y: number; size: number; text: string };
+
+const path = (d: string): IconShape => ({ kind: "line", tag: "path", attrs: { d } });
+const dot = (cx: number, cy: number, r: number): IconShape => ({ kind: "dot", cx, cy, r });
+const text = (x: number, y: number, size: number, value: string): IconShape => ({ kind: "text", x, y, size, text: value });
+const heading = (n: string): IconShape[] => [path("M2 4v8M2 8h4.5M6.5 4v8"), text(11.75, 12, 7.5, n)];
+
+export const BLOCK_ICONS: Record<BlockIconName, IconShape[]> = {
+  table: [{ kind: "line", tag: "rect", attrs: { x: 1.75, y: 2.75, width: 12.5, height: 10.5, rx: 2 } }, path("M1.75 6.5h12.5M6.25 6.5v6.75")],
+  code: [path("M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5")],
+  note: [{ kind: "line", tag: "circle", attrs: { cx: 8, cy: 8, r: 6.25 } }, path("M8 7.5v3.75"), dot(8, 4.9, 0.9)],
+  tip: [path("M5.75 10.6C4.7 9.8 4 8.55 4 7.1a4 4 0 0 1 8 0c0 1.45-.7 2.7-1.75 3.5v1.15h-4.5z"), path("M6.5 14.25h3")],
+  important: [path("M2.75 3h10.5v7.75H8.6l-3.1 2.75v-2.75H2.75z"), path("M8 5.1v2.4"), dot(8, 9, 0.75)],
+  warning: [path("M8 2.25l6.25 11H1.75z"), path("M8 6.5v3.25"), dot(8, 11.4, 0.85)],
+  caution: [path("M8 1.5l6.5 6.5L8 14.5 1.5 8z"), path("M8 5v3.5"), dot(8, 10.75, 0.85)],
+  date: [{ kind: "line", tag: "rect", attrs: { x: 1.75, y: 3.25, width: 12.5, height: 10.5, rx: 2 } }, path("M1.75 6.75h12.5M5 1.75v3M11 1.75v3")],
+  h1: heading("1"),
+  h2: heading("2"),
+  h3: heading("3"),
+  bullet: [dot(3, 4.5, 1), dot(3, 8, 1), dot(3, 11.5, 1), path("M6.5 4.5h7.5M6.5 8h7.5M6.5 11.5h7.5")],
+  number: [text(3, 6.75, 6, "1"), text(3, 13.75, 6, "2"), path("M6.5 4.5h7.5M6.5 11.5h7.5")],
+  todo: [{ kind: "line", tag: "rect", attrs: { x: 2.75, y: 2.75, width: 10.5, height: 10.5, rx: 2 } }, path("M5.25 8.25l1.9 1.9 3.6-4")],
+  quote: [path("M3 3.5v9"), path("M6.5 5h7.5M6.5 8h7.5M6.5 11h4.5")],
+  divider: [path("M2 8h12")],
+};
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** 편집기 위젯 안에 넣을 아이콘(`svg.ico`, 화면 낭독기에는 읽히지 않는다). */
+export function blockIconElement(name: BlockIconName): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "ico");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  for (const shape of BLOCK_ICONS[name]) {
+    let el: SVGElement;
+    if (shape.kind === "line") {
+      el = document.createElementNS(SVG_NS, shape.tag);
+      for (const [k, v] of Object.entries(shape.attrs)) el.setAttribute(k, String(v));
+      el.setAttribute("fill", "none");
+      el.setAttribute("stroke", "currentColor");
+      el.setAttribute("stroke-width", "1.5");
+      el.setAttribute("stroke-linecap", "round");
+      el.setAttribute("stroke-linejoin", "round");
+    } else if (shape.kind === "dot") {
+      el = document.createElementNS(SVG_NS, "circle");
+      el.setAttribute("cx", String(shape.cx));
+      el.setAttribute("cy", String(shape.cy));
+      el.setAttribute("r", String(shape.r));
+      el.setAttribute("fill", "currentColor");
+    } else {
+      el = document.createElementNS(SVG_NS, "text");
+      el.setAttribute("x", String(shape.x));
+      el.setAttribute("y", String(shape.y));
+      el.setAttribute("font-size", String(shape.size));
+      el.setAttribute("font-weight", "700");
+      el.setAttribute("text-anchor", "middle");
+      el.setAttribute("fill", "currentColor");
+      el.textContent = shape.text;
+    }
+    svg.append(el);
+  }
+  return svg;
+}
