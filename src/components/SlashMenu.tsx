@@ -1,6 +1,6 @@
 import type { EditorView } from "@codemirror/view";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { pickSlash, setSlashActive, slashOptionId, type SlashState } from "../editor/slash";
+import { closeSlash, pickSlash, setSlashActive, slashOptionId, type SlashState } from "../editor/slash";
 import { BlockIcon } from "./Icons";
 
 interface Props {
@@ -15,13 +15,17 @@ const EDGE = 8;
 
 /**
  * 편집기 안의 슬래시 메뉴(design.md '슬래시 메뉴'). 창 기준(`position: fixed`)으로 `/` 글자 아래에 띄우고, 편집 영역(`.page`) 밖으로 나가지 않는다:
- * 아래에 자리가 없으면 커서 줄 위에 뜬다. 위아래는 뜰 때 한 번 정한다(걸러서 낮아져도 뛰지 않게).
- * 포커스는 편집기에 남는다: 키는 편집기가 받고(editor/slash.ts), 메뉴를 눌러도 포커스가 옮겨 가지 않는다. 뒤에 막을 깔지 않는다.
+ * 아래에 자리가 없으면 커서 줄 위에 뜨고, 위아래 어디에도 다 들어가지 않으면 넓은 쪽에 그 높이만큼만 보인다(안에서 스크롤).
+ * 한 번 정한 위아래는 그쪽에 들어가는 동안 지킨다(걸러서 낮아져도 뛰지 않게). `/` 줄이 편집 영역 밖으로 스크롤되면 숨는다.
+ * 포커스는 편집기에 남는다: 키는 편집기가 받고(editor/slash.ts), 메뉴를 눌러도 포커스가 옮겨 가지 않는다.
+ * 뒤에 막을 깔지 않는다: 메뉴 밖을 누르면 메뉴만 닫히고 그 누름은 평소대로 간다.
  */
 export function SlashMenu({ view, slash }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
   const up = useRef<boolean | null>(null);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null);
+  /** CSS의 최대 높이(이름표 한 줄 + 여덟 줄). 자리가 모자라면 그보다 낮게 보인다. */
+  const cssMax = useRef(0);
+  const [pos, setPos] = useState<{ top: number; left: number; width: number; maxHeight: number } | { visibility: "hidden" } | null>(null);
   const [, relayout] = useReducer((n: number) => n + 1, 0);
 
   // 편집 영역을 스크롤하면 `/`를 따라간다.
@@ -35,20 +39,42 @@ export function SlashMenu({ view, slash }: Props) {
     };
   }, [view]);
 
+  // 메뉴 밖(편집기 안이든 목록·너비 손잡이든)을 누르면 닫는다. 포커스를 옮기지 않는 누름도 있어 편집기의 blur만으로는 모자란다.
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      if (!(e.target instanceof Node) || !menuRef.current?.contains(e.target)) view.dispatch({ effects: closeSlash.of(null) });
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [view]);
+
   useLayoutEffect(() => {
     const menu = menuRef.current!;
+    if (!cssMax.current) cssMax.current = parseFloat(getComputedStyle(menu).maxHeight) || Infinity;
     const area = (view.dom.closest(".page") ?? view.dom).getBoundingClientRect();
     const slashAt = view.coordsAtPos(slash.from, 1);
     const line = view.lineBlockAt(slash.from);
-    if (!slashAt) return;
     const lineTop = view.documentTop + line.top;
     const lineBottom = view.documentTop + line.bottom;
+    const hide = () => {
+      if (!pos || !("visibility" in pos)) setPos({ visibility: "hidden" });
+    };
+    // `/` 줄이 편집 영역 밖이면 낡은 자리에 남기지 않고 숨긴다.
+    if (!slashAt || lineBottom <= area.top || lineTop >= area.bottom) return hide();
     const width = Math.min(MAX_WIDTH, area.width - EDGE * 2);
-    const height = menu.offsetHeight;
-    if (up.current === null) up.current = lineBottom + GAP + height > area.bottom;
-    const top = up.current ? lineTop - GAP - height : lineBottom + GAP;
+    // 다 보일 때의 높이(테두리 포함, CSS 최대 높이까지).
+    const natural = Math.min(menu.scrollHeight + menu.offsetHeight - menu.clientHeight, cssMax.current);
+    const below = area.bottom - lineBottom - GAP;
+    const above = lineTop - GAP - area.top;
+    if (up.current === null || natural > (up.current ? above : below)) {
+      up.current = natural > below && (natural <= above || above > below);
+    }
+    const maxHeight = Math.max(0, Math.min(natural, up.current ? above : below));
+    const top = up.current ? lineTop - GAP - maxHeight : lineBottom + GAP;
     const left = Math.max(area.left + EDGE, Math.min(slashAt.left, area.right - EDGE - width));
-    if (pos?.top !== top || pos.left !== left || pos.width !== width) setPos({ top, left, width });
+    if (!pos || "visibility" in pos || pos.top !== top || pos.left !== left || pos.width !== width || pos.maxHeight !== maxHeight) {
+      setPos({ top, left, width, maxHeight });
+    }
   });
 
   // 골라진 줄은 늘 메뉴 안에 보이게 한다(가장 가까운 끝에 맞춘다).

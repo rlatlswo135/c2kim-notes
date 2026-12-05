@@ -166,7 +166,9 @@ function buildDecorations(state: EditorState): DecorationSet {
   const active = activeLines(state);
   const deco: Range<Decoration>[] = [];
   const lineNo = (pos: number) => doc.lineAt(pos).number;
-  const onActiveLine = (pos: number) => active.has(lineNo(pos));
+  /** 찾기의 지금 일치 때문에 원문으로 연 표의 줄. 커서 줄처럼 원문 기호를 숨기지 않는다(일치가 숨은 기호에 가리지 않게). */
+  const foundLines = new Set<number>();
+  const onActiveLine = (pos: number) => active.has(lineNo(pos)) || foundLines.has(lineNo(pos));
   const lineStart = (pos: number) => doc.lineAt(pos).from;
   const afterSpace = (pos: number) => (doc.sliceString(pos, pos + 1) === " " ? pos + 1 : pos);
   /** 원문 기호: 커서 줄이면 보조 글자색으로 보이고, 아니면 숨긴다. */
@@ -275,11 +277,15 @@ function buildDecorations(state: EditorState): DecorationSet {
   function table(node: SyntaxNodeRef) {
     if (node.node.parent?.name !== "Document") return;
     const { from, to } = tableLines(doc, node.node);
-    for (let n = lineNo(from); n <= lineNo(to); n++) {
-      if (active.has(n) || (found && found.from >= from && found.from <= to)) {
-        deco.push(...rawTable(doc, node.node));
-        return;
-      }
+    const first = lineNo(from);
+    const last = lineNo(to);
+    const byFind = !!found && found.from >= from && found.from <= to;
+    let open = byFind;
+    for (let n = first; n <= last; n++) if (active.has(n)) open = true;
+    if (open) {
+      if (byFind) for (let n = first; n <= last; n++) foundLines.add(n);
+      deco.push(...rawTable(doc, node.node));
+      return;
     }
     deco.push(tableWidget(doc, node.node));
     return false;

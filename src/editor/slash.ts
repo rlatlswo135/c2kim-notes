@@ -18,8 +18,11 @@ export interface SlashItem {
   hint: string | (() => string);
   /** 걸러 칠 때 이름 말고도 걸리는 말(소문자). */
   keys: string[];
-  /** 들어가는 원문과, 넣은 뒤의 선택(원문 안의 거리). 여러 줄 블록이면 위아래 문단과 빈 줄로 띄운다. */
-  insert: () => { text: string; anchor: number; head?: number; block?: boolean };
+  /**
+   * 들어가는 원문과, 넣은 뒤의 선택(원문 안의 거리). 여러 줄 블록은 위·아래 문단과 빈 줄로 띄운다(`gap`):
+   * `around`는 위아래 모두, `above`는 위만(구분선은 원문 끝의 빈 줄이 아래를 띄운다).
+   */
+  insert: () => { text: string; anchor: number; head?: number; gap?: "around" | "above" };
 }
 
 /** 이 기기의 시간대로 본 오늘 날짜 `2026-12-05`(UTC로 바꾸지 않는다: 오전 9시 전에 하루 전 날짜가 되면 안 된다). */
@@ -37,7 +40,7 @@ const callout = (kind: string, label: string, icon: BlockIconName): SlashItem =>
   keys: ["콜아웃", "callout", kind.toLowerCase()],
   insert: () => {
     const text = `> [!${kind}]\n> `;
-    return { text, anchor: text.length, block: true };
+    return { text, anchor: text.length, gap: "around" };
   },
 });
 
@@ -50,9 +53,9 @@ export const SLASH_ITEMS: SlashItem[] = [
     hint: "| |",
     keys: ["table"],
     // `제목 1`이 선택된 채로 들어가 바로 덮어쓴다.
-    insert: () => ({ text: "| 제목 1 | 제목 2 | 제목 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |", anchor: 2, head: 6, block: true }),
+    insert: () => ({ text: "| 제목 1 | 제목 2 | 제목 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |", anchor: 2, head: 6, gap: "around" }),
   },
-  { group: "넣기", icon: "code", label: "코드 블록", hint: "```", keys: ["code"], insert: () => ({ text: "```\n\n```", anchor: 4, block: true }) },
+  { group: "넣기", icon: "code", label: "코드 블록", hint: "```", keys: ["code"], insert: () => ({ text: "```\n\n```", anchor: 4, gap: "around" }) },
   callout("NOTE", "참고", "note"),
   callout("TIP", "팁", "tip"),
   callout("IMPORTANT", "중요", "important"),
@@ -66,8 +69,8 @@ export const SLASH_ITEMS: SlashItem[] = [
   { group: "글 모양", icon: "number", label: "번호 목록", hint: "1.", keys: ["list", "number"], insert: prefix("1. ") },
   { group: "글 모양", icon: "todo", label: "할 일", hint: "- [ ]", keys: ["todo", "task"], insert: prefix("- [ ] ") },
   { group: "글 모양", icon: "quote", label: "인용", hint: ">", keys: ["quote"], insert: prefix("> ") },
-  // 구분선 아래의 빈 줄이 아래 문단과 띄우는 빈 줄을 겸한다(커서가 그 줄에 있다).
-  { group: "글 모양", icon: "divider", label: "구분선", hint: "---", keys: ["divider", "hr"], insert: () => ({ text: "---\n", anchor: 4 }) },
+  // 위 문단에 붙으면 `---`가 그 문단을 제목으로 만든다. 아래는 원문 끝의 빈 줄(커서가 있는 줄)이 띄운다.
+  { group: "글 모양", icon: "divider", label: "구분선", hint: "---", keys: ["divider", "hr"], insert: () => ({ text: "---\n", anchor: 4, gap: "above" }) },
 ];
 
 /** `/` 뒤에 친 글자가 이름이나 검색어에 든 항목(영문 대소문자를 가리지 않는다). 순서는 그대로다. */
@@ -77,6 +80,8 @@ export function slashItems(query: string): SlashItem[] {
 }
 
 export interface SlashState {
+  /** 메뉴가 뜰 때마다 새 번호. 조합 중 Enter의 예약이 그 메뉴에만 걸리게 한다. */
+  session: number;
   /** `/` 글자의 자리. */
   from: number;
   query: string;
@@ -96,20 +101,26 @@ function inCode(state: EditorState, pos: number): boolean {
   return false;
 }
 
-/** 이 입력이 메뉴를 여는가: 사용자가 `/` 하나를 쳤고, 그 줄에 띄어쓰기 말고 다른 글자가 없고, 코드블록 안이 아니다. */
+/**
+ * 이 입력이 메뉴를 여는가: 사용자가 `/` 하나를 쳤고, 치기 전에도 친 뒤에도 그 줄에 띄어쓰기 말고 다른 글자가 없고, 코드블록 안이 아니다.
+ * 글자를 선택한 채 `/`를 쳐서 글이 `/`로 바뀐 것은 아니다(선택한 글을 블록으로 바꾸기는 하지 않는다).
+ */
 function opened(tr: Transaction): number | null {
   if (!tr.isUserEvent("input.type") || tr.state.selection.ranges.length > 1) return null;
   let at = -1;
   let count = 0;
-  tr.changes.iterChanges((fromA, _toA, fromB, _toB, inserted) => {
+  tr.changes.iterChanges((fromA, toA, fromB, _toB, inserted) => {
     count++;
-    if (inserted.toString() === "/" && !inCode(tr.startState, fromA)) at = fromB;
+    const before = tr.startState.doc.lineAt(fromA);
+    if (inserted.toString() === "/" && toA <= before.to && !before.text.trim() && !inCode(tr.startState, fromA)) at = fromB;
   });
   if (count !== 1 || at < 0) return null;
   const line = tr.state.doc.lineAt(at);
   if (line.text.trim() !== "/" || tr.state.selection.main.head !== at + 1) return null;
   return at;
 }
+
+let sessions = 0;
 
 export const slashField = StateField.define<SlashState | null>({
   create: () => null,
@@ -121,7 +132,7 @@ export const slashField = StateField.define<SlashState | null>({
     if (!slash) {
       // 메뉴는 `/`를 새로 쳤을 때만 뜬다(되돌리기로 돌아온 `/`나 닫힌 뒤 이어 친 글자로는 뜨지 않는다).
       const at = opened(tr);
-      return at === null ? null : { from: at, query: "", items: SLASH_ITEMS, active: 0 };
+      return at === null ? null : { session: ++sessions, from: at, query: "", items: SLASH_ITEMS, active: 0 };
     }
     if (!tr.docChanged && !tr.selection) return slash;
     const { doc, selection } = tr.state;
@@ -136,7 +147,7 @@ export const slashField = StateField.define<SlashState | null>({
     const items = slashItems(query);
     // 걸리는 항목이 없는 채 띄어쓰기를 치면 닫는다.
     if (items.length === 0 && query.endsWith(" ")) return null;
-    return { from, query, items, active: 0 };
+    return { ...slash, from, query, items, active: 0 };
   },
 });
 
@@ -147,10 +158,10 @@ export function pickSlash(view: EditorView, index?: number): boolean {
   if (!slash || !item) return false;
   const { doc } = view.state;
   const line = doc.lineAt(slash.from);
-  const { text, anchor, head, block } = item.insert();
+  const { text, anchor, head, gap } = item.insert();
   // 여러 줄 블록은 위·아래 줄이 비어 있지 않으면 빈 줄로 띄운다(앞 문단에 붙거나 아래 문단이 블록에 붙지 않게).
-  const before = block && line.number > 1 && doc.line(line.number - 1).text.trim() ? "\n" : "";
-  const after = block && line.number < doc.lines && doc.line(line.number + 1).text.trim() ? "\n" : "";
+  const before = gap && line.number > 1 && doc.line(line.number - 1).text.trim() ? "\n" : "";
+  const after = gap === "around" && line.number < doc.lines && doc.line(line.number + 1).text.trim() ? "\n" : "";
   const at = line.from + before.length;
   view.dispatch({
     changes: { from: line.from, to: line.to, insert: before + text + after },
@@ -199,57 +210,77 @@ const slashKeys = Prec.highest(
   ]),
 );
 
-/** 한글처럼 조합 중인 글자가 있을 때의 Enter를 조합이 끝난 뒤 고르는 것으로 바꾼 뒤, 같은 Enter가 한 번 더 오면 삼키는 시간. */
-const COMPOSE_ENTER_MS = 100;
-
 /**
  * 조합 중의 Enter: 편집기는 조합을 마치는 Enter를 키 묶음에 보내지 않는다(Safari는 조합이 끝난 직후의 Enter도).
- * 그래서 메뉴가 떠 있는데 Enter를 아무도 받지 않았으면 조합이 끝난 뒤 골라진 항목을 넣는다(완료 조건 13: `/표` 조합 중 Enter).
- * 메뉴 밖을 누르거나 편집기가 포커스를 잃으면 메뉴를 닫는다(누른 클릭은 평소대로 커서를 옮긴다).
+ * 그래서 메뉴가 떠 있는데 Enter를 아무도 받지 않았으면 그 메뉴에 예약해 두고, 조합이 끝나면 골라진 항목을 넣는다(완료 조건 13: `/표` 조합 중 Enter).
+ * 예약은 그 메뉴가 닫히거나 다른 메뉴가 뜨면 버린다. 넣은 뒤 같은 Enter를 떼기 전에 키가 한 번 더 오면(브라우저가 조합을 마치는 Enter를 다시 보내는 경우)
+ * 줄이 바뀌지 않게 삼키고, 한 번 뗀 뒤의 새 Enter는 그대로 둔다.
+ * 편집기가 포커스를 잃으면 메뉴를 닫는다(메뉴 밖을 누르는 것은 SlashMenu가 본다).
  */
 const slashInput = ViewPlugin.fromClass(
   class {
-    pending = false;
-    pickedAt = 0;
+    /** 예약이 걸린 메뉴의 번호. 없으면 0. */
+    pending = 0;
+    timer = 0;
+    /** Enter를 누르고 있다(떼면 false). */
+    down = false;
+    /** 조합이 끝난 뒤 넣었고 그때 누른 Enter를 아직 떼지 않았다. */
+    held = false;
     constructor(readonly view: EditorView) {
       view.dom.addEventListener("keydown", this.swallow, true);
+      view.dom.addEventListener("keyup", this.release, true);
       view.contentDOM.addEventListener("keydown", this.onKeyDown);
     }
-    /** 조합을 마친 뒤 넣었는데 같은 Enter가 키로 한 번 더 오면 줄이 바뀌지 않게 삼킨다. */
     swallow = (e: KeyboardEvent) => {
-      if (e.key === "Enter" && !e.isComposing && Date.now() - this.pickedAt < COMPOSE_ENTER_MS) {
+      if (e.key !== "Enter") return;
+      if (this.held && !e.isComposing) {
         e.preventDefault();
         e.stopPropagation();
       }
+      this.down = true;
+    };
+    release = (e: KeyboardEvent) => {
+      if (e.key === "Enter") this.down = this.held = false;
     };
     onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Enter") return;
-      // 편집기의 키 처리가 끝난 뒤에 본다: 메뉴의 Enter가 받았으면 메뉴는 이미 닫혀 있다.
-      setTimeout(() => {
-        if (e.defaultPrevented || !this.view.state.field(slashField, false)?.items.length) return;
-        this.pending = true;
+      const slash = this.view.state.field(slashField, false);
+      if (!slash?.items.length) return;
+      // 편집기의 키 처리가 끝난 뒤에 본다: 메뉴의 Enter가 받았으면 막혀 있고 메뉴는 닫혀 있다.
+      this.schedule(() => {
+        if (e.defaultPrevented || this.view.state.field(slashField, false)?.session !== slash.session) return;
+        this.pending = slash.session;
         this.flush();
       });
     };
+    schedule(run: () => void) {
+      clearTimeout(this.timer);
+      this.timer = window.setTimeout(run);
+    }
     flush() {
       if (!this.pending || this.view.composing) return;
-      this.pending = false;
-      if (pickSlash(this.view)) this.pickedAt = Date.now();
+      const slash = this.view.state.field(slashField, false);
+      const mine = slash?.session === this.pending;
+      this.pending = 0;
+      if (mine && pickSlash(this.view)) this.held = this.down;
     }
     update(update: ViewUpdate) {
-      if (this.pending && !update.view.composing) setTimeout(() => this.flush());
+      if (!this.pending) return;
+      // 예약한 메뉴가 닫혔거나 다른 메뉴면 버린다.
+      if (update.state.field(slashField, false)?.session !== this.pending) {
+        this.pending = 0;
+        clearTimeout(this.timer);
+      } else if (!update.view.composing) this.schedule(() => this.flush());
     }
     destroy() {
+      clearTimeout(this.timer);
       this.view.dom.removeEventListener("keydown", this.swallow, true);
+      this.view.dom.removeEventListener("keyup", this.release, true);
       this.view.contentDOM.removeEventListener("keydown", this.onKeyDown);
     }
   },
   {
     eventHandlers: {
-      mousedown(_e, view) {
-        if (view.state.field(slashField, false)) view.dispatch({ effects: closeSlash.of(null) });
-        return false;
-      },
       blur(_e, view) {
         if (view.state.field(slashField, false)) view.dispatch({ effects: closeSlash.of(null) });
         return false;

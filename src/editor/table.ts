@@ -38,12 +38,15 @@ const STYLE: Record<string, string> = {
 /** 칸 안에서 보이지 않는 기호. */
 const MARKS = new Set(["EmphasisMark", "StrikethroughMark", "CodeMark", "LinkMark", "URL", "LinkTitle", "LinkLabel"]);
 
-/** `from`~`to` 안의 글을 꾸밈 묶음으로 읽는다. 모르는 구문(이미지 등)은 원문 그대로다. */
-function inline(doc: Text, parent: SyntaxNode, from: number, to: number): Inline[] {
+/**
+ * `from`~`to` 안의 글을 꾸밈 묶음으로 읽는다. 모르는 구문(이미지 등)은 원문 그대로다.
+ * 인라인 코드 안에는 이스케이프가 없지만 표의 `\|`는 거기서도 세로선 글자다(GitHub와 같다).
+ */
+function inline(doc: Text, parent: SyntaxNode, from: number, to: number, code = false): Inline[] {
   const out: Inline[] = [];
   let pos = from;
   const text = (end: number) => {
-    if (pos < end) out.push(doc.sliceString(pos, end));
+    if (pos < end) out.push(code ? doc.sliceString(pos, end).replace(/\\\|/g, "|") : doc.sliceString(pos, end));
   };
   for (let child = parent.firstChild; child; child = child.nextSibling) {
     if (child.to <= from || child.from >= to) continue;
@@ -51,7 +54,7 @@ function inline(doc: Text, parent: SyntaxNode, from: number, to: number): Inline
     pos = child.to;
     if (MARKS.has(child.name)) continue;
     if (child.name === "Escape") out.push(doc.sliceString(child.from + 1, child.to));
-    else if (STYLE[child.name]) out.push({ cls: STYLE[child.name], children: inline(doc, child, child.from, child.to) });
+    else if (STYLE[child.name]) out.push({ cls: STYLE[child.name], children: inline(doc, child, child.from, child.to, code || child.name === "InlineCode") });
     else if (child.name === "Link" && child.getChild("URL")) {
       const marks = child.getChildren("LinkMark");
       out.push({ cls: "cm-link", children: inline(doc, child, marks[0].to, marks[1]?.from ?? child.to) });
