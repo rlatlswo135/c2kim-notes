@@ -1,7 +1,7 @@
 /** 노트 폴더가 정해졌는지: 첫 실행 안내(`onboarding`), GitHub에 연결됨(`github`), 연결 없이 이 Mac에만(`local`). */
 export type ConnectionMode = "onboarding" | "github" | "local";
 
-/** 설정 창의 `GitHub` 묶음에 보이는 연결 상태. `login`이 없으면 연결되지 않음. `folder`는 `문서/C2Kim Notes/…` 모양이다. */
+/** 설정 창의 `GitHub` 묶음에 보이는 연결 상태. `login`이 없으면 연결되지 않음. `folder`는 `문서/Mindleaf/…` 모양이다. */
 export interface ConnectionInfo {
   login: string | null;
   folder: string;

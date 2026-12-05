@@ -9,9 +9,9 @@ const APPROVE_MS = 2000;
 const PREPARE_MS = 1000;
 /** 가짜 합치기에 걸리는 시간. */
 const MERGE_MS = 300;
-const ACCOUNT = "c2kim-test";
-const LOCAL_FOLDER = "문서/C2Kim Notes/_local";
-const REPO_FOLDER = `문서/C2Kim Notes/${ACCOUNT}/vaults-test`;
+const ACCOUNT = "mindleaf-test";
+const LOCAL_FOLDER = "문서/Mindleaf/_local";
+const REPO_FOLDER = `문서/Mindleaf/${ACCOUNT}/mindleaf-notes`;
 const WELCOME = "시작하기.md";
 const WELCOME_TEXT = SEED_FILES[WELCOME];
 
@@ -24,7 +24,7 @@ const REMOTE_NOTES: Record<string, string> = {
 
 /**
  * 브라우저 모드(`pnpm dev`)의 가짜 연결. 기본은 안내를 끝낸 로컬 상태(연결되지 않음, 시드 노트 화면)이고,
- * `?fresh=1`이면 안내가 소개부터, `?conn=github`이면 계정 `c2kim-test`로 연결된 상태로 뜬다.
+ * `?fresh=1`이면 안내가 소개부터, `?conn=github`이면 계정 `mindleaf-test`로 연결된 상태로 뜬다.
  * 실패 주입: `auth=denied|expired|offline`(2초 뒤 그 실패), `repo=fail`(준비 실패), `repo=public`(공개 저장소가 이미 있음),
  * `merge=fail`(합치기 실패). `remote=notes`면 저장소에 노트가 이미 있다.
  * 연결하면 메모리 저장소의 노트 폴더를 저장소 폴더로 바꾼다(합치면 쓰던 노트 + 저장소 노트). 합치기 규칙은 완료 조건을 낼 만큼만

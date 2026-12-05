@@ -17,7 +17,7 @@ export interface ThemeFile {
   theme: JsonObject | null;
 }
 
-/** 노트 폴더의 `.c2kim`(설정·테마 파일). 실제 앱은 Rust, 브라우저 모드는 메모리. */
+/** 노트 폴더의 `.mindleaf`(설정·테마 파일). 실제 앱은 Rust, 브라우저 모드는 메모리. */
 export interface SettingsStore {
   /** 설정 파일. 없으면 null. 읽을 수 없으면(JSON 객체가 아님) 던진다. */
   read(): Promise<JsonObject | null>;

@@ -547,7 +547,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       data-theme={appearance.dataTheme}
       style={{ ...appearance.vars, "--side-w": `${sideWidthNow}px` } as CSSProperties}
     >
-      <h1 className="visually-hidden">C2Kim Notes</h1>
+      <h1 className="visually-hidden">Mindleaf</h1>
       <aside className="side" inert={settingsOpen}>
         <div className="side-head">
           <button type="button" className="btn btn--primary btn--block" onClick={() => void createNote()}>

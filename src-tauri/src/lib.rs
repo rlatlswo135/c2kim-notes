@@ -21,7 +21,7 @@ pub fn run() {
             // 노트 폴더는 연결했는지·로컬로 쓰는지에 따라 정해진다. 옛 `~/Documents/c2kim-notes`는 더 이상 쓰지 않는다.
             let dirs = connection::Dirs {
                 config: app.path().app_config_dir()?,
-                notes: app.path().document_dir()?.join("C2Kim Notes"),
+                notes: app.path().document_dir()?.join("Mindleaf"),
             };
             let root = connection::resolve(&dirs, |login| matches!(connection::keychain::read(login), Ok(Some(_))));
             let mode = if root.is_some() { window::Mode::Notes } else { window::Mode::Onboarding };
@@ -111,7 +111,7 @@ mod menu {
 
         let app_menu = Submenu::with_items(
             app,
-            "C2Kim Notes",
+            "Mindleaf",
             true,
             &[
                 &PredefinedMenuItem::about(app, None, None)?,
@@ -122,7 +122,7 @@ mod menu {
                 &PredefinedMenuItem::hide_others(app, None)?,
                 &PredefinedMenuItem::show_all(app, None)?,
                 &PredefinedMenuItem::separator(app)?,
-                &MenuItem::with_id(app, QUIT, "C2Kim Notes 종료", true, Some("CmdOrCtrl+Q"))?,
+                &MenuItem::with_id(app, QUIT, "Mindleaf 종료", true, Some("CmdOrCtrl+Q"))?,
             ],
         )?;
         let edit_menu = Submenu::with_items(

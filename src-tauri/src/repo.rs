@@ -16,7 +16,7 @@ const MAIN: &str = "refs/heads/main";
 
 /// 준비할 저장소. 노트 폴더는 `base/<login>/<name>`이다.
 pub struct Target<'a> {
-    /// `~/Documents/C2Kim Notes`.
+    /// `~/Documents/Mindleaf`.
     pub base: &'a Path,
     pub login: &'a str,
     pub name: &'a str,
@@ -276,7 +276,7 @@ fn push_pinned(repo: &Repository, target: &Target, commit: git2::Oid, expected: 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let pinned_name = loop {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let name = format!("refs/c2kim/{label}-{}-{n}", std::process::id());
+        let name = format!("refs/mindleaf/{label}-{}-{n}", std::process::id());
         if repo.find_reference(&name).is_err() {
             break name;
         }
@@ -474,7 +474,7 @@ mod tests {
         Target {
             base,
             login: "octocat",
-            name: "vaults-test",
+            name: "mindleaf-notes",
             url: remote,
             token: "gho_secret_token_value",
             email: "1+octocat@users.noreply.github.com",
@@ -486,10 +486,10 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         git2::Repository::init_bare(&remote).unwrap();
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
 
         let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
-        assert_eq!(folder, base.join("octocat/vaults-test"));
+        assert_eq!(folder, base.join("octocat/mindleaf-notes"));
         assert!(fs::read_to_string(folder.join("시작하기.md")).unwrap().starts_with("# 시작하기"));
 
         let remote = git2::Repository::open_bare(&remote).unwrap();
@@ -532,7 +532,7 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         remote_with_commit(&remote, &[("메모.md", "다른 Mac에서 쓴 노트")]);
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
 
         let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
         assert_eq!(fs::read_to_string(folder.join("메모.md")).unwrap(), "다른 Mac에서 쓴 노트");
@@ -545,7 +545,7 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         git2::Repository::init_bare(&remote).unwrap();
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
 
         let config = fs::read_to_string(folder.join(".git/config")).unwrap();
@@ -570,14 +570,14 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         remote_with_commit(&remote, &[("메모.md", "원격")]);
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
         fs::write(folder.join("올리지 않은 노트.md"), "이 Mac에만").unwrap();
         fs::write(folder.join("메모.md"), "고친 내용").unwrap();
 
         // 원격 주소의 대소문자·끝의 `.git`·로그인 정보가 달라도 같은 저장소다.
-        assert!(same_remote("https://GitHub.com/OctoCat/vaults-test", "https://x-access-token:abc@github.com/octocat/vaults-test.git/"));
-        assert!(!same_remote("https://github.com/octocat/vaults-test.git", "https://github.com/octocat/other.git"));
+        assert!(same_remote("https://GitHub.com/OctoCat/mindleaf-notes", "https://x-access-token:abc@github.com/octocat/mindleaf-notes.git/"));
+        assert!(!same_remote("https://github.com/octocat/mindleaf-notes.git", "https://github.com/octocat/other.git"));
 
         assert_eq!(prepare(&target(&base, remote.to_str().unwrap())).unwrap(), folder);
         assert_eq!(fs::read_to_string(folder.join("올리지 않은 노트.md")).unwrap(), "이 Mac에만");
@@ -590,8 +590,8 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         git2::Repository::init_bare(&remote).unwrap();
-        let base = t.path().join("C2Kim Notes");
-        t.dir("C2Kim Notes/octocat/vaults-test");
+        let base = t.path().join("Mindleaf");
+        t.dir("Mindleaf/octocat/mindleaf-notes");
         let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
         assert!(folder.join("시작하기.md").is_file());
 
@@ -602,18 +602,18 @@ mod tests {
         assert!(folder.join("시작하기.md").is_file());
 
         let base2 = t.path().join("Notes 2");
-        t.file("Notes 2/octocat/vaults-test/내 파일.md", b"keep");
+        t.file("Notes 2/octocat/mindleaf-notes/내 파일.md", b"keep");
         assert!(prepare(&target(&base2, remote.to_str().unwrap())).is_err());
-        assert_eq!(fs::read(base2.join("octocat/vaults-test/내 파일.md")).unwrap(), b"keep");
+        assert_eq!(fs::read(base2.join("octocat/mindleaf-notes/내 파일.md")).unwrap(), b"keep");
     }
 
     #[test]
     fn a_failed_download_leaves_no_folder_and_a_retry_starts_over() {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         // 앞서 도중에 끝난 내려받기의 임시 폴더.
-        t.file("C2Kim Notes/octocat/.vaults-test-cloning-1-0/반쯤.md", b"half");
+        t.file("Mindleaf/octocat/.mindleaf-notes-cloning-1-0/반쯤.md", b"half");
 
         assert!(prepare(&target(&base, remote.to_str().unwrap())).is_err());
         let left: Vec<_> = fs::read_dir(base.join("octocat")).unwrap().map(|e| e.unwrap().file_name()).collect();
@@ -631,7 +631,7 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         git2::Repository::init_bare(&remote).unwrap();
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         let lock = |mode| {
             for dir in ["objects", "refs", "refs/heads"] {
                 fs::set_permissions(remote.join(dir), fs::Permissions::from_mode(mode)).unwrap();
@@ -652,10 +652,10 @@ mod tests {
 
     #[test]
     fn the_token_is_only_given_to_the_checked_repository() {
-        let expected = "https://github.com/octocat/vaults-test.git";
-        assert_eq!(token_for("https://github.com/octocat/vaults-test.git", expected, "t"), Some("t"));
-        assert_eq!(token_for("https://github.com/OctoCat/vaults-test", expected, "t"), Some("t"));
-        assert_eq!(token_for("https://evil.example/octocat/vaults-test.git", expected, "t"), None);
+        let expected = "https://github.com/octocat/mindleaf-notes.git";
+        assert_eq!(token_for("https://github.com/octocat/mindleaf-notes.git", expected, "t"), Some("t"));
+        assert_eq!(token_for("https://github.com/OctoCat/mindleaf-notes", expected, "t"), Some("t"));
+        assert_eq!(token_for("https://evil.example/octocat/mindleaf-notes.git", expected, "t"), None);
         assert_eq!(token_for("https://github.com/octocat/other.git", expected, "t"), None);
     }
 
@@ -666,9 +666,9 @@ mod tests {
         git2::Repository::init_bare(&remote).unwrap();
         let elsewhere = t.path().join("elsewhere.git");
         git2::Repository::init_bare(&elsewhere).unwrap();
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         // 첫 푸시가 실패한 폴더(앱의 첫 커밋만 있다)에 다른 푸시 주소가 들어 있다.
-        let folder = base.join("octocat/vaults-test");
+        let folder = base.join("octocat/mindleaf-notes");
         let repo = git2::Repository::init(&folder).unwrap();
         repo.remote("origin", remote.to_str().unwrap()).unwrap();
         repo.remote_set_pushurl("origin", Some(elsewhere.to_str().unwrap())).unwrap();
@@ -684,7 +684,7 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         git2::Repository::init_bare(&remote).unwrap();
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         let folder = prepare(&target(&base, remote.to_str().unwrap())).unwrap();
 
         // 원격이 다시 비었는데 폴더에는 그 뒤의 커밋이 있다: 올리지 않고 실패한다.
@@ -705,7 +705,7 @@ mod tests {
 
         // 커밋이 없는 폴더라도 스테이징된 것이나 다른 파일이 있으면 첫 커밋을 만들지 않는다.
         let base2 = t.path().join("Notes 2");
-        let folder2 = base2.join("octocat/vaults-test");
+        let folder2 = base2.join("octocat/mindleaf-notes");
         let repo2 = git2::Repository::init(&folder2).unwrap();
         repo2.remote("origin", remote.to_str().unwrap()).unwrap();
         fs::write(folder2.join("시작하기.md"), "내가 쓴 시작하기").unwrap();
@@ -724,8 +724,8 @@ mod tests {
         git2::Repository::init_bare(&remote).unwrap();
         let elsewhere = t.path().join("elsewhere.git");
         git2::Repository::init_bare(&elsewhere).unwrap();
-        let base = t.path().join("C2Kim Notes");
-        let folder = base.join("octocat/vaults-test");
+        let base = t.path().join("Mindleaf");
+        let folder = base.join("octocat/mindleaf-notes");
         let repo = git2::Repository::init(&folder).unwrap();
         repo.remote("origin", remote.to_str().unwrap()).unwrap();
         commit_welcome(&repo, &target(&base, remote.to_str().unwrap())).unwrap();
@@ -736,7 +736,7 @@ mod tests {
         assert!(git2::Repository::open_bare(&elsewhere).unwrap().find_reference("refs/heads/main").is_err());
         assert!(git2::Repository::open_bare(&remote).unwrap().find_reference("refs/heads/main").is_err());
         // 대소문자만 다른 `.GIT`도 같은 주소다.
-        assert!(same_remote("https://github.com/octocat/vaults-test.GIT", "https://github.com/octocat/vaults-test"));
+        assert!(same_remote("https://github.com/octocat/mindleaf-notes.GIT", "https://github.com/octocat/mindleaf-notes"));
     }
 
     #[test]
@@ -744,8 +744,8 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         git2::Repository::init_bare(&remote).unwrap();
-        let base = t.path().join("C2Kim Notes");
-        let folder = base.join("octocat/vaults-test");
+        let base = t.path().join("Mindleaf");
+        let folder = base.join("octocat/mindleaf-notes");
         let repo = git2::Repository::init(&folder).unwrap();
         repo.remote("origin", remote.to_str().unwrap()).unwrap();
         // 이름·메시지·부모는 앱의 첫 커밋과 같지만 내용이 다르다.
@@ -771,7 +771,7 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         remote_with_commit(&remote, &[("메모.md", "원격")]);
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         let to = target(&base, remote.to_str().unwrap());
         let folder = prepare(&to).unwrap();
         // 전부터 있던 올리지 않은 변경: 스테이징한 파일과 그냥 둔 파일.
@@ -782,7 +782,7 @@ mod tests {
         index.write().unwrap();
         fs::write(folder.join("올리지 않은.md"), "u").unwrap();
         // 이번에 복사한 파일.
-        t.file("C2Kim Notes/octocat/vaults-test/개발/가져온.md", "가져옴".as_bytes());
+        t.file("Mindleaf/octocat/mindleaf-notes/개발/가져온.md", "가져옴".as_bytes());
         let before = main_of(&remote);
 
         let import = commit_import(&folder, &["개발/가져온.md".to_string()], &to).unwrap();
@@ -810,7 +810,7 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         remote_with_commit(&remote, &[("메모.md", "원격")]);
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         let to = target(&base, remote.to_str().unwrap());
         let folder = prepare(&to).unwrap();
         // 다른 Mac이 그사이 올렸다.
@@ -826,7 +826,7 @@ mod tests {
         other_repo.find_remote("origin").unwrap().push(&["refs/heads/main:refs/heads/main"], None).unwrap();
         let ahead = main_of(&remote);
 
-        t.file("C2Kim Notes/octocat/vaults-test/가져온.md", b"g");
+        t.file("Mindleaf/octocat/mindleaf-notes/가져온.md", b"g");
         let import = commit_import(&folder, &["가져온.md".to_string()], &to).unwrap();
         assert!(push_import(&folder, &import, &to).is_err());
         assert_eq!(main_of(&remote), ahead);
@@ -839,12 +839,12 @@ mod tests {
         let t2 = TempDir::new();
         let remote2 = t2.path().join("remote.git");
         remote_with_commit(&remote2, &[("메모.md", "원격")]);
-        let base2 = t2.path().join("C2Kim Notes");
+        let base2 = t2.path().join("Mindleaf");
         let to2 = target(&base2, remote2.to_str().unwrap());
         let folder2 = prepare(&to2).unwrap();
-        t2.file("C2Kim Notes/octocat/vaults-test/a.md", b"a");
+        t2.file("Mindleaf/octocat/mindleaf-notes/a.md", b"a");
         commit_import(&folder2, &["a.md".to_string()], &to2).unwrap();
-        t2.file("C2Kim Notes/octocat/vaults-test/b.md", b"b");
+        t2.file("Mindleaf/octocat/mindleaf-notes/b.md", b"b");
         let second = commit_import(&folder2, &["b.md".to_string()], &to2).unwrap();
         let before = main_of(&remote2);
         assert!(push_import(&folder2, &second, &to2).is_err());
@@ -854,10 +854,10 @@ mod tests {
         let t3 = TempDir::new();
         let remote3 = t3.path().join("remote.git");
         remote_with_commit(&remote3, &[("메모.md", "원격")]);
-        let base3 = t3.path().join("C2Kim Notes");
+        let base3 = t3.path().join("Mindleaf");
         let to3 = target(&base3, remote3.to_str().unwrap());
         let folder3 = prepare(&to3).unwrap();
-        t3.file("C2Kim Notes/octocat/vaults-test/a.md", b"a");
+        t3.file("Mindleaf/octocat/mindleaf-notes/a.md", b"a");
         let import = commit_import(&folder3, &["a.md".to_string()], &to3).unwrap();
         git2::Repository::open_bare(&remote3).unwrap().find_reference("refs/heads/main").unwrap().delete().unwrap();
         assert!(push_import(&folder3, &import, &to3).is_err());
@@ -869,10 +869,10 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         remote_with_commit(&remote, &[("메모.md", "원격")]);
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         let to = target(&base, remote.to_str().unwrap());
         let folder = prepare(&to).unwrap();
-        t.file("C2Kim Notes/octocat/vaults-test/가져온.md", b"g");
+        t.file("Mindleaf/octocat/mindleaf-notes/가져온.md", b"g");
         let import = commit_import(&folder, &["가져온.md".to_string()], &to).unwrap();
         // 다른 작업이 그 위에 커밋했다.
         let repo = git2::Repository::open(&folder).unwrap();
@@ -890,7 +890,7 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         remote_with_commit(&remote, &[("메모.md", "원격")]);
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         let to = target(&base, remote.to_str().unwrap());
         let folder = prepare(&to).unwrap();
         let repo = git2::Repository::open(&folder).unwrap();
@@ -907,11 +907,11 @@ mod tests {
         assert_eq!(tracked, ["메모.md", "스테이징.md"]);
 
         let before = repo.refname_to_id("refs/heads/main").unwrap();
-        t.file("C2Kim Notes/octocat/vaults-test/메모.md", b"local");
+        t.file("Mindleaf/octocat/mindleaf-notes/메모.md", b"local");
         assert!(commit_import(&folder, &["메모.md".to_string()], &to).is_err());
         // 파일 `메모.md`의 자리에 폴더를 두고 그 안의 파일을 커밋하려 해도 멈춘다(파일을 폴더로 바꾸지 않는다).
         fs::remove_file(folder.join("메모.md")).unwrap();
-        t.file("C2Kim Notes/octocat/vaults-test/메모.md/새.md", b"n");
+        t.file("Mindleaf/octocat/mindleaf-notes/메모.md/새.md", b"n");
         assert!(commit_import(&folder, &["메모.md/새.md".to_string()], &to).is_err());
         assert_eq!(repo.refname_to_id("refs/heads/main").unwrap(), before);
     }
@@ -923,11 +923,11 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         remote_with_commit(&remote, &[("메모.md", "원격")]);
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         let to = target(&base, remote.to_str().unwrap());
         let folder = prepare(&to).unwrap();
         let before = git2::Repository::open(&folder).unwrap().refname_to_id("refs/heads/main").unwrap();
-        t.file("C2Kim Notes/octocat/vaults-test/가져온.md", b"g");
+        t.file("Mindleaf/octocat/mindleaf-notes/가져온.md", b"g");
         // 인덱스 잠금 파일을 만들 수 없게 한다(커밋의 객체·참조 쓰기는 그 아래 폴더라 된다).
         let git_dir = folder.join(".git");
         fs::set_permissions(&git_dir, fs::Permissions::from_mode(0o555)).unwrap();
@@ -943,13 +943,13 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         remote_with_commit(&remote, &[("메모.md", "원격")]);
-        let base = t.path().join("C2Kim Notes");
+        let base = t.path().join("Mindleaf");
         let to = target(&base, remote.to_str().unwrap());
         let folder = prepare(&to).unwrap();
         let repo = git2::Repository::open(&folder).unwrap();
         let before = repo.refname_to_id("refs/heads/main").unwrap();
 
-        t.file("C2Kim Notes/octocat/vaults-test/가져온.md", b"g");
+        t.file("Mindleaf/octocat/mindleaf-notes/가져온.md", b"g");
         let import = commit_import(&folder, &["가져온.md".to_string()], &to).unwrap();
         undo_import(&folder, &import).unwrap();
         fs::remove_file(folder.join("가져온.md")).unwrap();
@@ -963,19 +963,19 @@ mod tests {
         let t = TempDir::new();
         let remote = t.path().join("remote.git");
         git2::Repository::init_bare(&remote).unwrap();
-        let base = t.path().join("C2Kim Notes");
-        let folder = base.join("octocat/vaults-test");
+        let base = t.path().join("Mindleaf");
+        let folder = base.join("octocat/mindleaf-notes");
         let repo = git2::Repository::init(&folder).unwrap();
         repo.remote("origin", remote.to_str().unwrap()).unwrap();
         let first = commit_welcome(&repo, &target(&base, remote.to_str().unwrap())).unwrap();
         // 누군가 쓰던 같은 모양의 참조는 덮거나 지우지 않는다.
-        repo.reference("refs/c2kim/first-commit", first, false, "다른 것").unwrap();
+        repo.reference("refs/mindleaf/first-commit", first, false, "다른 것").unwrap();
 
         prepare(&target(&base, remote.to_str().unwrap())).unwrap();
         let mut left: Vec<String> =
-            repo.references_glob("refs/c2kim/*").unwrap().map(|r| r.unwrap().name().unwrap().to_string()).collect();
+            repo.references_glob("refs/mindleaf/*").unwrap().map(|r| r.unwrap().name().unwrap().to_string()).collect();
         left.sort();
-        assert_eq!(left, ["refs/c2kim/first-commit"]);
+        assert_eq!(left, ["refs/mindleaf/first-commit"]);
         assert_eq!(commit_count(&remote), 1);
     }
 }

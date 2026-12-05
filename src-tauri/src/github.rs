@@ -6,8 +6,8 @@ use std::time::Duration;
 
 /// GitHub에 등록한 OAuth 앱(기기 코드 사용)의 클라이언트 ID. 비밀이 아니다. 비어 있으면 연결은 '연결하지 못함'으로 실패한다.
 pub const CLIENT_ID: &str = "24b94ddaa010c5e3d22f";
-/// 노트 저장소 이름. 이 앱을 쓰는 모든 사람에게 같다(정식 이름은 나중에 정한다).
-pub const REPO_NAME: &str = "vaults-test";
+/// 노트 저장소 이름. 이 앱을 쓰는 모든 사람에게 같다.
+pub const REPO_NAME: &str = "mindleaf-notes";
 /// 요청하는 권한. 그 계정의 모든 저장소에 닿지만 앱은 `REPO_NAME`만 건드린다.
 const SCOPE: &str = "repo";
 
@@ -144,7 +144,7 @@ fn agent() -> ureq::Agent {
         .timeout_connect(Some(NO_RESPONSE))
         .timeout_per_read(Some(NO_RESPONSE))
         .timeout_per_write(Some(NO_RESPONSE))
-        .user_agent("C2Kim Notes")
+        .user_agent("Mindleaf")
         .build()
         .new_agent()
 }
@@ -263,8 +263,8 @@ mod tests {
 
     #[test]
     fn repo_lookup_uses_private_creates_missing_and_stops_on_public() {
-        assert_eq!(repo_decision(200, r#"{"name":"vaults-test","private":true}"#), RepoDecision::Use);
-        assert_eq!(repo_decision(200, r#"{"name":"vaults-test","private":false}"#), RepoDecision::Public);
+        assert_eq!(repo_decision(200, r#"{"name":"mindleaf-notes","private":true}"#), RepoDecision::Use);
+        assert_eq!(repo_decision(200, r#"{"name":"mindleaf-notes","private":false}"#), RepoDecision::Public);
         assert_eq!(repo_decision(404, r#"{"message":"Not Found"}"#), RepoDecision::Create);
         assert_eq!(repo_decision(200, "{}"), RepoDecision::Failed);
         assert_eq!(repo_decision(401, "{}"), RepoDecision::Failed);
@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn the_repo_url_carries_no_credentials_and_commits_use_the_noreply_address() {
         let account = Account { login: "octocat".into(), id: 583231 };
-        assert_eq!(account.repo_url(), "https://github.com/octocat/vaults-test.git");
+        assert_eq!(account.repo_url(), "https://github.com/octocat/mindleaf-notes.git");
         assert_eq!(account.noreply_email(), "583231+octocat@users.noreply.github.com");
     }
 }

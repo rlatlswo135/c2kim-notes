@@ -9,12 +9,12 @@ use unicode_normalization::UnicodeNormalization;
 
 const WELCOME_NAME: &str = "시작하기.md";
 pub(crate) const WELCOME_TEXT: &str = "# 시작하기\n\n\
-C2Kim Notes에 오신 것을 환영합니다.\n\n\
+Mindleaf에 오신 것을 환영합니다.\n\n\
 - 왼쪽 목록에서 노트를 고르면 바로 편집할 수 있습니다.\n\
 - 입력을 멈추면 1초 뒤 자동으로 저장됩니다. 저장 버튼은 없습니다.\n\
 - `새 노트`(⌘N, Windows는 Ctrl+N)로 노트를 만듭니다.\n\
 - 커서가 있는 줄은 마크다운 원문이, 그 밖의 줄은 꾸며진 모습이 보입니다.\n\n\
-노트는 문서 폴더의 `C2Kim Notes`에 마크다운 파일로 남습니다.\n";
+노트는 문서 폴더의 `Mindleaf`에 마크다운 파일로 남습니다.\n";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -289,7 +289,7 @@ pub(crate) fn create_temp_beside(path: &Path) -> io::Result<(PathBuf, fs::File)>
     loop {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         // 원본 이름을 넣지 않는다: 긴 노트 이름에 덧붙이면 파일 이름 길이 제한(255바이트)을 넘는다.
-        let tmp = path.with_file_name(format!(".c2kim-saving-{}-{n}", std::process::id()));
+        let tmp = path.with_file_name(format!(".mindleaf-saving-{}-{n}", std::process::id()));
         match options.open(&tmp) {
             Ok(file) => return Ok((tmp, file)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -706,7 +706,7 @@ pub(crate) fn rename_no_replace(src: &Path, dst: &Path) -> io::Result<()> {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let tmp = loop {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let tmp = src.with_file_name(format!(".c2kim-renaming-{}-{n}", std::process::id()));
+        let tmp = src.with_file_name(format!(".mindleaf-renaming-{}-{n}", std::process::id()));
         match sys::rename_exclusive(src, &tmp) {
             Ok(()) => break tmp,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -883,7 +883,7 @@ pub(crate) mod test_support {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// 테스트마다 새 임시 폴더. 실제 `~/Documents/C2Kim Notes/`는 건드리지 않는다.
+    /// 테스트마다 새 임시 폴더. 실제 `~/Documents/Mindleaf/`는 건드리지 않는다.
     pub struct TempDir(pub PathBuf);
 
     impl TempDir {
@@ -1100,7 +1100,7 @@ mod file_tests {
         let file = t.file("a.md", b"old");
         // 이 테스트 실행에서 나올 임시 이름을 미리 차지해 둔다(다른 테스트가 번호를 먼저 쓸 수 있어 넉넉히).
         let squatters: Vec<_> = (0..256)
-            .map(|n| t.file(&format!(".c2kim-saving-{}-{n}", std::process::id()), b"someone else"))
+            .map(|n| t.file(&format!(".mindleaf-saving-{}-{n}", std::process::id()), b"someone else"))
             .collect();
 
         write_note(t.path(), "a.md", "new", LF).unwrap();

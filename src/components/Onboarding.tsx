@@ -68,7 +68,7 @@ export function Onboarding({ boxed, onStart }: Props) {
   if (page === "intro") {
     body = (
       <>
-        {title("C2Kim Notes")}
+        {title("Mindleaf")}
         <p className="ob-lead">마크다운으로 쓰고 폴더로 정리하는 노트입니다.</p>
       </>
     );
@@ -152,7 +152,7 @@ export function Onboarding({ boxed, onStart }: Props) {
 
   const sheet = (
     <div className="ob">
-      <h1 className="visually-hidden">C2Kim Notes 시작 안내</h1>
+      <h1 className="visually-hidden">Mindleaf 시작 안내</h1>
       <main className="ob-main">
         <div className="ob-body">
           {/* 그림이 들어갈 자리. 이번에는 비어 있다 */}

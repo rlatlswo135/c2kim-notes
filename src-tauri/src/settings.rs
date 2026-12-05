@@ -1,5 +1,5 @@
-//! 노트 폴더의 설정·테마 파일(`.c2kim`). 화면이 값을 검사하고, 여기는 파일을 읽고 고쳐 쓴다.
-//! `.c2kim`은 `.`으로 시작해 노트 목록과 노트 명령에는 보이지 않고, 저장소에는 함께 올라간다.
+//! 노트 폴더의 설정·테마 파일(`.mindleaf`). 화면이 값을 검사하고, 여기는 파일을 읽고 고쳐 쓴다.
+//! `.mindleaf`은 `.`으로 시작해 노트 목록과 노트 명령에는 보이지 않고, 저장소에는 함께 올라간다.
 
 use crate::vault;
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-const DIR: &str = ".c2kim";
+const DIR: &str = ".mindleaf";
 const SETTINGS_FILE: &str = "settings.json";
 
 /// 설정 파일의 한 자리를 바꾼다. `path`는 객체 안으로 들어가는 이름들이다(`["overrides", "color.accent"]`).
@@ -164,7 +164,7 @@ pub struct ThemeFile {
     pub theme: Option<Map<String, Value>>,
 }
 
-/// `.c2kim/themes`의 테마 파일들(이름 순, 같은 이름이면 파일 이름 순). 폴더가 없으면 빈 목록이고 만들지 않는다.
+/// `.mindleaf/themes`의 테마 파일들(이름 순, 같은 이름이면 파일 이름 순). 폴더가 없으면 빈 목록이고 만들지 않는다.
 pub fn list_themes(root: &Path) -> io::Result<Vec<ThemeFile>> {
     let Some(dir) = themes_dir(root)? else { return Ok(Vec::new()) };
     let mut themes = Vec::new();
@@ -247,7 +247,7 @@ pub fn read_limited(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-/// `.c2kim/themes` 폴더. 없으면 만든다(`테마 폴더 열기`, 저장, 가져오기).
+/// `.mindleaf/themes` 폴더. 없으면 만든다(`테마 폴더 열기`, 저장, 가져오기).
 pub fn ensure_themes_dir(root: &Path) -> io::Result<PathBuf> {
     if let Some(dir) = themes_dir(root)? {
         return Ok(dir);
@@ -308,18 +308,18 @@ fn create_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     result
 }
 
-/// `.c2kim` 폴더. 없으면 None. 폴더가 아니거나 링크면 오류다(그 안을 읽거나 쓰지 않는다).
+/// `.mindleaf` 폴더. 없으면 None. 폴더가 아니거나 링크면 오류다(그 안을 읽거나 쓰지 않는다).
 fn settings_dir(root: &Path) -> io::Result<Option<PathBuf>> {
     let path = root.join(DIR);
     match fs::symlink_metadata(&path) {
         Ok(meta) if meta.is_dir() => Ok(Some(path)),
-        Ok(_) => Err(io::Error::other(".c2kim이 폴더가 아니거나 링크다")),
+        Ok(_) => Err(io::Error::other(".mindleaf가 폴더가 아니거나 링크다")),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
 }
 
-/// `.c2kim` 폴더. 없으면 만든다.
+/// `.mindleaf` 폴더. 없으면 만든다.
 pub(crate) fn ensure_dir(root: &Path) -> io::Result<PathBuf> {
     if let Some(dir) = settings_dir(root)? {
         return Ok(dir);
@@ -345,7 +345,7 @@ mod tests {
     fn changing_one_value_keeps_unknown_and_odd_entries() {
         let t = TempDir::new();
         t.file(
-            ".c2kim/settings.json",
+            ".mindleaf/settings.json",
             br#"{ "theme": "dark", "memo": "x", "overrides": { "editor.fontSize": "big", "zzz": 1 } }"#,
         );
         update_settings(t.path(), &[set(&["overrides", "color.accent"], json!("#d83c06"))]).unwrap();
@@ -364,14 +364,14 @@ mod tests {
     fn reading_without_a_settings_folder_is_none_and_creates_nothing() {
         let t = TempDir::new();
         assert_eq!(read_settings(t.path()).unwrap(), None);
-        assert!(!t.path().join(".c2kim").exists());
+        assert!(!t.path().join(".mindleaf").exists());
     }
 
     #[test]
     fn the_first_change_creates_an_indented_file_that_reads_back() {
         let t = TempDir::new();
         update_settings(t.path(), &[set(&["overrides", "editor.fontSize"], json!(20))]).unwrap();
-        let text = fs::read_to_string(t.path().join(".c2kim/settings.json")).unwrap();
+        let text = fs::read_to_string(t.path().join(".mindleaf/settings.json")).unwrap();
         assert_eq!(text, "{\n  \"overrides\": {\n    \"editor.fontSize\": 20\n  }\n}\n");
         let saved = read_settings(t.path()).unwrap().unwrap();
         assert_eq!(Value::Object(saved), json!({ "overrides": { "editor.fontSize": 20 } }));
@@ -381,7 +381,7 @@ mod tests {
     fn removing_drops_only_that_entry_and_keeps_the_order() {
         let t = TempDir::new();
         t.file(
-            ".c2kim/settings.json",
+            ".mindleaf/settings.json",
             br##"{"sidePosition":"right","theme":"dark","overrides":{"z":1,"color.accent":"#fff","a":2}}"##,
         );
         update_settings(
@@ -393,7 +393,7 @@ mod tests {
             ],
         )
         .unwrap();
-        let text = fs::read_to_string(t.path().join(".c2kim/settings.json")).unwrap();
+        let text = fs::read_to_string(t.path().join(".mindleaf/settings.json")).unwrap();
         let keys: Vec<_> = ["sidePosition", "theme", "overrides", "\"z\"", "\"a\""].map(|k| text.find(k).unwrap()).into();
         assert!(keys.windows(2).all(|w| w[0] < w[1]), "순서가 바뀌었다: {text}");
         assert_eq!(
@@ -406,7 +406,7 @@ mod tests {
     fn an_unreadable_file_is_an_error_and_only_reset_overwrites_it() {
         let t = TempDir::new();
         for broken in [&b"{ broken"[..], b"[1, 2]", b"\"text\""] {
-            let path = t.file(".c2kim/settings.json", broken);
+            let path = t.file(".mindleaf/settings.json", broken);
             assert_eq!(read_settings(t.path()).unwrap_err().kind(), io::ErrorKind::InvalidData);
             assert!(update_settings(t.path(), &[set(&["theme"], json!("dark"))]).is_err());
             assert_eq!(fs::read(&path).unwrap(), broken);
@@ -418,7 +418,7 @@ mod tests {
     #[test]
     fn a_value_goes_under_an_odd_parent_by_replacing_it() {
         let t = TempDir::new();
-        t.file(".c2kim/settings.json", br#"{"overrides": 5}"#);
+        t.file(".mindleaf/settings.json", br#"{"overrides": 5}"#);
         update_settings(t.path(), &[Edit::Remove { path: vec!["overrides".into(), "a".into()] }]).unwrap();
         assert_eq!(Value::Object(read_settings(t.path()).unwrap().unwrap()), json!({ "overrides": 5 }));
         update_settings(t.path(), &[set(&["overrides", "a"], json!(1))]).unwrap();
@@ -429,7 +429,7 @@ mod tests {
     fn opening_creates_the_file_from_the_given_settings_once() {
         let t = TempDir::new();
         let path = settings_file(t.path(), json!({ "theme": "dark" }).as_object().unwrap()).unwrap();
-        assert_eq!(path, t.path().join(".c2kim/settings.json"));
+        assert_eq!(path, t.path().join(".mindleaf/settings.json"));
         settings_file(t.path(), &Map::new()).unwrap();
         assert_eq!(Value::Object(read_settings(t.path()).unwrap().unwrap()), json!({ "theme": "dark" }));
     }
@@ -442,14 +442,14 @@ mod tests {
     fn themes_are_listed_by_name_and_unreadable_ones_keep_their_name() {
         let t = TempDir::new();
         assert!(list_themes(t.path()).unwrap().is_empty());
-        assert!(!t.path().join(".c2kim").exists());
-        t.file(".c2kim/themes/종이.json", br##"{"base":"light","values":{"color.surface":"#fdf6e3"}}"##);
-        t.file(".c2kim/themes/Bold.JSON", b"{}");
-        t.file(".c2kim/themes/깨짐.json", b"[1]");
-        t.file(".c2kim/themes/Dark.json", b"{}");
-        t.file(".c2kim/themes/.숨김.json", b"{}");
-        t.file(".c2kim/themes/메모.txt", b"{}");
-        t.dir(".c2kim/themes/폴더.json");
+        assert!(!t.path().join(".mindleaf").exists());
+        t.file(".mindleaf/themes/종이.json", br##"{"base":"light","values":{"color.surface":"#fdf6e3"}}"##);
+        t.file(".mindleaf/themes/Bold.JSON", b"{}");
+        t.file(".mindleaf/themes/깨짐.json", b"[1]");
+        t.file(".mindleaf/themes/Dark.json", b"{}");
+        t.file(".mindleaf/themes/.숨김.json", b"{}");
+        t.file(".mindleaf/themes/메모.txt", b"{}");
+        t.dir(".mindleaf/themes/폴더.json");
         assert_eq!(
             theme_names(t.path()),
             [("Bold".into(), true), ("깨짐".into(), false), ("종이".into(), true)]
@@ -463,7 +463,7 @@ mod tests {
         let t = TempDir::new();
         let theme = json!({ "base": "dark", "values": { "color.accent": "#d83c06" } });
         save_theme(t.path(), "내 테마", theme.as_object().unwrap()).unwrap();
-        let text = fs::read_to_string(t.path().join(".c2kim/themes/내 테마.json")).unwrap();
+        let text = fs::read_to_string(t.path().join(".mindleaf/themes/내 테마.json")).unwrap();
         assert!(text.starts_with("{\n  \"base\": \"dark\""), "{text}");
         for (name, kind) in [
             ("내 테마", io::ErrorKind::AlreadyExists),
@@ -476,21 +476,21 @@ mod tests {
         ] {
             assert_eq!(save_theme(t.path(), name, &Map::new()).unwrap_err().kind(), kind, "{name}");
         }
-        t.file(".c2kim/themes/Paper.json", b"{}");
+        t.file(".mindleaf/themes/Paper.json", b"{}");
         assert_eq!(save_theme(t.path(), "paper", &Map::new()).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(fs::read_to_string(t.path().join(".c2kim/themes/내 테마.json")).unwrap(), text);
-        assert!(!t.path().join("밖.json").exists() && !t.path().join(".c2kim/밖.json").exists());
+        assert_eq!(fs::read_to_string(t.path().join(".mindleaf/themes/내 테마.json")).unwrap(), text);
+        assert!(!t.path().join("밖.json").exists() && !t.path().join(".mindleaf/밖.json").exists());
     }
 
     #[test]
     fn deleting_touches_only_that_theme_file() {
         let t = TempDir::new();
-        t.file(".c2kim/themes/종이.json", b"{}");
-        t.file(".c2kim/settings.json", b"{}");
+        t.file(".mindleaf/themes/종이.json", b"{}");
+        t.file(".mindleaf/settings.json", b"{}");
         for file in ["../settings.json", "settings.json/", "dark.json", "없음.json", "종이", ".json", ""] {
             assert!(delete_theme(t.path(), file).is_err(), "{file}");
         }
-        assert!(t.path().join(".c2kim/settings.json").exists());
+        assert!(t.path().join(".mindleaf/settings.json").exists());
         delete_theme(t.path(), "종이.json").unwrap();
         assert!(theme_names(t.path()).is_empty());
     }
@@ -503,9 +503,9 @@ mod tests {
         assert_eq!(import_theme(t.path(), "종이", bytes).unwrap(), "종이 2");
         assert_eq!(import_theme(t.path(), "Dark", b"{}").unwrap(), "Dark 2");
         assert_eq!(import_theme(t.path(), ".x", b"{}").unwrap(), "테마");
-        assert_eq!(fs::read(t.path().join(".c2kim/themes/종이 2.json")).unwrap(), bytes);
+        assert_eq!(fs::read(t.path().join(".mindleaf/themes/종이 2.json")).unwrap(), bytes);
         assert_eq!(import_theme(t.path(), "깨짐", b"not json").unwrap_err().kind(), io::ErrorKind::InvalidData);
-        assert!(!t.path().join(".c2kim/themes/깨짐.json").exists());
+        assert!(!t.path().join(".mindleaf/themes/깨짐.json").exists());
     }
 
     #[test]
@@ -522,7 +522,7 @@ mod tests {
     #[test]
     fn a_theme_listed_with_an_upper_case_extension_can_be_deleted() {
         let t = TempDir::new();
-        t.file(".c2kim/themes/Bold.JSON", b"{}");
+        t.file(".mindleaf/themes/Bold.JSON", b"{}");
         assert_eq!(theme_names(t.path()), [("Bold".into(), true)]);
         assert_eq!(list_themes(t.path()).unwrap()[0].file, "Bold.JSON");
         delete_theme(t.path(), "Bold.JSON").unwrap();
@@ -532,18 +532,18 @@ mod tests {
     #[test]
     fn opening_keeps_a_file_that_appeared_meanwhile() {
         let t = TempDir::new();
-        t.file(".c2kim/settings.json", br#"{"theme":"sand"}"#);
-        let path = t.path().join(".c2kim/settings.json");
+        t.file(".mindleaf/settings.json", br#"{"theme":"sand"}"#);
+        let path = t.path().join(".mindleaf/settings.json");
         assert_eq!(create_settings(&path, &Map::new()).unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(settings_file(t.path(), &Map::new()).unwrap(), path);
         assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"theme":"sand"}"#);
-        assert_eq!(fs::read_dir(t.path().join(".c2kim")).unwrap().count(), 1, "임시 파일이 남았다");
+        assert_eq!(fs::read_dir(t.path().join(".mindleaf")).unwrap().count(), 1, "임시 파일이 남았다");
     }
 
     #[test]
     fn opening_refuses_a_settings_path_that_is_not_a_file() {
         let t = TempDir::new();
-        t.dir(".c2kim/settings.json");
+        t.dir(".mindleaf/settings.json");
         assert!(settings_file(t.path(), &Map::new()).is_err());
     }
 
@@ -553,12 +553,12 @@ mod tests {
         let t = TempDir::new();
         t.file("outside/settings.json", br#"{"theme":"dark"}"#);
         t.dir("vault");
-        std::os::unix::fs::symlink(t.path().join("outside"), t.path().join("vault/.c2kim")).unwrap();
+        std::os::unix::fs::symlink(t.path().join("outside"), t.path().join("vault/.mindleaf")).unwrap();
         let vault = t.path().join("vault");
         assert!(read_settings(&vault).is_err());
         assert!(settings_file(&vault, &Map::new()).is_err());
-        t.dir("other/.c2kim");
-        std::os::unix::fs::symlink(t.path().join("outside/settings.json"), t.path().join("other/.c2kim/settings.json")).unwrap();
+        t.dir("other/.mindleaf");
+        std::os::unix::fs::symlink(t.path().join("outside/settings.json"), t.path().join("other/.mindleaf/settings.json")).unwrap();
         assert!(settings_file(&t.path().join("other"), &Map::new()).is_err());
         assert!(update_settings(&vault, &[set(&["theme"], json!("light"))]).is_err());
         assert_eq!(fs::read_to_string(t.path().join("outside/settings.json")).unwrap(), r#"{"theme":"dark"}"#);

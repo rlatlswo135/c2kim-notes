@@ -2,7 +2,7 @@ import type { LoginFailure, LoginStep } from "../connect/useGithubLogin";
 import { AlertIcon } from "./Icons";
 
 /** 노트 저장소 이름(Rust `github::REPO_NAME`과 같다). */
-export const REPO_NAME = "vaults-test";
+export const REPO_NAME = "mindleaf-notes";
 
 const FAILURE_TEXT: Record<LoginFailure, string> = {
   denied: "GitHub에서 연결을 거절했습니다.",

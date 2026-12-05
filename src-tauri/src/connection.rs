@@ -27,7 +27,7 @@ pub enum Saved {
 pub struct Dirs {
     /// 앱 설정 폴더(연결 정보 파일이 있는 곳).
     pub config: PathBuf,
-    /// `~/Documents/C2Kim Notes`.
+    /// `~/Documents/Mindleaf`.
     pub notes: PathBuf,
 }
 
@@ -79,7 +79,7 @@ pub mod keychain {
     use std::io;
 
     #[cfg(target_os = "macos")]
-    const SERVICE: &str = "com.c2kim.notes.github";
+    const SERVICE: &str = "com.mindleaf.notes.github";
 
     #[cfg(target_os = "macos")]
     pub fn store(login: &str, token: &str) -> io::Result<()> {
@@ -130,7 +130,7 @@ mod tests {
     use crate::vault::test_support::TempDir;
 
     fn dirs(t: &TempDir) -> Dirs {
-        Dirs { config: t.path().join("config"), notes: t.path().join("C2Kim Notes") }
+        Dirs { config: t.path().join("config"), notes: t.path().join("Mindleaf") }
     }
 
     #[test]
@@ -146,20 +146,20 @@ mod tests {
         let t = TempDir::new();
         save(&dirs(&t).config, &Saved::Local).unwrap();
         let root = resolve(&dirs(&t), |_| false).unwrap();
-        assert_eq!(root, Root { path: t.path().join("C2Kim Notes/_local"), create: true, login: None });
+        assert_eq!(root, Root { path: t.path().join("Mindleaf/_local"), create: true, login: None });
     }
 
     #[test]
     fn a_connection_needs_its_folder() {
         let t = TempDir::new();
-        let folder = t.path().join("C2Kim Notes/octocat/vaults-test");
+        let folder = t.path().join("Mindleaf/octocat/mindleaf-notes");
         save(&dirs(&t).config, &Saved::Github { login: "octocat".into(), folder: folder.clone() }).unwrap();
 
         // 폴더가 없으면 정해지지 않았다(만들지 않는다).
         assert_eq!(resolve(&dirs(&t), |_| true), None);
         assert!(!folder.exists());
 
-        t.dir("C2Kim Notes/octocat/vaults-test");
+        t.dir("Mindleaf/octocat/mindleaf-notes");
         assert_eq!(
             resolve(&dirs(&t), |login| login == "octocat"),
             Some(Root { path: folder, create: false, login: Some("octocat".into()) })
@@ -169,22 +169,22 @@ mod tests {
     #[test]
     fn without_its_token_a_connection_opens_the_same_folder_signed_out() {
         let t = TempDir::new();
-        let folder = t.path().join("C2Kim Notes/octocat/vaults-test");
+        let folder = t.path().join("Mindleaf/octocat/mindleaf-notes");
         save(&dirs(&t).config, &Saved::Github { login: "octocat".into(), folder: folder.clone() }).unwrap();
-        t.dir("C2Kim Notes/octocat/vaults-test");
+        t.dir("Mindleaf/octocat/mindleaf-notes");
         assert_eq!(resolve(&dirs(&t), |_| false), Some(Root { path: folder, create: false, login: None }));
     }
 
     #[test]
     fn a_signed_out_folder_opens_without_a_connection_and_is_never_created() {
         let t = TempDir::new();
-        let folder = t.path().join("C2Kim Notes/octocat/vaults-test");
+        let folder = t.path().join("Mindleaf/octocat/mindleaf-notes");
         save(&dirs(&t).config, &Saved::Folder { folder: folder.clone() }).unwrap();
         assert_eq!(resolve(&dirs(&t), |_| true), None);
         assert!(!folder.exists());
 
         // 토큰이 남아 있어도 연결 없이 연다.
-        t.dir("C2Kim Notes/octocat/vaults-test");
+        t.dir("Mindleaf/octocat/mindleaf-notes");
         assert_eq!(resolve(&dirs(&t), |_| true), Some(Root { path: folder.clone(), create: false, login: None }));
 
         // 파일 모양: 옛 모양(`github`·`local`)과 나란히 읽힌다.

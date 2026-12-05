@@ -232,7 +232,7 @@ function TreeList(props: Props & DragState) {
       <div className="tree tree--msg" role="alert">
         <strong>노트 폴더를 열지 못했습니다</strong>
         <p>
-          노트 폴더를 읽을 수 없습니다. 문서 폴더의 <code>C2Kim Notes</code>가 있는지, 시스템 설정에서 이 앱의 문서 폴더
+          노트 폴더를 읽을 수 없습니다. 문서 폴더의 <code>Mindleaf</code>가 있는지, 시스템 설정에서 이 앱의 문서 폴더
           접근이 허용돼 있는지 확인한 뒤 다시 여세요.
         </p>
       </div>

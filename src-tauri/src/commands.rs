@@ -152,7 +152,7 @@ pub async fn empty_trash(vault: State<'_, Vault>) -> CommandResult<()> {
     vault::empty_trash(&vault.path()?).map_err(CommandError::from)
 }
 
-/// 노트 폴더의 설정(`.c2kim/settings.json`). 없으면 None. 읽을 수 없으면(JSON 객체가 아님) 실패한다.
+/// 노트 폴더의 설정(`.mindleaf/settings.json`). 없으면 None. 읽을 수 없으면(JSON 객체가 아님) 실패한다.
 #[tauri::command]
 pub async fn read_settings(vault: State<'_, Vault>) -> CommandResult<Option<Map<String, Value>>> {
     settings::read_settings(&vault.path()?).map_err(CommandError::from)
@@ -170,7 +170,7 @@ pub async fn reset_settings(vault: State<'_, Vault>, settings: Map<String, Value
     settings::reset_settings(&vault.path()?, &settings).map_err(CommandError::from)
 }
 
-/// 내 테마들(`.c2kim/themes`, 이름 순). 읽을 수 없는 테마는 값 없이 이름만 온다.
+/// 내 테마들(`.mindleaf/themes`, 이름 순). 읽을 수 없는 테마는 값 없이 이름만 온다.
 #[tauri::command]
 pub async fn list_themes(vault: State<'_, Vault>) -> CommandResult<Vec<settings::ThemeFile>> {
     settings::list_themes(&vault.path()?).map_err(CommandError::from)
@@ -188,7 +188,7 @@ pub async fn delete_theme(vault: State<'_, Vault>, file: String) -> CommandResul
     settings::delete_theme(&vault.path()?, &file).map_err(CommandError::from)
 }
 
-/// `테마 가져오기…`: 파일 고르기 창을 여기서 띄우고, 고른 파일이 테마(JSON 객체)면 `.c2kim/themes`로 복사해 그 이름을 돌려준다.
+/// `테마 가져오기…`: 파일 고르기 창을 여기서 띄우고, 고른 파일이 테마(JSON 객체)면 `.mindleaf/themes`로 복사해 그 이름을 돌려준다.
 /// 고르지 않았으면 None. 경로는 화면과 주고받지 않는다: 화면이 아무 파일이나 노트 폴더(저장소)로 복사시킬 수 없다.
 #[tauri::command]
 pub async fn import_theme(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<Option<String>> {
@@ -212,7 +212,7 @@ pub async fn open_settings_file(app: AppHandle, vault: State<'_, Vault>, setting
     open_path(&app, path)
 }
 
-/// `테마 폴더 열기`: Finder에서 `.c2kim/themes`를 연다(없으면 만든 뒤).
+/// `테마 폴더 열기`: Finder에서 `.mindleaf/themes`를 연다(없으면 만든 뒤).
 #[tauri::command]
 pub async fn open_themes_folder(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<()> {
     let path = settings::ensure_themes_dir(&vault.path()?)?;
@@ -289,7 +289,7 @@ pub fn connection_status(vault: State<'_, Vault>) -> &'static str {
     }
 }
 
-/// 설정 창의 `GitHub` 묶음에 보이는 연결 상태. `folder`는 문서 폴더 기준으로 보인다(`문서/C2Kim Notes/계정/vaults-test`).
+/// 설정 창의 `GitHub` 묶음에 보이는 연결 상태. `folder`는 문서 폴더 기준으로 보인다(`문서/Mindleaf/계정/mindleaf-notes`).
 #[derive(Serialize)]
 pub struct ConnectionInfo {
     login: Option<String>,
@@ -302,7 +302,7 @@ pub fn connection_info(connect: State<'_, Connect>, vault: State<'_, Vault>) -> 
     Ok(ConnectionInfo { folder: shown_folder(&connect.dirs, &root.path), login: root.login })
 }
 
-/// 노트 폴더를 사람이 읽는 모양으로: `C2Kim Notes` 아래면 `문서/C2Kim Notes/…`, 아니면 전체 경로.
+/// 노트 폴더를 사람이 읽는 모양으로: `Mindleaf` 아래면 `문서/Mindleaf/…`, 아니면 전체 경로.
 fn shown_folder(dirs: &Dirs, path: &std::path::Path) -> String {
     match (dirs.notes.file_name(), path.strip_prefix(&dirs.notes)) {
         (Some(notes), Ok(rel)) => {
@@ -314,7 +314,7 @@ fn shown_folder(dirs: &Dirs, path: &std::path::Path) -> String {
     }
 }
 
-/// `GitHub에서 보기`: 연결된 계정의 노트 저장소 페이지(`https://github.com/<계정>/vaults-test`)만 연다.
+/// `GitHub에서 보기`: 연결된 계정의 노트 저장소 페이지(`https://github.com/<계정>/mindleaf-notes`)만 연다.
 #[tauri::command]
 pub fn open_repo_page(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<()> {
     let login = vault.root()?.login.ok_or_else(|| CommandError::other("연결돼 있지 않다"))?;
@@ -653,9 +653,9 @@ mod tests {
 
     #[test]
     fn the_note_folder_is_shown_from_the_documents_folder() {
-        let dirs = Dirs { config: PathBuf::from("/c"), notes: PathBuf::from("/Users/me/Documents/C2Kim Notes") };
-        assert_eq!(shown_folder(&dirs, &dirs.notes.join("octocat/vaults-test")), "문서/C2Kim Notes/octocat/vaults-test");
-        assert_eq!(shown_folder(&dirs, &dirs.local_folder()), "문서/C2Kim Notes/_local");
+        let dirs = Dirs { config: PathBuf::from("/c"), notes: PathBuf::from("/Users/me/Documents/Mindleaf") };
+        assert_eq!(shown_folder(&dirs, &dirs.notes.join("octocat/mindleaf-notes")), "문서/Mindleaf/octocat/mindleaf-notes");
+        assert_eq!(shown_folder(&dirs, &dirs.local_folder()), "문서/Mindleaf/_local");
         assert_eq!(shown_folder(&dirs, std::path::Path::new("/elsewhere/notes")), "/elsewhere/notes");
     }
 }

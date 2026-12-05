@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "C2Kim Notes",
+  "productName": "Mindleaf",
   "version": "0.1.0",
-  "identifier": "com.c2kim.notes",
+  "identifier": "com.mindleaf.notes",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "C2Kim Notes",
+        "title": "Mindleaf",
         "width": 1280,
         "height": 800,
         "minWidth": 480,

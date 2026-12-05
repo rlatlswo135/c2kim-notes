@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 const WELCOME_NAME: &str = "시작하기.md";
 /// 설정 폴더. 숨김 항목이지만 저장소에 없을 때만 통째로 가져온다.
-const SETTINGS_DIR: &str = ".c2kim";
+const SETTINGS_DIR: &str = ".mindleaf";
 
 /// 이번 합치기로 저장소 폴더에 새로 생긴 것. `files`는 저장소 폴더 기준 상대 경로(`/` 구분)로 커밋에 담는다.
 #[derive(Debug, Default)]
@@ -95,7 +95,7 @@ fn is_untouched_welcome(name: &str, path: &Path) -> io::Result<bool> {
  *   번호를 붙인다(`장보기 2.md`). 저장소 폴더의 것은 덮어쓰지 않는다.
  * - `tracked`(저장소 폴더 기준 `/` 경로)는 디스크에 없어도 저장소가 아는 파일이다(`main`에 있지만 작업 폴더에서 지운 것, 인덱스에만 있는 것).
  *   그 이름과 그 위 폴더 이름도 쓰인 이름으로 보고 피한다: 커밋이 그 자리를 바꾸지 않는다.
- * - `.`으로 시작하는 것(휴지통, `.git`)과 링크는 가져오지 않는다. 설정 폴더 `.c2kim`만 저장소에 없을 때 통째로 가져온다.
+ * - `.`으로 시작하는 것(휴지통, `.git`)과 링크는 가져오지 않는다. 설정 폴더 `.mindleaf`만 저장소에 없을 때 통째로 가져온다.
  * - 처음 그대로의 `시작하기.md`는 가져오지 않는다.
  * - 도중에 실패하면 이번에 만든 것을 지우고 오류를 돌려준다(저장소 폴더의 원래 파일은 그대로). 지우기까지 실패하면 `UndoFailed`.
  *   두 폴더가 같으면 아무것도 하지 않는다.
@@ -227,7 +227,7 @@ impl Ctx {
         }
     }
 
-    /// `.c2kim`처럼 통째로 가져오는 폴더: 안의 것(숨김 포함, 링크 제외)을 모두 새로 만든다.
+    /// `.mindleaf`처럼 통째로 가져오는 폴더: 안의 것(숨김 포함, 링크 제외)을 모두 새로 만든다.
     fn copy_all(&mut self, src: &Path, dst: &Path, rel: &str) -> io::Result<()> {
         let mut entries: Vec<_> = fs::read_dir(src)?.collect::<io::Result<_>>()?;
         entries.sort_by_key(|e| e.file_name());
@@ -321,7 +321,7 @@ impl Ctx {
     }
 }
 
-/// 폴더 안의 폴더와 보통 파일을 이름 순으로. 링크와 이름이 글자가 아닌 것은 뺀다. `settings`면 `.c2kim`도 넣는다.
+/// 폴더 안의 폴더와 보통 파일을 이름 순으로. 링크와 이름이 글자가 아닌 것은 뺀다. `settings`면 `.mindleaf`도 넣는다.
 fn visible_entries(dir: &Path, settings: bool) -> io::Result<Vec<(String, PathBuf, Kind)>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(dir)? {
@@ -419,24 +419,24 @@ mod tests {
         let t = TempDir::new();
         t.file("local/.trash/지운 노트.md", b"x");
         t.file("local/.git/config", b"[core]");
-        t.file("local/.c2kim/settings.json", b"{\"theme\":\"dark\"}");
-        t.file("local/.c2kim/themes/종이.json", b"{}");
+        t.file("local/.mindleaf/settings.json", b"{\"theme\":\"dark\"}");
+        t.file("local/.mindleaf/themes/종이.json", b"{}");
         t.file("local/노트.md", b"n");
         t.dir("repo");
         let (local, repo) = (t.path().join("local"), t.path().join("repo"));
 
         let mut files = copy_into(&local, &repo, &[]).unwrap().files;
         files.sort();
-        assert_eq!(files, [".c2kim/settings.json", ".c2kim/themes/종이.json", "노트.md"]);
+        assert_eq!(files, [".mindleaf/settings.json", ".mindleaf/themes/종이.json", "노트.md"]);
         assert!(!repo.join(".trash").exists() && !repo.join(".git").exists());
 
         // 저장소에 설정이 있으면 그쪽을 그대로 쓴다.
         let t2 = TempDir::new();
-        t2.file("local/.c2kim/settings.json", b"{\"theme\":\"dark\"}");
-        t2.file("repo/.c2kim/settings.json", b"{\"theme\":\"light\"}");
+        t2.file("local/.mindleaf/settings.json", b"{\"theme\":\"dark\"}");
+        t2.file("repo/.mindleaf/settings.json", b"{\"theme\":\"light\"}");
         let (local, repo) = (t2.path().join("local"), t2.path().join("repo"));
         assert!(copy_into(&local, &repo, &[]).unwrap().files.is_empty());
-        assert_eq!(read(repo.join(".c2kim/settings.json")), "{\"theme\":\"light\"}");
+        assert_eq!(read(repo.join(".mindleaf/settings.json")), "{\"theme\":\"light\"}");
     }
 
     #[test]

@@ -5,7 +5,7 @@ export type MergeChoice = "cancel" | "separate" | "merge";
 interface Props {
   /** 이 Mac에서 쓰던 노트 수. */
   count: number;
-  /** 쓰던 노트 폴더(`문서/C2Kim Notes/_local` 모양). */
+  /** 쓰던 노트 폴더(`문서/Mindleaf/_local` 모양). */
   folder: string;
   onResult: (choice: MergeChoice) => void;
 }
