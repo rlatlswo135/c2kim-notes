@@ -6,8 +6,8 @@ const GAP = 4;
 const TIP_DELAY_MS = 500;
 
 /**
- * 줄의 전체 이름 표시. `schedule`은 0.5초 뒤 그 줄의 이름(`:scope > .name`)이 실제로 말줄임으로 잘려 있으면
- * (⋯ 버튼 때문에 잘린 것도) 띄운다. `tip`이 있으면 `<NameTip {...tip} />`으로 그린다.
+ * 줄의 전체 이름 표시. `schedule`은 0.5초 뒤 그 줄의 이름(`:scope > .name`)이나 경로(`.res-path`)가 실제로 잘려 있으면
+ * (⋯ 버튼 때문에 잘린 것도, 두 줄에서 자른 것도) 띄운다. `tip`이 있으면 `<NameTip {...tip} />`으로 그린다.
  */
 export function useNameTip() {
   const [tip, setTip] = useState<Props | null>(null);
@@ -17,9 +17,10 @@ export function useNameTip() {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       const name = row.querySelector<HTMLElement>(":scope > .name");
-      // 한 줄 말줄임(가로)이나 두 줄에서 자른 것(세로) 모두.
-      const clipped = name && (name.scrollWidth > name.clientWidth || name.scrollHeight > name.clientHeight);
-      if (!clipped || !row.isConnected) return;
+      // 이름이나 경로(검색 결과의 `.res-path`)가 한 줄 말줄임(가로)이나 두 줄에서 자른 것(세로)으로 잘렸으면.
+      const parts = [...row.querySelectorAll<HTMLElement>(":scope > .name, :scope > .res-path")];
+      const clipped = parts.some((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight);
+      if (!name || !clipped || !row.isConnected) return;
       setTip({ text, row: row.getBoundingClientRect(), nameLeft: name.getBoundingClientRect().left });
     }, TIP_DELAY_MS);
   }, []);

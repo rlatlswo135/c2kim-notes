@@ -198,19 +198,20 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
   );
 
   /**
-   * 노트를 연다. 읽지 못하면 지금 노트와 선택을 그대로 두고 토스트로 알린다. 열었으면 true.
-   * 이미 열린 노트면 다시 읽지 않고 false(갈 줄·포커스는 부른 쪽이 열린 편집기에 맡긴다).
+   * 노트를 연다. 읽지 못하면 지금 노트와 선택을 그대로 두고 토스트로 알린다.
+   * 열었으면 `opened`, 이미 열린 노트라 다시 읽지 않았으면 `current`(갈 줄·포커스는 부른 쪽이 열린 편집기에 맡긴다),
+   * 열지 못했거나 그만두었으면 null.
    */
   const requestOpen = useCallback(
-    async (node: TreeNode, options: OpenOptions = {}) => {
+    async (node: TreeNode, options: OpenOptions = {}): Promise<"opened" | "current" | null> => {
       if (node.path === saver.path) {
         // 열린 노트를 다시 고르면 기다리던 다른 전환은 취소한다.
         ++navigation.current;
         onOpenedRef.current(node);
-        return false;
+        return "current";
       }
       const turn = await leaveCurrent();
-      if (turn === null) return false;
+      if (turn === null) return null;
       let target = node;
       let file: NoteFile;
       for (;;) {
@@ -218,20 +219,20 @@ export function useNoteSession(onOpened: (node: TreeNode) => void) {
           file = await store.readNote(target.path);
           break;
         } catch {
-          if (turn !== navigation.current) return false;
+          if (turn !== navigation.current) return null;
           // 읽는 사이 이 노트(또는 든 폴더)의 이름이 바뀌거나 옮겨져 옛 경로를 읽지 못했으면, 바꾸기가 끝난 뒤 새 경로로 다시 읽는다.
           const pending = pendingChange.current;
           if (pending && remapPath(target.path, pending.entry, pending.entry) !== null) await pending.done;
           const moved = relocated(turn, node);
-          if (turn !== navigation.current || !moved) return false;
+          if (turn !== navigation.current || !moved) return null;
           if (moved.path === target.path) {
             showToast("open");
-            return false;
+            return null;
           }
           target = moved;
         }
       }
-      return switchTo(turn, target, file, options.focus ?? false, options.goto);
+      return (await switchTo(turn, target, file, options.focus ?? false, options.goto)) ? "opened" : null;
     },
     [saver, leaveCurrent, switchTo, showToast, relocated],
   );

@@ -4,14 +4,20 @@ import { findAll } from "../store/search";
 
 const hit = Decoration.mark({ class: "cm-queryHit" });
 
-/** 보이는 곳의 일치한 말. 검색창과 같은 규칙(`store/search.ts`)으로 찾는다. */
+/**
+ * 보이는 곳의 일치한 말. 검색창과 같은 규칙(`store/search.ts`)으로 찾는다.
+ * 줄 안의 원문 일부가 숨겨지면(긴 링크 주소 등) 보이는 범위 둘이 같은 줄을 가리킬 수 있다: 줄마다 한 번만 본다.
+ */
 function hits(view: EditorView, needle: string): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
+  let lastLine = 0;
   for (const { from, to } of view.visibleRanges) {
     for (let pos = from; pos <= to; ) {
       const line = view.state.doc.lineAt(pos);
-      for (const m of findAll(line.text, needle)) builder.add(line.from + m.from, line.from + m.to, hit);
       pos = line.to + 1;
+      if (line.number <= lastLine) continue;
+      lastLine = line.number;
+      for (const m of findAll(line.text, needle)) builder.add(line.from + m.from, line.from + m.to, hit);
     }
   }
   return builder.finish();

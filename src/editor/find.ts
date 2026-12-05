@@ -2,11 +2,16 @@ import { StateEffect, StateField, type EditorState, type Text } from "@codemirro
 import { Decoration, EditorView } from "@codemirror/view";
 import { findAll } from "../store/search";
 
-/** 노트 안 찾기의 상태: 찾을 말(searchNeedle의 결과), 문서 전체의 일치, 지금 것(없으면 -1). 막대가 닫혀 있으면 null. */
+/**
+ * 노트 안 찾기의 상태: 찾을 말(searchNeedle의 결과), 문서 전체의 일치, 지금 것(없으면 -1), 지금 것을 정한 기준 자리.
+ * 막대가 닫혀 있으면 null.
+ */
 export interface FindState {
   needle: string;
   matches: { from: number; to: number }[];
   current: number;
+  /** 지금 것이 없을 때 일치가 새로 생기면 이 자리에서 아래로 처음 만나는 것이 지금 것이다(막대를 열 때 커서가 있던 자리). */
+  origin: number;
 }
 
 /** 찾을 말을 바꾼다. 지금 것은 `origin`(커서가 있던 자리)에서 아래로 처음 만나는 일치, 없으면 문서의 첫 일치. */
@@ -43,17 +48,19 @@ export const findField = StateField.define<FindState | null>({
       if (e.is(closeFind)) return null;
       if (e.is(setFind)) {
         const matches = matchesIn(tr.state.doc, e.value.needle);
-        find = { needle: e.value.needle, matches, current: firstFrom(matches, e.value.origin) };
+        find = { needle: e.value.needle, matches, current: firstFrom(matches, e.value.origin), origin: e.value.origin };
       } else if (e.is(stepFind) && find && find.matches.length > 0) {
         const n = find.matches.length;
         find = { ...find, current: (find.current + e.value + n) % n };
       }
     }
     if (find && tr.docChanged) {
-      // 본문을 고치면 일치를 다시 모은다. 지금 것은 고친 뒤의 자리에서 아래로 처음 만나는 일치다.
-      const at = find.current < 0 ? 0 : tr.changes.mapPos(find.matches[find.current].from, -1);
+      // 본문을 고치면 일치를 다시 모은다. 지금 것은 (고친 뒤의) 앞의 지금 것 자리에서 아래로 처음 만나는 일치다.
+      // 앞에 지금 것이 없었으면(일치가 없었으면) 기준 자리에서 찾는다: 일치가 새로 생겨도 지금 것이 정해진다.
+      const origin = tr.changes.mapPos(find.origin, -1);
+      const at = find.current < 0 ? origin : tr.changes.mapPos(find.matches[find.current].from, -1);
       const matches = matchesIn(tr.state.doc, find.needle);
-      find = { ...find, matches, current: find.current < 0 ? -1 : firstFrom(matches, at) };
+      find = { ...find, matches, current: firstFrom(matches, at), origin };
     }
     return find;
   },

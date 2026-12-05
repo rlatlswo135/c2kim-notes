@@ -22,7 +22,7 @@ import { ThemePane } from "./components/settings/ThemePane";
 import { useSettings } from "./settings/useSettings";
 import { hasAppMenu, hasModKey, shortcutLabel } from "./platform";
 import { useNoteSearch, type SearchView } from "./search/useNoteSearch";
-import { useNoteSession } from "./session/useNoteSession";
+import { useNoteSession, type OpenOptions } from "./session/useNoteSession";
 import type { FolderChange } from "./Root";
 import { errorKind, store, type TreeNode } from "./store";
 import { baseName, noteStem, parentDir, remapPath } from "./store/rules";
@@ -52,6 +52,9 @@ function saveSideWidth(width: number) {
     // 기억하지 못해도 지금 너비는 그대로 쓴다.
   }
 }
+
+/** 목록과 목차 칸을 넓혀도 편집 영역에 남기는 너비(px). 좁은 창의 경계(768px)에서 두 칸이 최소일 때도 남는다. */
+const PAGE_MIN = 320;
 
 /** 목차 칸의 너비(px): 기본 224, 최소 176, 최대 480이고 창 너비의 절반을 넘지 않는다(목록과 같은 규칙). */
 const TOC_WIDTH = { default: 224, min: 176, max: 480 };
@@ -102,17 +105,20 @@ export default function App({ folderChange, onFolderChanged }: Props) {
   const toggleSide = useCallback(() => setSideOpen((open) => !open), []);
   const [sideWidth, setSideWidth] = useState(loadSideWidth);
   const windowWidth = useWindowWidth();
-  const sideMax = Math.min(SIDE_WIDTH.max, Math.floor(windowWidth / 2));
+  // 창 너비로 다시 그려질 때마다 다시 본다(useWindowWidth). 좁은 창에서는 목차 칸이 없다.
+  const narrow = narrowWindow.matches;
+  const [tocOpen, setTocOpen] = useState(() => loadToc().open);
+  const [tocWidth, setTocWidth] = useState(() => loadToc().width);
+  const tocShown = tocOpen && !narrow;
+  // 두 칸을 함께 넓혀도 편집 영역에 PAGE_MIN이 남는다: 목록은 목차의 최소 너비를 남기고, 목차는 지금 목록 너비를 뺀 나머지까지.
+  // 기억한 너비는 그대로 두고 보이는 너비만 줄이므로 창을 다시 넓히면 돌아온다.
+  const sideMax = Math.min(SIDE_WIDTH.max, Math.floor(windowWidth / 2), windowWidth - PAGE_MIN - (tocShown ? TOC_WIDTH.min : 0));
   const sideWidthNow = Math.min(sideMax, Math.max(SIDE_WIDTH.min, sideWidth));
   const changeSideWidth = useCallback((width: number) => {
     setSideWidth(width);
     saveSideWidth(width);
   }, []);
-  // 창 너비로 다시 그려질 때마다 다시 본다(useWindowWidth). 좁은 창에서는 목차 칸이 없다.
-  const narrow = narrowWindow.matches;
-  const [tocOpen, setTocOpen] = useState(() => loadToc().open);
-  const [tocWidth, setTocWidth] = useState(() => loadToc().width);
-  const tocMax = Math.min(TOC_WIDTH.max, Math.floor(windowWidth / 2));
+  const tocMax = Math.min(TOC_WIDTH.max, Math.floor(windowWidth / 2), windowWidth - PAGE_MIN - (sideOpen ? sideWidthNow : 0));
   const tocWidthNow = Math.min(tocMax, Math.max(TOC_WIDTH.min, tocWidth));
   const changeTocWidth = useCallback((width: number) => {
     setTocWidth(width);
@@ -126,7 +132,6 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       return !open;
     });
   }, []);
-  const tocShown = tocOpen && !narrow;
 
   const [tree, setTree] = useState<TreeLoad>({ status: "loading" });
   /** 목록 위 검색창. 검색어가 있는 동안 목록 자리에 결과가 보인다. */
@@ -161,7 +166,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     while (noteWork.current.size > 0) await Promise.allSettled([...noteWork.current]);
   }, []);
   /** 처리하는 동안 고른 노트. 처리가 끝나면(경로가 바뀌었으면 바뀐 경로로) 연다. */
-  const deferredOpen = useRef<TreeNode | null>(null);
+  const deferredOpen = useRef<{ node: TreeNode; options?: OpenOptions; onOpened?: () => void } | null>(null);
   /** 목록 다시 읽기의 차례. 늦게 끝난 앞의 조회가 새 목록을 덮지 않게 마지막 조회만 반영한다. */
   const reloadSeq = useRef(0);
   /** 휴지통의 항목. 노트 목록과 따로 읽는다: 휴지통을 읽지 못해도 노트 목록은 그대로다. */
@@ -223,6 +228,27 @@ export default function App({ folderChange, onFolderChanged }: Props) {
   }, [settleNotes, look.flush, look.stay, flush, showToast]);
   /** 열린 노트의 편집기. 열린 노트가 없으면 null. */
   const editor = useRef<EditorHandle | null>(null);
+
+  /**
+   * 노트를 연다(목록·검색 결과가 같은 길을 쓴다). 이미 열린 노트면 다시 읽지 않고 열린 편집기에서 갈 줄로 가거나 포커스만 준다.
+   * 열었거나 이미 열려 있었으면 true, 열지 못했거나 그만두었으면 false.
+   */
+  const openNote = useCallback(
+    async (node: TreeNode, options: OpenOptions = {}) => {
+      const result = await requestOpen(node, options);
+      if (result === "current") {
+        if (options.goto) editor.current?.goToLine(options.goto);
+        else if (options.focus) editor.current?.focus();
+      }
+      return result !== null;
+    },
+    [requestOpen],
+  );
+
+  /** 좁은 창에서 목록이 보이고 있으면 접어 편집 영역을 보인다(그다음 편집기에 포커스를 줄 수 있다). */
+  const showPage = useCallback(() => {
+    if (narrowWindow.matches) flushSync(() => setSideOpen(false));
+  }, []);
   /** 열린 노트의 목차. 편집기가 쓰고 목차 칸이 읽는다. */
   const [outline] = useState(createOutlineStore);
   const settingsButton = useRef<HTMLButtonElement>(null);
@@ -298,14 +324,17 @@ export default function App({ folderChange, onFolderChanged }: Props) {
   const endBusy = useCallback(
     (change?: { from: string; to: string }) => {
       busy.current = false;
-      const node = deferredOpen.current;
+      const deferred = deferredOpen.current;
       deferredOpen.current = null;
-      if (!node) return;
+      if (!deferred) return;
+      const { node, options, onOpened } = deferred;
       const path = (change && remapPath(node.path, change.from, change.to)) ?? node.path;
       const fileName = baseName(path);
-      void requestOpen(path === node.path ? node : { kind: "note", name: noteStem(fileName) ?? fileName, path });
+      void openNote(path === node.path ? node : { kind: "note", name: noteStem(fileName) ?? fileName, path }, options).then(
+        (opened) => opened && onOpened?.(),
+      );
     },
-    [requestOpen],
+    [openNote],
   );
 
   /** `dir`과 그 위 폴더를 모두 펼친다. */
@@ -563,22 +592,19 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       const node: TreeNode = { kind: "note", name: target.name, path: target.path };
       // 커서는 그 결과를 찾은 검색어 앞에 둔다(그 뒤 고쳐 입력 중인 글자가 아니다).
       const needle = view?.status === "ready" ? view.needle : searchNeedle(search.query);
-      const goto = target.line && { line: target.line.line, needle };
-      if (target.line && view) setLastOpened({ view, path: target.path, line: target.line.line });
+      const options: OpenOptions = { focus: true, goto: target.line && { line: target.line.line, needle } };
+      // 마지막에 연 줄 표시는 실제로 연 뒤에만 남긴다(읽기 실패·확인 창에서 그만두면 그대로).
+      const onOpened = () => {
+        if (target.line && view) setLastOpened({ view, path: target.path, line: target.line.line });
+      };
       if (busy.current) {
-        // 목록에서 고를 때처럼 이름 바꾸기·이동이 끝난 뒤 연다(갈 줄 없이).
-        deferredOpen.current = node;
+        // 목록에서 고를 때처럼 이름 바꾸기·이동이 끝난 뒤 (바뀐 경로로) 연다. 갈 줄과 포커스도 그때 한다.
+        deferredOpen.current = { node, options, onOpened };
         return;
       }
-      if (doc?.node.path === target.path) {
-        void requestOpen(node);
-        if (goto) editor.current?.goToLine(goto);
-        else editor.current?.focus();
-        return;
-      }
-      void requestOpen(node, { focus: true, goto: goto || undefined });
+      void openNote(node, options).then((opened) => opened && onOpened());
     },
-    [requestOpen, doc, search.query, search.view],
+    [openNote, search.query, search.view],
   );
 
   /** 검색창의 Enter: 기다리지 않고 지금 검색어로 찾아 맨 위 결과를 연다. */
@@ -607,7 +633,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       } else if (busy.current) {
         // 이름 바꾸기·이동을 처리하는 동안 고른 노트는 끝난 뒤 바뀐 경로로 연다(목록이 아직 옛 경로를 보일 수 있다).
         // 그 전에 폴더를 고르거나 선택을 풀거나 새 노트를 만들면 이 보류는 취소된다.
-        deferredOpen.current = node;
+        deferredOpen.current = { node };
       } else {
         void requestOpen(node);
       }
@@ -652,7 +678,10 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       } else if (!shift && (key === "f" || e.code === "KeyF")) {
         // 노트가 열려 있지 않으면 아무 일도 하지 않는다(브라우저의 찾기 창도 뜨지 않는다).
         e.preventDefault();
-        editor.current?.openFind();
+        if (editor.current) {
+          showPage();
+          editor.current.openFind();
+        }
       } else if ((!shift && (key === "p" || e.code === "KeyP")) || (shift && (key === "f" || e.code === "KeyF"))) {
         e.preventDefault();
         focusSearch();
@@ -660,7 +689,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleSide, toggleToc, createNote, focusSearch, confirmOpen, settingsOpen, toggleSettings]);
+  }, [toggleSide, toggleToc, createNote, focusSearch, showPage, confirmOpen, settingsOpen, toggleSettings]);
 
   return (
     <div
@@ -695,12 +724,16 @@ export default function App({ folderChange, onFolderChanged }: Props) {
             inputRef={searchInput}
             waiting={search.waiting}
             // 검색은 저장된 내용을 본다: 검색창으로 갈 때 먼저 저장한다.
-            onFocus={() => void flush()}
+            onFocus={() => search.waitForSave(flush())}
             onEnter={() => void openTopResult()}
             onDown={() => searchResults.current?.focusFirst()}
             onLeave={() => {
-              if (editor.current) editor.current.focus();
-              else searchInput.current?.blur();
+              if (!editor.current) {
+                searchInput.current?.blur();
+                return;
+              }
+              showPage();
+              editor.current.focus();
             }}
           />
         </div>
@@ -728,8 +761,9 @@ export default function App({ folderChange, onFolderChanged }: Props) {
           onRestore={(node, dir) => void restoreEntry(node, dir)}
           onPurge={(node) => purgeTrash({ node })}
           onEmptyTrash={(count) => purgeTrash({ count })}
+          // 첫 결과가 올 때까지는 목록을 그대로 둔다(design.md 화면 1: 앞의 내용이 그대로 보인다).
           results={
-            search.active ? (
+            search.active && search.view ? (
               <SearchResults
                 ref={searchResults}
                 view={search.view}

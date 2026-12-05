@@ -56,6 +56,8 @@
 /* 찾기 막대의 일치: 모두 옅게, 지금 것은 반전 색 */
 .page .cm-editor .cm-searchMatch { border-radius: var(--radius-sm); background: var(--color-hit); }
 .page .cm-editor .cm-searchMatch-selected { background: var(--color-hit-now-bg); color: var(--color-hit-now-text); }
+/* 인라인 코드 안의 일치: 코드 바탕이 표시를 덮지 않게 비우고 글자색은 표시를 따른다(지금 것의 반전 색이 읽히게) */
+.page .cm-editor .cm-queryHit .cm-inline-code, .page .cm-editor .cm-searchMatch .cm-inline-code { background: none; color: inherit; }
 
 /* 찾기 막대: 편집 영역 맨 위의 띠(틀 바탕, 아래 1px 선). 스크롤해도 위에 붙어 있고 글을 덮지 않고 밀어 낸다.
    안쪽은 글 기둥(.cm-content)과 같은 폭·여백이라 입력 칸의 왼쪽 끝과 닫기의 오른쪽 끝이 글의 양 끝에 맞는다 */

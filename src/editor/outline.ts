@@ -1,6 +1,6 @@
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 
 /** 목차의 한 항목: `#`~`######` 헤딩. `from`은 그 헤딩 줄의 맨 앞이다. */
 export interface Heading {
@@ -44,15 +44,20 @@ export function createOutlineStore(): OutlineStore {
   };
 }
 
-/** 문서 전체의 구문 트리를 기다리는 시간. 넘기면 지금까지의 트리로 모으고, 나머지는 파싱이 끝날 때 다시 모은다. */
-const PARSE_BUDGET_MS = 100;
+/** 한 번에 문서 끝까지 파싱하는 데 쓰는 시간. 넘기면 지금까지의 트리로 모으고 나머지는 조각으로 나눠 이어 파싱한다. */
+const PARSE_BUDGET_MS = 50;
+/** 남은 파싱을 이어 할 때 한 조각의 시간과 조각 사이의 쉼. 그사이 입력을 받는다. */
+const PARSE_STEP_MS = 20;
+const PARSE_PAUSE_MS = 10;
 
 /**
  * 문서 전체의 `#` 헤딩. 구문 트리로 알아보므로 코드 블록 안의 `#` 줄과 밑줄로 만든 헤딩(`===`, `---`)은 들지 않는다.
- * 편집기의 트리는 보이는 곳 근처까지만 만들어져 있을 수 있어 끝까지 파싱한 트리를 쓴다.
+ * 편집기의 트리는 보이는 곳 근처까지만 만들어져 있을 수 있어(CodeMirror는 보이는 곳 뒤 일부까지만 파싱하고 멈출 수 있다)
+ * 끝까지 파싱한 트리를 쓴다. `budget` 안에 끝나지 않으면 지금까지의 트리로 모으고 `complete`가 false다.
  */
-export function readHeadings(state: EditorState): Heading[] {
-  const tree = ensureSyntaxTree(state, state.doc.length, PARSE_BUDGET_MS) ?? syntaxTree(state);
+export function readHeadings(state: EditorState, budget = PARSE_BUDGET_MS): { headings: Heading[]; complete: boolean } {
+  const full = ensureSyntaxTree(state, state.doc.length, budget);
+  const tree = full ?? syntaxTree(state);
   const headings: Heading[] = [];
   tree.iterate({
     enter(node) {
@@ -70,7 +75,7 @@ export function readHeadings(state: EditorState): Heading[] {
       return false;
     },
   });
-  return headings;
+  return { headings, complete: full !== null };
 }
 
 /** 커서(`head`)가 속한 헤딩: 커서 위쪽에서 가장 가까운 헤딩(그 줄 포함)의 차례. 첫 헤딩보다 위면 -1. */
@@ -84,20 +89,41 @@ function sameHeadings(a: Heading[], b: Heading[]): boolean {
   return a.length === b.length && a.every((h, i) => h.level === b[i].level && h.text === b[i].text && h.from === b[i].from);
 }
 
-/** 본문·커서·구문 트리가 바뀔 때 목차를 다시 모아 `store`에 쓴다. 바뀐 것이 없으면 쓰지 않는다. */
+/** 목차(헤딩·지금 위치)를 `store`에 쓴다. 바뀐 것이 없으면 쓰지 않는다. */
+function write(store: OutlineStore, state: EditorState, next: Heading[]) {
+  const prev = store.get();
+  const list = prev && sameHeadings(prev.headings, next) ? prev.headings : next;
+  const now = nowIndex(list, state.selection.main.head);
+  if (!prev || list !== prev.headings || now !== prev.now) store.set({ headings: list, now });
+}
+
+/** 열 때와 본문·커서·구문 트리가 바뀔 때 목차를 다시 모아 `store`에 쓴다. */
 export function outlineReporter(store: OutlineStore) {
-  const report = (state: EditorState, headings?: Heading[]) => {
-    const prev = store.get();
-    const next = headings ?? readHeadings(state);
-    const list = prev && sameHeadings(prev.headings, next) ? prev.headings : next;
-    const now = nowIndex(list, state.selection.main.head);
-    if (!prev || list !== prev.headings || now !== prev.now) store.set({ headings: list, now });
-  };
-  return [
-    EditorView.updateListener.of((update) => {
-      const reparsed = syntaxTree(update.state) !== syntaxTree(update.startState);
-      if (update.docChanged || reparsed) report(update.state);
-      else if (update.selectionSet) report(update.state, store.get()?.headings);
-    }),
-  ];
+  return ViewPlugin.fromClass(
+    class {
+      /** 문서 끝까지 파싱하지 못했을 때 이어 파싱하는 타이머. */
+      timer: ReturnType<typeof setTimeout> | undefined;
+
+      constructor(readonly view: EditorView) {
+        this.collect(view.state);
+      }
+
+      update(update: ViewUpdate) {
+        if (update.docChanged || syntaxTree(update.state) !== syntaxTree(update.startState)) this.collect(update.state);
+        else if (update.selectionSet) write(store, update.state, store.get()?.headings ?? []);
+      }
+
+      collect(state: EditorState, budget?: number) {
+        const { headings, complete } = readHeadings(state, budget);
+        write(store, state, headings);
+        clearTimeout(this.timer);
+        // 남은 파싱은 입력을 막지 않게 조각으로 이어 한다. 매번 그때의 최신 문서로 하므로 이전 편집본의 결과는 남지 않는다.
+        if (!complete) this.timer = setTimeout(() => this.collect(this.view.state, PARSE_STEP_MS), PARSE_PAUSE_MS);
+      }
+
+      destroy() {
+        clearTimeout(this.timer);
+      }
+    },
+  );
 }

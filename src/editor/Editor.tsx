@@ -8,7 +8,7 @@ import { findAll, searchNeedle } from "../store/search";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
-import { nowIndex, outlineReporter, readHeadings, type OutlineStore } from "./outline";
+import { outlineReporter, type OutlineStore } from "./outline";
 import { queryHighlight } from "./queryHighlight";
 
 /** 줄로 가기: `line`(1부터) 안에서 `needle`(searchNeedle의 결과)이 처음 든 자리, 없으면 그 줄의 맨 앞. */
@@ -100,8 +100,6 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
       }),
     });
     viewRef.current = view;
-    const headings = readHeadings(view.state);
-    outline.set({ headings, now: nowIndex(headings, view.state.selection.main.head) });
     handleRef.current = {
       focus: () => view.focus(),
       goToLine: (target) => goToLine(view, target),

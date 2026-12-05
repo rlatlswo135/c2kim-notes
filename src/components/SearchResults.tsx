@@ -17,8 +17,7 @@ export interface SearchResultsHandle {
 }
 
 interface Props {
-  /** 아직 첫 결과를 기다리는 중이면 null(빈 자리). */
-  view: SearchView | null;
+  view: SearchView;
   openNote: string | null;
   /** 누르거나 Enter로 연 `본문`의 줄. 그 줄에 선택 바탕이 남는다. */
   lastOpened: { path: string; line: number } | null;
@@ -48,7 +47,6 @@ export const SearchResults = forwardRef<SearchResultsHandle, Props>(function Sea
 
   useImperativeHandle(ref, () => ({ focusFirst: () => options()[0]?.focus() }), []);
 
-  if (!view) return <div className="results" aria-busy="true" />;
   if (view.status === "error") {
     return (
       <div className="results">

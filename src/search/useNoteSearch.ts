@@ -11,8 +11,9 @@ const WAIT_MS = 500;
 export type SearchView = { status: "ready"; result: SearchResult; needle: string } | { status: "error" };
 
 /**
- * 목록 위 검색창의 검색어와 결과. 입력을 멈춘 지 0.2초 뒤에 찾고, 새 결과가 오기 전까지는 앞의 결과가 보인다.
- * 검색어가 있는 동안 목록이 바뀌면(`tree`가 바뀌면) 바로 다시 찾는다. 노트를 저장할 때는 다시 찾지 않는다.
+ * 목록 위 검색창의 검색어와 결과. 입력을 멈춘 지 0.2초 뒤에 찾고, 새 결과가 오기 전까지는 앞의 결과가 보인다
+ * (보이기만 한다: 검색어를 바꾸면 진행 중인 찾기와 그 Enter는 무효다). 검색어가 있는 동안 목록이 바뀌면(`tree`가 바뀌면)
+ * 바로 다시 찾는다. 노트를 저장할 때는 다시 찾지 않는다.
  */
 export function useNoteSearch(tree: unknown) {
   const [query, setQueryState] = useState("");
@@ -24,6 +25,8 @@ export function useNoteSearch(tree: unknown) {
   const debounce = useRef<ReturnType<typeof setTimeout>>(undefined);
   const queryRef = useRef(query);
   queryRef.current = query;
+  /** 검색창으로 갈 때 시작한 저장. 찾기는 이것이 끝난 뒤에 저장된 내용을 본다. */
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
 
   const run = useCallback(async (q: string): Promise<SearchView | null> => {
     clearTimeout(debounce.current);
@@ -33,6 +36,8 @@ export function useNoteSearch(tree: unknown) {
     }, WAIT_MS);
     let next: SearchView;
     try {
+      await saving.current.catch(() => {});
+      if (id !== seq.current) return null;
       next = { status: "ready", result: await store.search(q), needle: searchNeedle(q) };
     } catch {
       next = { status: "error" };
@@ -46,12 +51,13 @@ export function useNoteSearch(tree: unknown) {
   }, []);
 
   useEffect(() => {
+    // 검색어가 바뀌면 진행 중인 찾기(Enter로 시작한 것 포함)의 답은 버린다. 보이는 결과는 새 결과가 올 때까지 둔다.
+    ++seq.current;
+    setWaiting(false);
     if (!needle) {
-      // 비우면(공백만 남아도) 찾지 않고 목록으로 돌아온다. 진행 중인 찾기의 답은 버린다.
-      ++seq.current;
+      // 비우면(공백만 남아도) 찾지 않고 목록으로 돌아온다.
       clearTimeout(debounce.current);
       setView(null);
-      setWaiting(false);
       return;
     }
     debounce.current = setTimeout(() => void run(queryRef.current), DEBOUNCE_MS);
@@ -69,6 +75,10 @@ export function useNoteSearch(tree: unknown) {
     query,
     setQuery: setQueryState,
     clear: useCallback(() => setQueryState(""), []),
+    /** 검색창으로 갈 때 시작한 저장(`work`)이 끝난 뒤에 찾는다. 실패해도 찾는다(저장된 내용을 본다). */
+    waitForSave: useCallback((work: Promise<unknown>) => {
+      saving.current = work;
+    }, []),
     /** 검색어가 있다(목록 대신 결과 자리를 보인다). */
     active: needle !== "",
     view: needle ? view : null,
