@@ -14,6 +14,25 @@ export interface NoteFile {
   format: FileFormat;
 }
 
+/** 목록 위 검색창의 결과. Rust `search::SearchResult`와 같은 모양이다. */
+export interface SearchResult {
+  /** 이름에 검색어가 든 노트. 이름이 검색어로 시작하는 것이 먼저, 그다음 이름 순(같으면 경로 순). */
+  names: { name: string; path: string }[];
+  /** 본문에 검색어가 든 노트(이름 순)와 일치한 줄(위에서 아래로, 노트마다 5줄까지). */
+  bodies: BodyHit[];
+  /** 어느 묶음이든 노트가 50개를 넘어 잘렸다. */
+  truncated: boolean;
+}
+
+export interface BodyHit {
+  name: string;
+  path: string;
+  /** `line`은 1부터 센 줄 번호다. 편집기가 받는 본문(BOM 없이, 줄 끝 LF)의 줄이다. */
+  lines: { line: number; text: string }[];
+  /** 보이지 않은 나머지 일치한 줄 수. */
+  more: number;
+}
+
 /** `exists`: 같은 이름이 이미 있다. `invalid`: 쓸 수 없는 이름·경로. 그 밖은 `other`. Rust `commands::CommandError`와 같다. */
 export type StoreErrorKind = "exists" | "invalid" | "other";
 
@@ -54,4 +73,6 @@ export interface NoteStore {
   purge(name: string): Promise<void>;
   /** 휴지통 안을 모두(보이지 않는 파일까지) 영구 삭제한다. */
   emptyTrash(): Promise<void>;
+  /** 목록에 보이는 노트의 이름과 본문에서 검색어를 찾는다(규칙은 `search.ts`). 검색어가 비면 빈 결과. */
+  search(query: string): Promise<SearchResult>;
 }

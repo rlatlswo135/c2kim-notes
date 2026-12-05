@@ -14,6 +14,7 @@ import {
   TRASH_DIR,
   trashFileName,
 } from "./rules";
+import { searchNotes, treeNotes } from "./search";
 import { SEED_DIRS, SEED_FILES } from "./seed";
 import { StoreError, type NoteStore, type TreeNode } from "./types";
 
@@ -205,6 +206,13 @@ export function createMemoryStore({ failSave = false } = {}): MemoryStore {
       // 보이지 않는 파일까지 지우고 휴지통 폴더는 남긴다.
       for (const d of [...dirs]) if (d.startsWith(`${TRASH_DIR}/`)) dirs.delete(d);
       for (const f of [...files.keys()]) if (f.startsWith(`${TRASH_DIR}/`)) files.delete(f);
+    },
+    async search(query) {
+      // 실제 앱처럼 목록에 보이는 노트만, 저장된 내용으로 찾는다.
+      return searchNotes(
+        treeNotes(childrenOf("")).map((n) => ({ ...n, content: files.get(n.path) ?? null })),
+        query,
+      );
     },
   };
 }

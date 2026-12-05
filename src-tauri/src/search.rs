@@ -54,7 +54,7 @@ pub fn search_notes(root: &Path, query: &str) -> io::Result<SearchResult> {
     let mut notes = Vec::new();
     collect_notes(crate::vault::list_tree(root)?, &mut notes);
     // 폴더와 상관없이 노트 이름 순, 이름이 같으면 경로 순.
-    notes.sort_by_cached_key(|(name, path)| (sort_key(name).0, path.clone()));
+    notes.sort_by_cached_key(|(name, path)| (sort_key(name), path.clone()));
 
     let mut result = SearchResult::default();
     let mut names: Vec<(bool, NameHit)> = notes

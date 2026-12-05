@@ -1,5 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
-import { StoreError, type FileFormat, type NoteFile, type NoteStore, type StoreErrorKind, type TreeNode } from "./types";
+import {
+  StoreError,
+  type FileFormat,
+  type NoteFile,
+  type NoteStore,
+  type SearchResult,
+  type StoreErrorKind,
+  type TreeNode,
+} from "./types";
 
 /** Rust 명령의 오류(`{kind, message}`)를 `StoreError`로 바꿔 던진다. */
 export async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -25,4 +33,5 @@ export const tauriStore: NoteStore = {
   restore: (name, dir) => call<string>("restore_entry", { name, dir }),
   purge: (name) => call<void>("purge_entry", { name }),
   emptyTrash: () => call<void>("empty_trash"),
+  search: (query) => call<SearchResult>("search_notes", { query }),
 };
