@@ -10,6 +10,8 @@ interface Props {
   scene: SceneName;
   /** 저장소를 준비하는 중: 저장소 장면의 점이 계속 건너간다. */
   busy: boolean;
+  /** 연결에 실패했다: 저장소 장면이 들어오거나 점이 건너가지 않고 다 펼쳐진 모습으로 멈춰 있다. */
+  still: boolean;
   /** 옮겨 적을 코드. 있으면 장면 대신 무대 가운데에 크게 놓이고, 누르면 `onCopy`. */
   code?: string;
   onCopy: (code: string) => void;
@@ -18,9 +20,10 @@ interface Props {
 /**
  * 첫 실행 안내의 무대(design.md): 장마다 장면 하나와 오른쪽 위의 가지. 장식이라 읽히지 않고 포커스가 가는 요소가 없다.
  * 장면은 이름을 `key`로 둬서 같은 장면이 이어지면 다시 만들어지지 않는다(들어오는 움직임이 되풀이되지 않는다).
+ * 멈춘 장면은 따로 만든다: 같은 요소에서 멈춤을 풀면 들어오는 움직임이 처음부터 다시 돈다.
  * 가지의 새 잎은 앞으로 넘겨 온 장에서만 펴진다. `뒤로`면 잎이 움직임 없이 한 장 준다.
  */
-export function OnboardingStage({ at, scene, busy, code, onCopy }: Props) {
+export function OnboardingStage({ at, scene, busy, still, code, onCopy }: Props) {
   // 직전 장과 비교해 앞으로 왔는지 기억한다. 같은 장 안에서 다시 그려져도 값이 그대로라 잎의 움직임이 처음부터 되풀이되지 않는다.
   const [shown, setShown] = useState({ at, grew: true });
   if (shown.at !== at) setShown({ at, grew: at > shown.at });
@@ -35,7 +38,7 @@ export function OnboardingStage({ at, scene, busy, code, onCopy }: Props) {
           </p>
         </div>
       ) : (
-        <div className="ob-scene" key={scene}>
+        <div className={still ? "ob-scene is-still" : "ob-scene"} key={still ? `${scene}/still` : scene}>
           {scene === "note" && <NoteScene />}
           {scene === "repo" && <RepoScene busy={busy} />}
           {scene === "themes" && <ThemesScene />}

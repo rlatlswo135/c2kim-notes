@@ -110,6 +110,8 @@
 @keyframes ob-flow { from { opacity: 1; translate: 0 0; } 80% { opacity: 1; } to { opacity: 0; translate: 64px 0; } }
 /* 저장소를 준비하는 동안에는 점이 계속 건너간다 */
 .ob-flow.is-busy circle { animation: ob-flow 1400ms linear infinite; animation-delay: calc(var(--i, 0) * 460ms); }
+/* 연결에 실패하면 장면은 다 펼쳐진 채 멈추고 점은 보이지 않는다(보관되는 모습을 보이지 않는다) */
+.ob-scene.is-still .ob-in, .ob-scene.is-still .ob-flow circle { animation: none; }
 .mini-repo { left: 232px; top: 22px; width: 148px; height: 140px; display: grid; align-content: start; }
 .mini-repo-head { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: var(--border-width) solid var(--color-border); }
 .mini-repo-name { display: flex; align-items: center; gap: var(--space-1); font-weight: var(--weight-bold); white-space: nowrap; }

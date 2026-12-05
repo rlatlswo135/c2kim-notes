@@ -162,6 +162,7 @@ export function Onboarding({ boxed, onStart }: Props) {
         at={at}
         scene={SCENES[page]}
         busy={page === "github" && link.step === "preparing"}
+        still={page === "github" && link.step === "failed"}
         code={page === "github" && link.step === "code" ? link.code.userCode : undefined}
         onCopy={(code) => void copyCode(code)}
       />
