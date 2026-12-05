@@ -8,6 +8,7 @@ import { findAll, searchNeedle } from "../store/search";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
+import { nowIndex, outlineReporter, readHeadings, type OutlineStore } from "./outline";
 import { queryHighlight } from "./queryHighlight";
 
 /** 줄로 가기: `line`(1부터) 안에서 `needle`(searchNeedle의 결과)이 처음 든 자리, 없으면 그 줄의 맨 앞. */
@@ -38,6 +39,8 @@ interface Props {
   /** 검색창의 검색어(searchNeedle의 결과). 비어 있지 않으면 본문에서 그 말을 모두 옅게 표시한다. */
   highlight: string;
   handleRef: RefObject<EditorHandle | null>;
+  /** 이 노트의 목차(헤딩과 지금 위치)를 쓰는 곳. 편집기가 닫히면 비운다. */
+  outline: OutlineStore;
   onChange: (content: string) => void;
 }
 
@@ -46,7 +49,7 @@ interface Props {
  * 노트 하나에 편집기 하나다: 다른 노트는 새로 만든 편집기로 연다(App이 `key`로 갈아 끼운다).
  * 문서를 같은 편집기에 갈아 끼우면 헤딩처럼 높이가 다른 줄을 다시 재지 않아 첫 클릭이 다른 줄로 가는 일이 있었다.
  */
-export function Editor({ initialContent, autoFocus, label, layoutKey, goto, highlight, handleRef, onChange }: Props) {
+export function Editor({ initialContent, autoFocus, label, layoutKey, goto, highlight, handleRef, outline, onChange }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
@@ -82,6 +85,7 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           labelRef.current.of(EditorView.contentAttributes.of({ "aria-label": label })),
           highlightRef.current.of(highlight ? queryHighlight(highlight) : []),
           findField,
+          outlineReporter(outline),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) onChangeRef.current(update.state.doc.toString());
             const find = update.state.field(findField);
@@ -93,6 +97,8 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
       }),
     });
     viewRef.current = view;
+    const headings = readHeadings(view.state);
+    outline.set({ headings, now: nowIndex(headings, view.state.selection.main.head) });
     handleRef.current = {
       focus: () => view.focus(),
       goToLine: (target) => goToLine(view, target),
@@ -126,6 +132,7 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
       document.fonts?.removeEventListener("loadingdone", remeasure);
       viewRef.current = null;
       handleRef.current = null;
+      outline.set(null);
       view.destroy();
     };
     // 편집기는 노트를 열 때 한 번 만든다. 내용 변화는 편집기 안에 있다.

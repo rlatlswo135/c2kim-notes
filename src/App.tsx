@@ -11,6 +11,7 @@ import { Toast } from "./components/Toast";
 import { Tree, type PurgeResult, type TreeLoad } from "./components/Tree";
 import { connection } from "./connect";
 import { Editor, type EditorHandle } from "./editor/Editor";
+import { createOutlineStore } from "./editor/outline";
 import { SettingsDialog, type SettingsGroup } from "./components/settings/SettingsDialog";
 import { GithubPane } from "./components/settings/GithubPane";
 import { ScreenPane } from "./components/settings/ScreenPane";
@@ -175,6 +176,8 @@ export default function App({ folderChange, onFolderChanged }: Props) {
   }, [settleNotes, look.flush, look.stay, flush, showToast]);
   /** 열린 노트의 편집기. 열린 노트가 없으면 null. */
   const editor = useRef<EditorHandle | null>(null);
+  /** 열린 노트의 목차. 편집기가 쓰고 목차 칸이 읽는다. */
+  const [outline] = useState(createOutlineStore);
   const settingsButton = useRef<HTMLButtonElement>(null);
   /** 닫으면 열린 노트의 편집 영역(커서 자리 그대로), 열린 노트가 없으면 설정 버튼으로 포커스가 간다. */
   const closeSettings = useCallback(() => {
@@ -710,6 +713,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
             goto={doc.goto}
             highlight={searchNeedle(search.query)}
             handleRef={editor}
+            outline={outline}
             onChange={session.edit}
           />
         )}
