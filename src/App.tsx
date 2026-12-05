@@ -138,7 +138,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
   const search = useNoteSearch(tree);
   const searchInput = useRef<HTMLInputElement>(null);
   const searchResults = useRef<SearchResultsHandle>(null);
-  /** 지금 검색 결과가 목록 자리에 있다(목록 작업이 시작될 때 본다). */
+  /** 검색창에 검색어가 있다(첫 결과를 기다리는 중 포함). 목록 작업이 시작될 때 본다. */
   const searching = useRef(false);
   searching.current = search.active;
   // 처음에는 최상위만 보이고 폴더는 모두 접혀 있다. 펼침 상태는 기억하지 않는다.
@@ -177,14 +177,21 @@ export default function App({ folderChange, onFolderChanged }: Props) {
   const trashSeq = useRef(0);
 
   // 노트는 열기에 성공했을 때만 선택된다(읽지 못하면 선택을 그대로 둔다).
+  /** 이번 열기에서는 좁은 창이어도 목록을 접지 않는다: 검색 중에 만든 새 노트의 이름 입력 칸이 목록 안에 있다. */
+  const keepList = useRef(false);
   const session = useNoteSession(
     useCallback((node: TreeNode) => {
       setSelected(node.path);
       // 좁은 창에서 노트를 고르면 목록을 접어 그 노트를 보여 준다(design.md).
-      if (narrowWindow.matches) setSideOpen(false);
+      if (narrowWindow.matches && !keepList.current) setSideOpen(false);
     }, []),
   );
   const { doc } = session;
+  /** 이 경로의 노트가 편집기에 들어오면 편집 영역을 보이고 포커스를 준다(새 노트의 이름 입력을 열지 못했을 때). */
+  const focusWhenOpen = useRef<string | null>(null);
+  /** 편집기에 들어와 있는 노트의 경로(그린 때의 값). */
+  const shownPath = useRef<string | null>(null);
+  shownPath.current = doc?.node.path ?? null;
 
   const setFolderExpanded = useCallback((path: string, open: boolean) => {
     setExpanded((prev) => {
@@ -236,6 +243,13 @@ export default function App({ folderChange, onFolderChanged }: Props) {
   const showPage = useCallback(() => {
     if (narrowWindow.matches) flushSync(() => setSideOpen(false));
   }, []);
+  // 편집기는 자식이라 이 효과보다 먼저 만들어진다(EditorHandle이 들어 있다).
+  useEffect(() => {
+    if (!doc || focusWhenOpen.current !== doc.node.path) return;
+    focusWhenOpen.current = null;
+    showPage();
+    editor.current?.focus();
+  }, [doc, showPage]);
 
   /**
    * 노트를 연다(목록·검색 결과가 같은 길을 쓴다). 이미 열린 노트면 다시 읽지 않고 열린 편집기에서 갈 줄로 가거나 포커스만 준다.
@@ -534,7 +548,8 @@ export default function App({ folderChange, onFolderChanged }: Props) {
    */
   const createNoteIn = useCallback(tracked(async (dir: string) => {
     deferredOpen.current = null;
-    // 검색 중이면 목록으로 돌아간다: 새 노트가 목록에 보이고 그 이름을 바로 고칠 수 있어야 한다(story.md 범위 4).
+    // 검색어가 있으면(첫 결과를 기다리는 중 포함) 목록으로 돌아간다: 새 노트가 목록에 보이고 그 이름을 바로 고칠 수 있어야 한다
+    // (story.md 범위 4, 완료 조건 6).
     const fromSearch = searching.current;
     search.clear();
     const turn = await leaveCurrent();
@@ -551,10 +566,24 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     const listed = await reloadTree();
     if (listed) expandTo(dir);
     // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
-    // 검색 중에 만들었으면 본문 대신 목록의 새 줄을 이름 입력 칸으로 연다. 평소에는 본문에 커서를 둔다.
-    const opened = await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, !(fromSearch && listed));
-    if (opened && fromSearch && listed && !busy.current) setRenaming(path);
-  }), [leaveCurrent, switchTo, showToast, reloadTree, expandTo, search.clear]);
+    // 검색어가 있을 때 만들었으면 본문 대신 목록의 새 줄을 이름 입력 칸으로 연다(좁은 창이어도 목록을 둔다).
+    // 평소에는 본문에 커서를 둔다.
+    const toRename = fromSearch && listed;
+    keepList.current = toRename;
+    let opened: boolean;
+    try {
+      opened = await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, !toRename);
+    } finally {
+      keepList.current = false;
+    }
+    if (!opened || !toRename) return;
+    // 그사이 다른 목록 작업이 시작돼 이름 입력을 열 수 없으면 편집기로 포커스를 준다(편집기가 들어온 뒤에).
+    if (!busy.current) setRenaming(path);
+    else if (shownPath.current === path && editor.current) {
+      showPage();
+      editor.current.focus();
+    } else focusWhenOpen.current = path;
+  }), [leaveCurrent, switchTo, showToast, reloadTree, expandTo, search.clear, showPage]);
 
   const createNote = useCallback(() => createNoteIn(targetDir()), [createNoteIn, targetDir]);
 
