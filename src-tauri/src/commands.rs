@@ -1,5 +1,6 @@
 //! 화면이 부르는 Tauri 명령. 노트 폴더 위치만 정하고 파일 일은 `vault`가, 연결 일은 `github`·`repo`·`connection`이 한다.
 
+use crate::attachments::{self, ImageError};
 use crate::connection::{self, Dirs, Root, Saved, keychain};
 use crate::github::{self, GithubError, PollOutcome, REPO_NAME};
 use crate::merge;
@@ -57,6 +58,17 @@ impl From<io::Error> for CommandError {
             _ => "other",
         };
         CommandError { kind, message: e.to_string() }
+    }
+}
+
+impl From<ImageError> for CommandError {
+    fn from(e: ImageError) -> Self {
+        match e {
+            // 화면은 이 둘을 알림 문구로 가른다(story.md 범위 6).
+            ImageError::Type => CommandError { kind: "imageType", message: "받지 않는 그림 종류".into() },
+            ImageError::Size => CommandError { kind: "imageSize", message: "10MB보다 큰 그림".into() },
+            ImageError::Io(e) => e.into(),
+        }
     }
 }
 
@@ -210,6 +222,36 @@ pub async fn import_theme(app: AppHandle, vault: State<'_, Vault>) -> CommandRes
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
     let bytes = settings::read_limited(&path)?;
     Ok(Some(settings::import_theme(&root, &stem, &bytes)?))
+}
+
+/// 붙여넣기·끌어다 놓기: 원래 바이트 그대로 받은 그림을 `.attachments`에 저장하고 노트에 적을 경로(`/.attachments/…`)를 돌려준다.
+#[tauri::command]
+pub async fn save_image(vault: State<'_, Vault>, request: tauri::ipc::Request<'_>) -> CommandResult<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(CommandError::other("그림 바이트가 아니다"));
+    };
+    Ok(attachments::save(&vault.path()?, bytes)?)
+}
+
+/// 본문의 그림 줄: 노트 폴더 기준 경로의 그림을 원래 바이트 그대로 돌려준다(검사는 `attachments::read`).
+#[tauri::command]
+pub async fn read_image(vault: State<'_, Vault>, path: String) -> CommandResult<tauri::ipc::Response> {
+    Ok(tauri::ipc::Response::new(attachments::read(&vault.path()?, &path)?))
+}
+
+/// 슬래시 메뉴의 `이미지`: 파일 고르기 창을 여기서 띄우고, 고른 파일을 저장과 같은 검사로 넣어 그 경로를 돌려준다. 고르지 않았으면 None.
+/// 고른 파일의 경로는 화면과 주고받지 않는다(`import_theme`과 같다).
+#[tauri::command]
+pub async fn pick_image(app: AppHandle, vault: State<'_, Vault>) -> CommandResult<Option<String>> {
+    let root = vault.path()?;
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().add_filter("이미지", &["png", "jpg", "jpeg", "gif", "webp"]).blocking_pick_file()
+    })
+    .await
+    .map_err(|_| CommandError::other("파일 고르기 창을 띄우지 못했다"))?;
+    let Some(picked) = picked else { return Ok(None) };
+    let path = picked.into_path().map_err(|e| CommandError::other(e.to_string()))?;
+    Ok(Some(attachments::save_file(&root, &path)?))
 }
 
 /// `settings.json 열기`: 이 Mac의 기본 편집기로 연다. 없으면 `settings`(지금 설정)로 만든 뒤 연다.

@@ -1,3 +1,4 @@
+mod attachments;
 mod commands;
 mod connection;
 mod github;
@@ -67,6 +68,9 @@ pub fn run() {
             commands::purge_entry,
             commands::empty_trash,
             commands::search_notes,
+            commands::save_image,
+            commands::read_image,
+            commands::pick_image,
             commands::read_settings,
             commands::update_settings,
             commands::reset_settings,
