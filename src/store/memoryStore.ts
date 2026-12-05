@@ -14,8 +14,9 @@ import {
   TRASH_DIR,
   trashFileName,
 } from "./rules";
+import { ATTACHMENTS_DIR, attachmentStem, imageExt, imageMime, MAX_IMAGE_BYTES } from "./images";
 import { searchNotes, treeNotes } from "./search";
-import { SEED_DIRS, SEED_FILES } from "./seed";
+import { SEED_DIRS, SEED_FILES, SEED_IMAGES } from "./seed";
 import { StoreError, type NoteStore, type TreeNode } from "./types";
 
 const LF = { crlf: false, bom: false };
@@ -44,6 +45,10 @@ export interface MemoryStore extends NoteStore {
 export function createMemoryStore({ failSave = false } = {}): MemoryStore {
   let dirs = new Set(SEED_DIRS);
   let files = new Map(Object.entries(SEED_FILES));
+  /** 그림(노트 폴더 기준 경로 → 바이트). 노트와 다른 자리라 목록·검색에 섞이지 않는다. 가짜 연결이 노트 폴더를 바꿔도 그대로다. */
+  const images = new Map(
+    Object.entries(SEED_IMAGES).map(([path, base64]) => [path, Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))]),
+  );
 
   /** `dir` 아래의 트리. 경로는 `base`(휴지통이면 `.trash/`) 뒤의 상대 경로다. */
   function childrenOf(dir: string, base = ""): TreeNode[] {
@@ -121,6 +126,17 @@ export function createMemoryStore({ failSave = false } = {}): MemoryStore {
         files.set(next, content);
       }
     }
+  }
+
+  function saveImage(bytes: Uint8Array): string {
+    if (bytes.length > MAX_IMAGE_BYTES) throw new StoreError("imageSize", "10MB보다 큰 그림");
+    const ext = imageExt(bytes);
+    if (!ext) throw new StoreError("imageType", "받지 않는 그림 종류");
+    let path: string;
+    do path = `${ATTACHMENTS_DIR}/${attachmentStem()}.${ext}`;
+    while (images.has(path));
+    images.set(path, bytes.slice());
+    return `/${path}`;
   }
 
   return {
@@ -207,6 +223,22 @@ export function createMemoryStore({ failSave = false } = {}): MemoryStore {
       for (const d of [...dirs]) if (d.startsWith(`${TRASH_DIR}/`)) dirs.delete(d);
       for (const f of [...files.keys()]) if (f.startsWith(`${TRASH_DIR}/`)) files.delete(f);
     },
+    async saveImage(bytes) {
+      return saveImage(bytes);
+    },
+    async readImage(path) {
+      // Rust `attachments::read`와 같은 규칙: 숨김 조각은 맨 위 `.attachments`만, `..`·빈 조각은 안 된다.
+      const parts = path.split("/");
+      const ok = parts.every((p, i) => p !== "" && p !== "." && p !== ".." && (!isHidden(p) || (i === 0 && p === ATTACHMENTS_DIR && parts.length > 1)));
+      const bytes = ok ? images.get(path) : undefined;
+      const ext = bytes && bytes.length <= MAX_IMAGE_BYTES ? imageExt(bytes) : null;
+      if (!bytes || !ext) throw new StoreError("invalid", `읽을 수 없는 그림: ${path}`);
+      return new Blob([bytes], { type: imageMime(ext) });
+    },
+    async pickImage() {
+      const file = await pickFile();
+      return file ? saveImage(new Uint8Array(await file.arrayBuffer())) : null;
+    },
     async search(query) {
       // 실제 앱처럼 목록에 보이는 노트만, 저장된 내용으로 찾는다.
       return searchNotes(
@@ -215,4 +247,16 @@ export function createMemoryStore({ failSave = false } = {}): MemoryStore {
       );
     },
   };
+}
+
+/** 브라우저의 파일 고르기(그림 종류만 보인다). 취소하면 null. */
+function pickFile(): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/jpeg,image/gif,image/webp";
+    input.addEventListener("change", () => resolve(input.files?.[0] ?? null), { once: true });
+    input.addEventListener("cancel", () => resolve(null), { once: true });
+    input.click();
+  });
 }

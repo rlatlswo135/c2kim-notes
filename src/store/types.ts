@@ -33,8 +33,11 @@ export interface BodyHit {
   more: number;
 }
 
-/** `exists`: 같은 이름이 이미 있다. `invalid`: 쓸 수 없는 이름·경로. 그 밖은 `other`. Rust `commands::CommandError`와 같다. */
-export type StoreErrorKind = "exists" | "invalid" | "other";
+/**
+ * `exists`: 같은 이름이 이미 있다. `invalid`: 쓸 수 없는 이름·경로. `imageType`: 받지 않는 그림 종류. `imageSize`: 10MB보다 큰 그림.
+ * 그 밖은 `other`. Rust `commands::CommandError`와 같다.
+ */
+export type StoreErrorKind = "exists" | "invalid" | "imageType" | "imageSize" | "other";
 
 export class StoreError extends Error {
   constructor(
@@ -75,4 +78,13 @@ export interface NoteStore {
   emptyTrash(): Promise<void>;
   /** 목록에 보이는 노트의 이름과 본문에서 검색어를 찾는다(규칙은 `search.ts`). 검색어가 비면 빈 결과. */
   search(query: string): Promise<SearchResult>;
+  /**
+   * 그림을 노트 폴더 맨 위의 `.attachments`에 새 이름으로 저장하고 노트에 적을 경로(`/.attachments/…`)를 돌려준다(규칙은 `images.ts`).
+   * PNG·JPEG·GIF·WebP가 아니면 `imageType`, 10MB보다 크면 `imageSize`. 바이트는 받은 그대로 저장한다.
+   */
+  saveImage(bytes: Uint8Array): Promise<string>;
+  /** 노트 폴더 기준 경로(앞의 `/` 없이)의 그림. 노트 폴더 밖·숨김 경로(맨 위 `.attachments` 안은 빼고)·그림이 아닌 것·10MB 초과는 실패. */
+  readImage(path: string): Promise<Blob>;
+  /** 파일 고르기 창으로 그림 하나를 골라 `saveImage`와 같은 검사로 넣고 그 경로를 돌려준다. 창을 취소하면 null. */
+  pickImage(): Promise<string | null>;
 }

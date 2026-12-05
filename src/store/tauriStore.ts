@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
+import { imageExt, imageMime } from "./images";
 import {
   StoreError,
   type FileFormat,
@@ -10,7 +11,7 @@ import {
 } from "./types";
 
 /** Rust 명령의 오류(`{kind, message}`)를 `StoreError`로 바꿔 던진다. */
-export async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+export async function call<T>(command: string, args?: InvokeArgs): Promise<T> {
   try {
     return await invoke<T>(command, args);
   } catch (e) {
@@ -34,4 +35,12 @@ export const tauriStore: NoteStore = {
   purge: (name) => call<void>("purge_entry", { name }),
   emptyTrash: () => call<void>("empty_trash"),
   search: (query) => call<SearchResult>("search_notes", { query }),
+  // 그림은 숫자 배열로 풀지 않고 원래 바이트 그대로 주고받는다(10MB가 수십 MB의 글자가 되지 않게).
+  saveImage: (bytes) => call<string>("save_image", bytes),
+  readImage: async (path) => {
+    const bytes = new Uint8Array(await call<ArrayBuffer>("read_image", { path }));
+    const ext = imageExt(bytes);
+    return new Blob([bytes], ext ? { type: imageMime(ext) } : undefined);
+  },
+  pickImage: () => call<string | null>("pick_image"),
 };

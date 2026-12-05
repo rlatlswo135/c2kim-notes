@@ -46,7 +46,22 @@ export const SEED_FILES: Record<string, string> = {
     "---",
     "",
   ].join("\n"),
-  "개발/표와 그림.md": ["| 이름 | 값 |", "| --- | --- |", "| a | 1 |", "", "![그림](a.png)"].join("\n"),
+  // `a.png`는 없다(읽지 못한 그림의 모습을 본다).
+  "개발/표와 그림.md": [
+    "| 이름 | 값 |",
+    "| --- | --- |",
+    "| a | 1 |",
+    "",
+    "![시드 그림](/.attachments/seed.png)",
+    "",
+    "![그림](a.png)",
+  ].join("\n"),
   "개발/rust/소유권.md": ["# 소유권", "", "값의 주인은 한 번에 하나다.", ""].join("\n"),
   "일상/장보기.md": "- 우유\n- 달걀\n\n",
+};
+
+/** 그림(노트 폴더 기준 경로 → base64). 노트와 다른 자리에 두어 목록·검색에 섞이지 않는다. */
+export const SEED_IMAGES: Record<string, string> = {
+  // 320x160 PNG: 하늘색 바탕에 언덕과 해.
+  ".attachments/seed.png": "iVBORw0KGgoAAAANSUhEUgAAAUAAAACgCAMAAABKfUWuAAAADFBMVEXc7Pd/sGrywU5PhkdsiVcHAAAB8klEQVR42u3YW3LiQBBFwdL0/vfsCH+NbQGSqh8lyLMBbmc0IIiQJEmSJEmSJEmSJFXr3//hyOgx7MCHMO9HMOtHMMmHMO9HEOBiP4JZP4JZP4IAF/sRBAjw3n4EAQIECFAAAQIEKIAAAQKUf2MAAvwcQVAAlwpiyglCygkiArhUEFCKEE5OEE1OEEyKEErGEIckSZIkSZIkSZIkSTrV9iw8l+kw9rGj2AUPYg89iFuv6DFcq/dphtuw6CFcqvfuhtus8DFcq/d2hNui8CFcqvcGhFuF8H2o4VYqeh9FuNVsfym+DGHBu7nVbn9t/thtvzvxPTjCc8Men5DtVfX5Xh7hIWH2W6Ydra7e4SPsEqa+qNvJ6vGdPcFfrOvPOu1SlfiuneCX1sXHxXa9u16+fcO48sjdst318u0YxvlfLa1LK/n6nOA54CPD1q/bXr4fhnHqZ0vr2835vo/w6g4M5FtgOOAAB95E4/QmEw6Zf+xTaBzfPMJB42Pha88kHDY9CvANJxw5PCrojTUcuzqq8I0iHL056vCNIBy/OCrxdTacMjdq6XUknDQ2yvF1MZy3NArqpQln7oySehnDySOjqt41w/kLo7DeWcMl86I03nHEZdOi3aZydncDrBlAgAABAhRAgAABCiBAgAAFECBAgDrYF/9tnodH/lCQAAAAAElFTkSuQmCC",
 };
