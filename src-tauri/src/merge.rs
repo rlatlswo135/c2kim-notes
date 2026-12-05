@@ -1,6 +1,7 @@
 //! 나중에 연결할 때 이 Mac에서 쓰던 노트 폴더를 저장소 폴더에 합친다(story.md 범위 4). 합치기는 복사다:
 //! 쓰던 폴더의 원본은 지우지 않고, 저장소 폴더의 것은 어느 것도 덮어쓰지 않는다.
 
+use crate::attachments;
 use crate::vault::{WELCOME_TEXT, note_stem, numbered_name, same_name_key};
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -96,6 +97,7 @@ fn is_untouched_welcome(name: &str, path: &Path) -> io::Result<bool> {
  * - `tracked`(저장소 폴더 기준 `/` 경로)는 디스크에 없어도 저장소가 아는 파일이다(`main`에 있지만 작업 폴더에서 지운 것, 인덱스에만 있는 것).
  *   그 이름과 그 위 폴더 이름도 쓰인 이름으로 보고 피한다: 커밋이 그 자리를 바꾸지 않는다.
  * - `.`으로 시작하는 것(휴지통, `.git`)과 링크는 가져오지 않는다. 설정 폴더 `.mindleaf`만 저장소에 없을 때 통째로 가져온다.
+ *   맨 위의 그림 폴더 `.attachments`는 보이는 폴더와 같은 규칙으로 가져온다(노트의 그림이 깨지지 않게, S010).
  * - 처음 그대로의 `시작하기.md`는 가져오지 않는다.
  * - 도중에 실패하면 이번에 만든 것을 지우고 오류를 돌려준다(저장소 폴더의 원래 파일은 그대로). 지우기까지 실패하면 `UndoFailed`.
  *   두 폴더가 같으면 아무것도 하지 않는다.
@@ -175,6 +177,9 @@ impl Ctx {
                     self.copied.created.push(Made::Dir(to.clone()));
                     self.copy_all(&path, &to, &name)?;
                 }
+                continue;
+            }
+            if name == attachments::DIR && kind != Kind::Dir {
                 continue;
             }
             self.copy_entry(&path, dst, "", &name, kind)?;
@@ -321,13 +326,13 @@ impl Ctx {
     }
 }
 
-/// 폴더 안의 폴더와 보통 파일을 이름 순으로. 링크와 이름이 글자가 아닌 것은 뺀다. `settings`면 `.mindleaf`도 넣는다.
-fn visible_entries(dir: &Path, settings: bool) -> io::Result<Vec<(String, PathBuf, Kind)>> {
+/// 폴더 안의 폴더와 보통 파일을 이름 순으로. 링크와 이름이 글자가 아닌 것은 뺀다. `top`(노트 폴더 맨 위)이면 `.mindleaf`와 `.attachments`도 넣는다.
+fn visible_entries(dir: &Path, top: bool) -> io::Result<Vec<(String, PathBuf, Kind)>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let Ok(name) = entry.file_name().into_string() else { continue };
-        if name.starts_with('.') && !(settings && name == SETTINGS_DIR) {
+        if name.starts_with('.') && !(top && (name == SETTINGS_DIR || name == attachments::DIR)) {
             continue;
         }
         let file_type = entry.file_type()?;
@@ -437,6 +442,49 @@ mod tests {
         let (local, repo) = (t2.path().join("local"), t2.path().join("repo"));
         assert!(copy_into(&local, &repo, &[]).unwrap().files.is_empty());
         assert_eq!(read(repo.join(".mindleaf/settings.json")), "{\"theme\":\"light\"}");
+    }
+
+    #[test]
+    fn pictures_come_along_with_the_same_rules_as_notes() {
+        let t = TempDir::new();
+        t.file("local/노트.md", b"![](/.attachments/a.png)");
+        t.file("local/.attachments/a.png", b"a");
+        t.file("local/.attachments/같음.png", b"same");
+        t.file("local/.attachments/다름.png", b"local");
+        t.file("local/.attachments/.숨김", b"h");
+        t.file("repo/.attachments/같음.png", b"same");
+        t.file("repo/.attachments/다름.png", b"repo");
+        let (local, repo) = (t.path().join("local"), t.path().join("repo"));
+
+        let copied = copy_into(&local, &repo, &[]).unwrap();
+        let mut files = copied.files.clone();
+        files.sort();
+        assert_eq!(files, [".attachments/a.png", ".attachments/다름 2.png", "노트.md"]);
+        assert_eq!(read(repo.join(".attachments/다름.png")), "repo");
+        assert_eq!(read(repo.join(".attachments/다름 2.png")), "local");
+        assert!(!repo.join(".attachments/.숨김").exists());
+
+        // 합치기가 실패해 되돌리면 그림도 지워지고 저장소에 있던 것은 남는다.
+        undo(&copied).unwrap();
+        let mut left: Vec<_> = fs::read_dir(repo.join(".attachments")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["같음.png", "다름.png"]);
+
+        // 저장소에 그림 폴더가 없으면 새로 만들고, 되돌리면 그 폴더도 지운다.
+        let t2 = TempDir::new();
+        t2.file("local/노트.md", b"n");
+        t2.file("local/.attachments/a.png", b"a");
+        t2.dir("repo");
+        let (local, repo) = (t2.path().join("local"), t2.path().join("repo"));
+        let copied = copy_into(&local, &repo, &[]).unwrap();
+        assert_eq!(read(repo.join(".attachments/a.png")), "a");
+        undo(&copied).unwrap();
+        assert!(!repo.join(".attachments").exists());
+
+        // 그림만 있고 노트가 없으면 합칠 노트가 없다.
+        let t3 = TempDir::new();
+        t3.file("local/.attachments/a.png", b"a");
+        assert_eq!(count_notes(&t3.path().join("local")).unwrap(), 0);
     }
 
     #[test]
