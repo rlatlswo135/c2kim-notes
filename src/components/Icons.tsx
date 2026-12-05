@@ -49,6 +49,15 @@ export function FolderPlusIcon() {
   );
 }
 
+export function SearchIcon() {
+  return (
+    <svg className="ico" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M10.25 10.25l3.25 3.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function MoreIcon() {
   return (
     <svg className="ico" viewBox="0 0 16 16" aria-hidden="true">

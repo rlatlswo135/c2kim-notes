@@ -3,6 +3,8 @@ import { flushSync } from "react-dom";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { FolderPlusIcon } from "./components/Icons";
 import type { RenameResult } from "./components/RenameField";
+import { SearchBox } from "./components/SearchBox";
+import { SearchResults, type ResultTarget, type SearchResultsHandle } from "./components/SearchResults";
 import { SideResizer } from "./components/SideResizer";
 import { StatusBar } from "./components/StatusBar";
 import { Toast } from "./components/Toast";
@@ -17,6 +19,7 @@ import { TextPane } from "./components/settings/TextPane";
 import { ThemePane } from "./components/settings/ThemePane";
 import { useSettings } from "./settings/useSettings";
 import { hasAppMenu, hasModKey, shortcutLabel } from "./platform";
+import { useNoteSearch } from "./search/useNoteSearch";
 import { useNoteSession } from "./session/useNoteSession";
 import type { FolderChange } from "./Root";
 import { errorKind, store, type TreeNode } from "./store";
@@ -77,6 +80,10 @@ export default function App({ folderChange, onFolderChanged }: Props) {
   }, []);
 
   const [tree, setTree] = useState<TreeLoad>({ status: "loading" });
+  /** 목록 위 검색창. 검색어가 있는 동안 목록 자리에 결과가 보인다. */
+  const search = useNoteSearch(tree);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchResults = useRef<SearchResultsHandle>(null);
   // 처음에는 최상위만 보이고 폴더는 모두 접혀 있다. 펼침 상태는 기억하지 않는다.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
@@ -441,6 +448,8 @@ export default function App({ folderChange, onFolderChanged }: Props) {
    */
   const createNoteIn = useCallback(tracked(async (dir: string) => {
     deferredOpen.current = null;
+    // 검색 중이면 목록으로 돌아간다: 새 노트가 목록에 보여야 한다.
+    search.clear();
     const turn = await leaveCurrent();
     if (turn === null) return;
     let path: string;
@@ -455,7 +464,7 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     if (await reloadTree()) expandTo(dir);
     // 그사이 다른 노트를 열었으면 그 노트를 덮지 않는다(새 노트는 목록에만 남는다).
     await switchTo(turn, node, { content: "", format: { crlf: false, bom: false } }, true);
-  }), [leaveCurrent, switchTo, showToast, reloadTree, expandTo]);
+  }), [leaveCurrent, switchTo, showToast, reloadTree, expandTo, search.clear]);
 
   const createNote = useCallback(() => createNoteIn(targetDir()), [createNoteIn, targetDir]);
 
@@ -467,6 +476,8 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     tracked(async (dir: string) => {
       if (busy.current) return;
       busy.current = true;
+      // 검색 중이면 목록으로 돌아간다: 새 폴더의 이름을 바로 고칠 수 있어야 한다.
+      search.clear();
       // 만들기부터 목록 반영·선택·이름 입력까지 한 처리 구간이다. 그동안 다른 요청은 무시한다.
       try {
         let path: string;
@@ -484,8 +495,32 @@ export default function App({ folderChange, onFolderChanged }: Props) {
         endBusy();
       }
     }),
-    [showToast, reloadTree, expandTo, endBusy],
+    [showToast, reloadTree, expandTo, endBusy, search.clear],
   );
+
+  /** 검색 결과를 연다. 여는 길은 목록에서 노트를 고를 때와 같다(저장하지 못했으면 묻는다). */
+  const openResult = useCallback(
+    (target: ResultTarget) => {
+      void requestOpen({ kind: "note", name: target.name, path: target.path });
+    },
+    [requestOpen],
+  );
+
+  /** 검색창의 Enter: 기다리지 않고 지금 검색어로 찾아 맨 위 결과를 연다. */
+  const openTopResult = useCallback(async () => {
+    const view = await search.searchNow();
+    if (view?.status !== "ready") return;
+    const { names, bodies } = view.result;
+    if (names[0]) openResult(names[0]);
+    else if (bodies[0]) openResult({ name: bodies[0].name, path: bodies[0].path, line: bodies[0].lines[0] });
+  }, [search.searchNow, openResult]);
+
+  /** ⌘P·⌘⇧F: 검색창으로 가서 안의 글자를 모두 선택한다. 목록이 접혀 있으면 편다. */
+  const focusSearch = useCallback(() => {
+    flushSync(() => setSideOpen(true));
+    searchInput.current?.focus();
+    searchInput.current?.select();
+  }, []);
 
   const activate = useCallback(
     (node: TreeNode) => {
@@ -518,8 +553,11 @@ export default function App({ folderChange, onFolderChanged }: Props) {
     const onKeyDown = (e: KeyboardEvent) => {
       // 한글 입력 중에는 e.key가 ₩로 오므로 물리 키(e.code)도 본다.
       // 확인 창이 열려 있는 동안에는 단축키를 받지 않는다(창의 답을 먼저 받는다).
-      if (confirmOpen || !hasModKey(e) || e.shiftKey || e.altKey) return;
-      if (e.key === "," || e.code === "Comma") {
+      // Shift를 함께 누른 키는 그 조합으로 정한 것만 받는다(⌘⇧\는 목차, ⌘⇧N은 아무것도 하지 않는다).
+      if (confirmOpen || !hasModKey(e) || e.altKey) return;
+      const shift = e.shiftKey;
+      const key = e.key.toLowerCase();
+      if (!shift && (e.key === "," || e.code === "Comma")) {
         // macOS 실제 앱은 앱 메뉴의 `설정…`이 받는다.
         if (hasAppMenu) return;
         e.preventDefault();
@@ -527,17 +565,20 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       } else if (settingsOpen) {
         // 설정 창이 열려 있는 동안 노트 단축키는 듣지 않는다.
         return;
-      } else if (e.key === "\\" || e.code === "Backslash") {
+      } else if (!shift && (e.key === "\\" || e.code === "Backslash")) {
         e.preventDefault();
         toggleSide();
-      } else if (e.key.toLowerCase() === "n" || e.code === "KeyN") {
+      } else if (!shift && (key === "n" || e.code === "KeyN")) {
         e.preventDefault();
         void createNote();
+      } else if ((!shift && (key === "p" || e.code === "KeyP")) || (shift && (key === "f" || e.code === "KeyF"))) {
+        e.preventDefault();
+        focusSearch();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleSide, createNote, confirmOpen, settingsOpen, toggleSettings]);
+  }, [toggleSide, createNote, focusSearch, confirmOpen, settingsOpen, toggleSettings]);
 
   return (
     <div
@@ -550,19 +591,35 @@ export default function App({ folderChange, onFolderChanged }: Props) {
       <h1 className="visually-hidden">Mindleaf</h1>
       <aside className="side" inert={settingsOpen}>
         <div className="side-head">
-          <button type="button" className="btn btn--primary btn--block" onClick={() => void createNote()}>
-            <span>새 노트</span>
-            <kbd>{shortcutLabel("N")}</kbd>
-          </button>
-          <button
-            type="button"
-            className="btn btn--square"
-            aria-label="새 폴더"
-            title="새 폴더"
-            onClick={() => void createFolderIn(targetDir())}
-          >
-            <FolderPlusIcon />
-          </button>
+          <div className="side-actions">
+            <button type="button" className="btn btn--primary btn--block" onClick={() => void createNote()}>
+              <span>새 노트</span>
+              <kbd>{shortcutLabel("N")}</kbd>
+            </button>
+            <button
+              type="button"
+              className="btn btn--square"
+              aria-label="새 폴더"
+              title="새 폴더"
+              onClick={() => void createFolderIn(targetDir())}
+            >
+              <FolderPlusIcon />
+            </button>
+          </div>
+          <SearchBox
+            value={search.query}
+            onChange={search.setQuery}
+            inputRef={searchInput}
+            waiting={search.waiting}
+            // 검색은 저장된 내용을 본다: 검색창으로 갈 때 먼저 저장한다.
+            onFocus={() => void flush()}
+            onEnter={() => void openTopResult()}
+            onDown={() => searchResults.current?.focusFirst()}
+            onLeave={() => {
+              if (focusEditor.current) focusEditor.current();
+              else searchInput.current?.blur();
+            }}
+          />
         </div>
         <Tree
           load={tree}
@@ -588,6 +645,18 @@ export default function App({ folderChange, onFolderChanged }: Props) {
           onRestore={(node, dir) => void restoreEntry(node, dir)}
           onPurge={(node) => purgeTrash({ node })}
           onEmptyTrash={(count) => purgeTrash({ count })}
+          results={
+            search.active ? (
+              <SearchResults
+                ref={searchResults}
+                view={search.view}
+                openNote={doc?.node.path ?? null}
+                lastOpened={null}
+                onOpen={openResult}
+                onExitTop={() => searchInput.current?.focus()}
+              />
+            ) : undefined
+          }
         />
       </aside>
       {/* 좁은 창에서는 CSS가 숨긴다. 목록을 접은 동안에는 없다 */}

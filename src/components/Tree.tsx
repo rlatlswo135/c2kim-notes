@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type DragEvent,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { hasModKey, isMac } from "../platform";
@@ -60,6 +61,8 @@ interface Props {
   onPurge: (node: TreeNode) => Promise<PurgeResult>;
   /** 휴지통을 묻고 비운다(`count`: 확인 창에 보일 항목 수). */
   onEmptyTrash: (count: number) => Promise<PurgeResult>;
+  /** 검색 중이면 노트 목록 자리에 대신 보이는 결과. 휴지통 줄은 그대로다. 목록의 펼침·선택은 그대로 남는다. */
+  results?: ReactNode;
 }
 
 /** 영구 삭제·비우기의 결과: 확인 창에서 취소했다 / 다른 확인 창에 밀려 취소됐다 / 지웠다 / 지우지 못했다. */
@@ -164,8 +167,9 @@ export function Tree(props: Props) {
     setAutoScroll(y < bottom && y >= bottom - AUTO_SCROLL_EDGE ? 1 : y >= top && y < top + AUTO_SCROLL_EDGE ? -1 : 0);
   }
 
+  const searching = props.results !== undefined;
   useEffect(() => {
-    const nav = listsRef.current!.querySelector<HTMLElement>(".tree");
+    const nav = listsRef.current!.querySelector<HTMLElement>(".tree, .results");
     if (!nav) return;
     // 줄이 늘거나 줄 때(목록 내용 크기), 창 크기가 바뀔 때(목록 칸 크기) 다시 본다.
     const check = () => setClipped(nav.scrollHeight > nav.clientHeight);
@@ -174,7 +178,7 @@ export function Tree(props: Props) {
     if (nav.firstElementChild) observer.observe(nav.firstElementChild);
     check();
     return () => observer.disconnect();
-  }, [props.load]);
+  }, [props.load, searching]);
 
   const classes = ["side-lists"];
   if (trashOpen) classes.push("is-trash-open");
@@ -194,7 +198,7 @@ export function Tree(props: Props) {
         if (e.clientX <= r.left || e.clientX >= r.right || e.clientY <= r.top || e.clientY >= r.bottom) setAutoScroll(0);
       }}
     >
-      <TreeList {...props} drag={drag} setDrag={setDrag} lastPointer={lastPointer} />
+      {searching ? props.results : <TreeList {...props} drag={drag} setDrag={setDrag} lastPointer={lastPointer} />}
       <Trash
         load={props.trash}
         open={trashOpen}

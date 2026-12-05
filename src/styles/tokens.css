@@ -123,6 +123,8 @@
   --color-toast-bg: var(--color-text);
   --color-toast-text: var(--color-surface);
   --color-scrim: color-mix(in oklab, var(--color-text) 40%, transparent);
+  /* 일치한 말(S008): 검색 결과·본문의 검색어·노트 안 찾기. 선택 바탕(--color-accent-soft)보다 한 단계 진해 어두운 테마에서도 보인다 */
+  --color-hit: color-mix(in oklab, var(--color-accent) 28%, var(--color-surface));
 }
 
 /* 확인용 테마 2: 어두움 */

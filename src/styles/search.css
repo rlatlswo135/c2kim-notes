@@ -1,0 +1,56 @@
+/* 목록 위 검색창과 결과(S008). 결과는 목록(트리) 자리에 들어가고 줄 모양은 tree.css의 `.row`를 쓴다 */
+
+/* 검색창: 줄 높이(32px), 설정 창 입력 칸과 같은 테두리(--color-text-3), 모서리 4px. 포커스 테두리는 칸 전체에 */
+.search { display: flex; align-items: center; height: var(--row-h); border: var(--border-width) solid var(--color-text-3); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text); }
+.search:focus-within { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.search > .ico { flex: none; width: 16px; height: 16px; margin-inline-start: var(--space-2); color: var(--color-text-2); }
+.search input { flex: 1; min-width: 0; height: 100%; padding: 0 var(--space-2); border: 0; background: none; color: inherit; font: inherit; font-size: var(--text-sm); }
+.search input:focus { outline: none; }
+.search input::placeholder { color: var(--color-text-3); }
+.search input::-webkit-search-cancel-button { display: none; }
+.search kbd { flex: none; margin-inline-end: var(--space-2); color: var(--color-text-2); font-family: inherit; font-size: var(--text-xs); }
+/* 0.5초 넘게 찾는 동안: 돋보기 자리의 기다림 점(첫 실행 안내의 점과 같다. 바탕색만 오간다) */
+.search-wait { display: grid; place-items: center; flex: none; width: 16px; height: 16px; margin-inline-start: var(--space-2); }
+.search-wait::before { content: ""; width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--color-text-2); animation: search-wait 1.2s var(--ease-out) infinite alternate; }
+@keyframes search-wait { from { background: var(--color-border); } to { background: var(--color-text-2); } }
+/* 검색어 지우기: 24px로 보이고 눌리는 영역은 줄 높이(.row-more와 같은 방식) */
+.search-clear { position: relative; display: grid; place-items: center; flex: none; width: var(--space-5); height: var(--space-5); margin-inline-end: var(--space-1); padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-2); cursor: pointer; }
+.search-clear::before { content: ""; position: absolute; inset: calc(var(--space-1) * -1); }
+.search-clear .ico { width: 16px; height: 16px; }
+@media (hover: hover) { .search-clear:hover { background: var(--color-surface-2); color: var(--color-text); } }
+.search-clear:active { background: var(--color-border); }
+.search-clear:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+/* 목록이 좁으면 단축키 표시를 숨긴다(새 노트의 ⌘N과 같은 규칙) */
+@container (max-width: 200px) { .search kbd { display: none; } }
+
+/* 결과: 목록(트리) 자리 그대로(좌우 8px, 아래 32px 여백, 세로 스크롤). 묶음 이름은 12px 보조 글자색 */
+.results { flex: 1 1 0; min-height: 0; padding: 0 var(--space-2) var(--space-6); overflow-y: auto; }
+.results ul { margin: 0; padding: 0; list-style: none; }
+.res-label { display: flex; align-items: center; min-height: var(--space-5); margin-block-start: var(--space-3); padding-inline: var(--space-2); color: var(--color-text-2); font-size: var(--text-xs); }
+.res-label:first-child { margin-block-start: 0; }
+@media (hover: hover) { .row.res:hover { background: var(--color-bg-2); } }
+.row.res:active { background: var(--color-border); }
+/* 경로: 줄의 오른쪽, 보조 글자색. 줄 너비의 46%까지 쓰고 넘으면 말줄임 */
+.res-path { flex: 0 1 auto; max-width: 46%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-2); font-weight: var(--weight-normal); }
+/* `본문` 묶음의 노트 이름 줄: 누를 수 없는 머리(폴더 줄처럼 굵게). 열려 있는 노트면 이름만 강조색 글자 */
+.res-note { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row-h); margin-block-start: var(--space-1); padding-inline: var(--space-2); font-weight: var(--weight-medium); }
+.res-label + .res-note { margin-block-start: 0; }
+.res-note .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res-note[aria-current="page"] .name { color: var(--color-accent); }
+/* 일치한 줄: 한 단계 들여 쓰고 두 줄까지 보인다. 한 줄이면 32px, 두 줄이면 52px */
+.res--line { align-items: flex-start; padding-block: var(--space-1); }
+.snip { flex: 1; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; padding-block: 1px; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.res-more { display: flex; align-items: center; min-height: var(--space-5); padding-inline: calc(var(--space-2) + var(--space-4)) var(--space-2); color: var(--color-text-2); font-size: var(--text-xs); }
+/* 결과 없음 · 검색 실패 · 결과가 더 있음 */
+.res-msg { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-1) var(--space-2); color: var(--color-text-2); line-height: var(--leading-normal); word-break: keep-all; }
+.res-msg strong { display: flex; align-items: center; gap: var(--space-2); color: var(--color-text); font-weight: var(--weight-medium); }
+.res-msg .ico { flex: none; width: 16px; height: 16px; }
+.res-over { margin-block-start: var(--space-3); padding: var(--space-2) var(--space-2) 0; border-top: var(--border-width) solid var(--color-border); color: var(--color-text-2); font-size: var(--text-xs); line-height: var(--leading-normal); word-break: keep-all; }
+
+/* 일치한 말: 옅은 바탕. 목록에서는 굵은 글자도 함께(색만으로 알리지 않는다). 열린 노트의 강조색 이름 위에서도 본문 글자색 */
+.hit { border-radius: var(--radius-sm); background: var(--color-hit); color: var(--color-text); font-weight: var(--weight-medium); }
+.row.is-selected .hit { background: var(--color-surface); }
+
+@media (prefers-reduced-motion: reduce) {
+  .search-wait::before { animation: none; }
+}
