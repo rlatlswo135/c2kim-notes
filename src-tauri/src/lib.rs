@@ -3,6 +3,7 @@ mod connection;
 mod github;
 mod merge;
 mod repo;
+mod search;
 mod settings;
 mod vault;
 mod window;
@@ -65,6 +66,7 @@ pub fn run() {
             commands::restore_entry,
             commands::purge_entry,
             commands::empty_trash,
+            commands::search_notes,
             commands::read_settings,
             commands::update_settings,
             commands::reset_settings,

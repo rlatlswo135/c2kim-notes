@@ -4,6 +4,7 @@ use crate::connection::{self, Dirs, Root, Saved, keychain};
 use crate::github::{self, GithubError, PollOutcome, REPO_NAME};
 use crate::merge;
 use crate::repo;
+use crate::search::{self, SearchResult};
 use crate::settings::{self, Edit};
 use crate::vault::{self, FileFormat, NoteFile, TreeNode};
 use crate::window;
@@ -95,6 +96,12 @@ pub async fn list_tree(vault: State<'_, Vault>) -> CommandResult<Vec<TreeNode>> 
 #[tauri::command]
 pub async fn read_note(vault: State<'_, Vault>, path: String) -> CommandResult<NoteFile> {
     vault::read_note(&vault.path()?, &path).map_err(CommandError::from)
+}
+
+/// 목록 위 검색창: 보이는 노트의 이름과 본문에서 찾는다.
+#[tauri::command]
+pub async fn search_notes(vault: State<'_, Vault>, query: String) -> CommandResult<SearchResult> {
+    search::search_notes(&vault.path()?, &query).map_err(CommandError::from)
 }
 
 #[tauri::command]
