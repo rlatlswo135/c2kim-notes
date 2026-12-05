@@ -10,6 +10,7 @@ import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
 import { outlineReporter, type OutlineStore } from "./outline";
 import { queryHighlight } from "./queryHighlight";
+import { slashMenu } from "./slash";
 import { tableKeys } from "./table";
 
 /** 줄로 가기: `line`(1부터) 안에서 `needle`(searchNeedle의 결과)이 처음 든 자리, 없으면 그 줄의 맨 앞. */
@@ -83,6 +84,7 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           // ⌘⇧\는 목차 여닫기다: 기본 키 묶음의 '짝 괄호로 커서 옮기기'를 뺀다(story.md).
           keymap.of([...defaultKeymap.filter((b) => b.key !== "Shift-Mod-\\"), ...historyKeymap]),
           markdown({ base: markdownLanguage }),
+          slashMenu,
           livePreview,
           linkClick,
           EditorView.lineWrapping,
