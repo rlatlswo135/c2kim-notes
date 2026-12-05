@@ -4,13 +4,14 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, keymap } from "@codemirror/view";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { FindBar } from "../components/FindBar";
+import { SlashMenu } from "../components/SlashMenu";
 import { findAll, searchNeedle } from "../store/search";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
 import { outlineReporter, type OutlineStore } from "./outline";
 import { queryHighlight } from "./queryHighlight";
-import { slashMenu } from "./slash";
+import { slashField, slashMenu, type SlashState } from "./slash";
 import { tableKeys } from "./table";
 
 /** 줄로 가기: `line`(1부터) 안에서 `needle`(searchNeedle의 결과)이 처음 든 자리, 없으면 그 줄의 맨 앞. */
@@ -68,6 +69,8 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
   /** 다시 열 때 앞에 찾던 말을 그대로 쓴다. */
   const findValueRef = useRef(findValue);
   findValueRef.current = findValue;
+  /** 떠 있는 슬래시 메뉴의 상태(editor/slash.ts). 닫혀 있으면 null. */
+  const [slash, setSlash] = useState<SlashState | null>(null);
 
   useEffect(() => {
     const view = new EditorView({
@@ -94,6 +97,8 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           outlineReporter(outline),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+            const menu = update.state.field(slashField);
+            if (menu !== update.startState.field(slashField)) setSlash(menu);
             const find = update.state.field(findField);
             if (find !== update.startState.field(findField)) {
               setFindCount({ current: find ? find.current + 1 : 0, total: find?.matches.length ?? 0 });
@@ -208,6 +213,7 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
         />
       )}
       <div className="editor-host" ref={hostRef} />
+      {slash && viewRef.current && <SlashMenu view={viewRef.current} slash={slash} />}
     </>
   );
 }
