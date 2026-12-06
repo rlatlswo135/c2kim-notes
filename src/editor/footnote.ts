@@ -1,5 +1,7 @@
+import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
-import { StateField, type EditorState } from "@codemirror/state";
+import { ChangeSet, StateField, type EditorState, type TransactionSpec } from "@codemirror/state";
+import type { SyntaxNode } from "@lezer/common";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tipPosition, TIP_DELAY_MS } from "../components/NameTip";
 import { hasModKey } from "../platform";
@@ -197,5 +199,99 @@ const footnoteTip = ViewPlugin.fromClass(
   },
 );
 
-/** 각주의 편집기 확장: 각주 모으기, ⌘+클릭으로 오가기, 미리 보기. */
-export const footnotes = [footnoteField, footnoteClick, footnoteTip];
+/** 커서가 코드 안인지: 코드 블록의 줄(여닫는 줄 포함)이거나 인라인 코드의 안쪽. */
+function inCode(state: EditorState, pos: number): boolean {
+  const line = state.doc.lineAt(pos).number;
+  for (const side of [-1, 1] as const) {
+    for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side); node; node = node.parent) {
+      if (node.name === "FencedCode" || node.name === "CodeBlock") {
+        if (line >= state.doc.lineAt(node.from).number && line <= state.doc.lineAt(node.to).number) return true;
+      } else if (node.name === "InlineCode" && pos > node.from && pos < node.to) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * ⌥⌘F(Windows·Linux는 Ctrl+Alt+F). 아무 일도 하지 않으면 null.
+ * - 커서가 설명 줄에 있으면 새로 넣지 않고 그 각주의 첫 참조 바로 뒤로 돌아간다(그 설명 줄을 가리키는 참조가 없으면 아무 일도 없다).
+ * - 커서가 코드 안이면 아무 일도 없다.
+ * - 그 밖에는 선택의 뒤쪽 끝에 `[^n]`을 넣고(선택한 글자는 남는다) 문서 맨 아래에 설명 줄 `[^n]: `을 넣어 커서를 그 줄 끝에 둔다.
+ *   n은 코드 밖 참조·설명 줄의 숫자 이름 가운데 가장 큰 수 + 1(없으면 1). 끝의 빈 줄들은 없는 것으로 보고 글이 있는 마지막 줄이 설명 줄이면
+ *   바로 다음 줄에, 아니면 빈 줄 하나를 두고 넣는다. 새 설명 줄이 문서의 마지막 줄이 된다. 앞의 입력과 따로 묶어 ⌘Z 한 번에 함께 사라진다.
+ */
+export function insertFootnote(state: EditorState): TransactionSpec | null {
+  const notes = state.field(footnoteField, false);
+  const head = state.selection.main.head;
+  if (!notes || inCode(state, head)) return null;
+  const { doc } = state;
+  const def = notes.defs.find((d) => d.from === doc.lineAt(head).from);
+  if (def) {
+    const ref = notes.refs.find((r) => r.name === def.name);
+    return ref ? { selection: { anchor: ref.to }, scrollIntoView: true } : null;
+  }
+  const used = [...notes.refs, ...notes.defs].map((x) => (/^\d+$/.test(x.name) ? Number(x.name) : 0));
+  const name = String(Math.max(0, ...used) + 1);
+  const ref = state.changes({ from: state.selection.main.to, insert: `[^${name}]` });
+  const after = ref.apply(doc);
+  let last = after.lines;
+  while (last > 1 && !after.line(last).text.trim()) last--;
+  const end = after.line(last);
+  const line = (DEF_LINE.test(end.text) ? "\n" : "\n\n") + `[^${name}]: `;
+  const changes = ref.compose(ChangeSet.of({ from: end.to, to: after.length, insert: line }, after.length));
+  return {
+    changes,
+    selection: { anchor: changes.newLength },
+    scrollIntoView: true,
+    annotations: isolateHistory.of("full"),
+    userEvent: "input",
+  };
+}
+
+/**
+ * 단축키는 글자가 아니라 물리 키(`KeyF`)로 듣는다: macOS의 ⌥F는 글자 `ƒ`를 내고, 한글 입력 중의 키는 키 묶음에 오지 않는다.
+ * 조합 중에 누르면 조합(입력기가 확정한다)이 끝난 뒤에 넣는다: 조합 중이던 글자가 사라지거나 `[^n]` 안에 끼지 않는다.
+ * 조합 중의 키는 막지 않는다(입력기의 확정을 막지 않게).
+ */
+const footnoteKey = ViewPlugin.fromClass(
+  class {
+    pending = false;
+    constructor(readonly view: EditorView) {
+      view.dom.addEventListener("keydown", this.onKeyDown, true);
+      view.dom.addEventListener("compositionend", this.later);
+    }
+    onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "KeyF" || !e.altKey || e.shiftKey || !hasModKey(e)) return;
+      e.stopPropagation();
+      if (e.isComposing || this.view.composing) {
+        this.pending = true;
+        this.later();
+        return;
+      }
+      e.preventDefault();
+      this.run();
+    };
+    later = () => {
+      if (this.pending) window.setTimeout(() => this.flush());
+    };
+    flush() {
+      if (!this.pending || this.view.composing) return;
+      this.pending = false;
+      this.run();
+    }
+    run() {
+      const spec = insertFootnote(this.view.state);
+      if (spec) this.view.dispatch(spec);
+    }
+    update(update: ViewUpdate) {
+      if (this.pending && !update.view.composing) this.later();
+    }
+    destroy() {
+      this.view.dom.removeEventListener("keydown", this.onKeyDown, true);
+      this.view.dom.removeEventListener("compositionend", this.later);
+    }
+  },
+);
+
+/** 각주의 편집기 확장: 각주 모으기, ⌘+클릭으로 오가기, 미리 보기, ⌥⌘F로 넣기. */
+export const footnotes = [footnoteField, footnoteClick, footnoteTip, footnoteKey];
