@@ -2,9 +2,10 @@ import { syntaxTree } from "@codemirror/language";
 import { EditorState, StateField, type Range } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import type { SyntaxNodeRef } from "@lezer/common";
-import { blockIconElement, type BlockIconName } from "../components/blockIcons";
+import { blockIconElement, chevronElement, type BlockIconName } from "../components/blockIcons";
 import { isMac } from "../platform";
 import { currentMatch, findField } from "./find";
+import { foldBody, foldField, titleCursor, toggleSpec, type Fold } from "./fold";
 import { imageBlock, imageLine } from "./image";
 import { rawTable, tableLines, tableWidget } from "./table";
 
@@ -48,6 +49,9 @@ const INLINE_STYLE: Record<string, Decoration> = {
 /** 링크 글자에 붙는 꾸밈. 주소는 ⌘/Ctrl+클릭으로 연다(links.ts). */
 const linkText = (url: string) => Decoration.mark({ class: "cm-link", attributes: { "data-url": url, title: LINK_TITLE } });
 const lineClass = (cls: string) => Decoration.line({ class: cls });
+const foldHead = lineClass("cm-fold-head");
+/** 원문이 드러난 `<summary>` 줄의 제목 글자. */
+const foldRawTitle = Decoration.mark({ class: "cm-fold-raw-title" });
 
 class BulletWidget extends WidgetType {
   eq() {
@@ -66,12 +70,16 @@ class BulletWidget extends WidgetType {
  * 클릭한 자리와 커서가 놓이는 줄이 어긋난다. 높이를 재는 블록 위젯으로 간격을 낸다.
  */
 class CodeGapWidget extends WidgetType {
-  eq() {
-    return true;
+  /** `body`: 펴진 접는 글의 내용 안이다(세로선이 이어지게 `cm-fold-body`를 붙인다). */
+  constructor(readonly body: boolean) {
+    super();
+  }
+  eq(other: CodeGapWidget) {
+    return other.body === this.body;
   }
   toDOM() {
     const gap = document.createElement("div");
-    gap.className = "cm-code-gap";
+    gap.className = this.body ? "cm-code-gap cm-fold-body" : "cm-code-gap";
     gap.setAttribute("aria-hidden", "true");
     return gap;
   }
@@ -79,8 +87,11 @@ class CodeGapWidget extends WidgetType {
     return 8;
   }
 }
-const codeGapAbove = Decoration.widget({ widget: new CodeGapWidget(), block: true, side: -1 });
-const codeGapBelow = Decoration.widget({ widget: new CodeGapWidget(), block: true, side: 1 });
+const codeGap = (body: boolean) => ({
+  above: Decoration.widget({ widget: new CodeGapWidget(body), block: true, side: -1 }),
+  below: Decoration.widget({ widget: new CodeGapWidget(body), block: true, side: 1 }),
+});
+const CODE_GAP = { plain: codeGap(false), body: codeGap(true) };
 
 class HrWidget extends WidgetType {
   eq() {
@@ -144,6 +155,57 @@ class CheckboxWidget extends WidgetType {
   }
 }
 
+/** 제목이 없거나 빈 접는 글의 제목 자리. */
+const FOLD_UNTITLED = "접는 글";
+
+/**
+ * 접는 글의 제목 줄(커서가 여는 줄·닫는 줄에 없을 때): 줄의 원문 대신 여닫기 단추와 제목 글자. 단추는 문서를 바꾸지 않고 접고 펴며(fold.ts)
+ * 커서를 옮기지 않는다. 제목 글자를 누르면 커서가 원문의 제목 글자에 놓여 원문이 드러난다. 단추는 체크 상자처럼 Tab으로 서지 않는다.
+ */
+class FoldHeadWidget extends WidgetType {
+  constructor(
+    readonly title: string,
+    readonly open: boolean,
+  ) {
+    super();
+  }
+  eq(other: FoldHeadWidget) {
+    return other.title === this.title && other.open === this.open;
+  }
+  toDOM(view: EditorView) {
+    const head = document.createElement("span");
+    const name = this.title || FOLD_UNTITLED;
+    const button = document.createElement("span");
+    button.className = "cm-fold-btn";
+    button.setAttribute("role", "button");
+    button.setAttribute("aria-expanded", String(this.open));
+    button.setAttribute("aria-label", `${name} ${this.open ? "접기" : "펴기"}`);
+    button.append(chevronElement());
+    button.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const spec = toggleSpec(view.state, view.posAtDOM(head));
+      if (spec) view.dispatch(spec);
+    });
+    const title = document.createElement("span");
+    title.className = this.title ? "cm-fold-title" : "cm-fold-title is-empty";
+    title.textContent = name;
+    title.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const at = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+      const offset = at && title.contains(at.startContainer) ? at.startOffset : null;
+      view.dispatch({ selection: { anchor: titleCursor(view.state, view.posAtDOM(head), offset) } });
+      view.focus();
+    });
+    head.append(button, title);
+    return head;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
 function toggleTask(view: EditorView, pos: number) {
   const ln = view.state.doc.lineAt(pos);
   const m = /\[([ xX])\]/.exec(ln.text.slice(pos - ln.from));
@@ -181,6 +243,14 @@ function buildDecorations(state: EditorState): DecorationSet {
   /** 콜아웃인 인용 블록의 줄. 이 줄의 `>`에는 인용 꾸밈(`cm-quote`)을 붙이지 않는다. */
   const calloutLines = new Set<number>();
   const found = currentMatch(state);
+  const folds = state.field(foldField, false) ?? [];
+  /** 펴진 접는 글의 내용. 그 줄과 그 사이의 블록 위젯(표·그림·간격)에 `cm-fold-body`를 붙인다. */
+  const bodies = folds.flatMap((f) => {
+    const body = foldBody(f);
+    return f.open && body ? [body] : [];
+  });
+  const inBody = (pos: number) => bodies.some((b) => pos >= b.from && pos <= b.to);
+  const gap = (pos: number) => (inBody(pos) ? CODE_GAP.body : CODE_GAP.plain);
 
   syntaxTree(state).iterate({
     enter(node) {
@@ -254,7 +324,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       symbol(node.from, line.altFrom);
       symbol(line.altTo, node.to);
     } else deco.push(hiddenLine.range(line.from, line.to));
-    deco.push(imageBlock(line.to, line.src, line.alt));
+    deco.push(imageBlock(line.to, line.src, line.alt, inBody(line.from)));
   }
 
   /** `[글자](주소 "제목")`: 글자만 남기고 나머지는 기호로 다룬다. 주소가 없는 참조 링크는 그대로 둔다. */
@@ -306,7 +376,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       deco.push(...rawTable(doc, node.node));
       return;
     }
-    deco.push(tableWidget(doc, node.node));
+    deco.push(tableWidget(doc, node.node, inBody(from)));
     return false;
   }
 
@@ -332,7 +402,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       if (n === last) cls.push("cm-callout-last");
       deco.push(Decoration.line({ class: cls.join(" "), attributes: { "data-kind": kind } }).range(doc.line(n).from));
     }
-    deco.push(codeGapAbove.range(head.from), codeGapBelow.range(doc.line(last).to));
+    deco.push(gap(head.from).above.range(head.from), gap(head.from).below.range(doc.line(last).to));
     if (active.has(first)) deco.push(markVisible.range(textFrom, head.to));
     else deco.push(Decoration.replace({ widget: new CalloutLabelWidget(kind) }).range(textFrom, head.to));
   }
@@ -368,11 +438,11 @@ function buildDecorations(state: EditorState): DecorationSet {
       const cls = ["cm-code"];
       if (n === top) {
         cls.push("cm-code-first");
-        deco.push(codeGapAbove.range(doc.line(n).from));
+        deco.push(gap(doc.line(n).from).above.range(doc.line(n).from));
       }
       if (n === bottom) {
         cls.push("cm-code-last");
-        deco.push(codeGapBelow.range(doc.line(n).to));
+        deco.push(gap(doc.line(n).from).below.range(doc.line(n).to));
       }
       deco.push(lineClass(cls.join(" ")).range(doc.line(n).from));
     }
@@ -381,15 +451,60 @@ function buildDecorations(state: EditorState): DecorationSet {
   for (const n of active) {
     if (!noBand.has(n)) deco.push(lineClass("cm-cursor-line").range(doc.line(n).from));
   }
-  return Decoration.set(deco, true);
+
+  /** 접는 글이 대신 그리는 범위. 위에서 만든 꾸밈 가운데 여기서 시작하는 것은 버린다(접힌 표·그림·코드의 바탕·간격이 남지 않게). */
+  const covered: { from: number; to: number }[] = [];
+  const foldDeco: Range<Decoration>[] = [];
+  const cover = (from: number, to: number, decoration: Decoration) => {
+    covered.push({ from, to });
+    foldDeco.push(decoration.range(from, to));
+  };
+  const raw = (from: number, to: number) => {
+    if (from < to) foldDeco.push(markVisible.range(from, to));
+  };
+
+  /**
+   * 접는 글(S011): 커서가 여는 줄(`<details>`·`<summary>` 줄)이나 닫는 줄에 없으면 여는 줄은 제목 줄 하나(단추와 제목)로, 닫는 줄은 가린다.
+   * 있으면 그 줄들은 원문이다(태그는 원문 기호 색, 제목 글자는 굵게). 접혀 있으면 내용은 어느 때나 가린다. 펴져 있으면 내용의 줄마다 `cm-fold-body`.
+   */
+  function fold(f: Fold) {
+    const open = doc.lineAt(f.from);
+    const close = doc.lineAt(f.closeFrom);
+    const headLine = lineNo(f.headFrom);
+    const shown = active.has(open.number) || active.has(headLine) || active.has(close.number);
+    const body = foldBody(f);
+    if (body && !f.open) cover(body.from, shown ? body.to : close.to, hiddenLine);
+    else if (!shown) cover(close.from, close.to, hiddenLine);
+    if (body && f.open) {
+      for (let n = lineNo(body.from); n <= lineNo(body.to); n++) foldDeco.push(lineClass("cm-fold-body").range(doc.line(n).from));
+    }
+    if (shown) {
+      if (open.number !== headLine) raw(open.from, open.to);
+      if (f.summary) {
+        raw(f.headFrom, f.summary.from);
+        if (f.summary.from < f.summary.to) foldDeco.push(foldRawTitle.range(f.summary.from, f.summary.to));
+        raw(f.summary.to, f.headTo);
+      } else raw(f.headFrom, f.headTo);
+      raw(close.from, close.to);
+      return;
+    }
+    if (open.number !== headLine) cover(open.from, open.to, hiddenLine);
+    foldDeco.push(foldHead.range(f.headFrom));
+    cover(f.headFrom, f.headTo, Decoration.replace({ widget: new FoldHeadWidget(f.title, f.open) }));
+  }
+  for (const f of folds) fold(f);
+
+  const kept = deco.filter((r) => !covered.some((c) => r.from >= c.from && r.from <= c.to));
+  return Decoration.set([...kept, ...foldDeco], true);
 }
 
 export const livePreview = StateField.define<DecorationSet>({
   create: buildDecorations,
   update(value, tr) {
-    // 찾기의 지금 일치가 바뀌면 표의 모습이 따라 바뀐다(커서는 그대로다).
+    // 찾기의 지금 일치가 바뀌면 표의 모습이 따라 바뀐다(커서는 그대로다). 접는 글을 접고 펴는 것은 문서 밖의 상태다.
     const findMoved = tr.state.field(findField, false) !== tr.startState.field(findField, false);
-    if (tr.docChanged || tr.selection || findMoved || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
+    const foldMoved = tr.state.field(foldField, false) !== tr.startState.field(foldField, false);
+    if (tr.docChanged || tr.selection || findMoved || foldMoved || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
       return buildDecorations(tr.state);
     }
     return value;

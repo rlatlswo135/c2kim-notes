@@ -135,15 +135,17 @@ class ImageWidget extends WidgetType {
   constructor(
     readonly src: string,
     readonly alt: string,
+    /** 펴진 접는 글의 내용 안이다(세로선이 이어지게 `cm-fold-body`를 붙인다). */
+    readonly body: boolean,
   ) {
     super();
   }
   eq(other: ImageWidget) {
-    return other.src === this.src && other.alt === this.alt;
+    return other.src === this.src && other.alt === this.alt && other.body === this.body;
   }
   toDOM(view: EditorView) {
     const block = document.createElement("div");
-    block.className = "cm-img-block";
+    block.className = this.body ? "cm-img-block cm-fold-body" : "cm-img-block";
     const loader = view.plugin(imageLoader);
     const draw = () => {
       const entry = loader?.get(this.src) ?? { status: "fail" };
@@ -236,9 +238,9 @@ export function imageLine(doc: Text, node: SyntaxNode): { from: number; to: numb
   };
 }
 
-/** 그림 줄 아래의 그림 블록. 커서가 그 줄에 있든 없든 같은 꾸밈이다. */
-export function imageBlock(at: number, src: string, alt: string): Range<Decoration> {
-  return Decoration.widget({ widget: new ImageWidget(src, alt), block: true, side: 1 }).range(at);
+/** 그림 줄 아래의 그림 블록. 커서가 그 줄에 있든 없든 같은 꾸밈이다. `body`는 펴진 접는 글의 내용 안인지다. */
+export function imageBlock(at: number, src: string, alt: string, body = false): Range<Decoration> {
+  return Decoration.widget({ widget: new ImageWidget(src, alt, body), block: true, side: 1 }).range(at);
 }
 
 /** 그 줄(번호)이 그림 줄인지. */

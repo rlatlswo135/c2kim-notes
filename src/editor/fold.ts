@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import { MapMode, StateEffect, StateField, type EditorState, type Transaction } from "@codemirror/state";
+import { MapMode, StateEffect, StateField, type EditorState, type Transaction, type TransactionSpec } from "@codemirror/state";
 import { currentMatch, findField } from "./find";
 
 /*
@@ -151,6 +151,36 @@ function openReached(folds: Fold[], tr: Transaction): Fold[] {
 
 /** 제목 줄의 맨 앞(`headFrom`)으로 가리킨 접는 글을 접거나 편다. */
 export const toggleFold = StateEffect.define<number>();
+
+/**
+ * 여닫기 단추: 커서는 그대로다. 다만 접을 때 선택의 어느 한 끝이라도 내용 안에 있으면 선택을 풀고 닫는 줄 다음 줄의 맨 앞
+ * (다음 줄이 없으면 닫는 줄의 끝)에 커서 하나를 둔다(커서 때문에 곧바로 다시 펴지지 않게).
+ */
+export function toggleSpec(state: EditorState, headFrom: number): TransactionSpec | null {
+  const fold = state.field(foldField).find((f) => f.headFrom === headFrom);
+  if (!fold) return null;
+  const effects = toggleFold.of(headFrom);
+  const body = foldBody(fold);
+  const inside = (pos: number) => !!body && pos >= body.from && pos <= body.to;
+  if (!fold.open || !state.selection.ranges.some((r) => inside(r.anchor) || inside(r.head))) return { effects };
+  const close = state.doc.lineAt(fold.closeFrom);
+  const after = close.number < state.doc.lines ? close.to + 1 : close.to;
+  return { effects, selection: { anchor: after } };
+}
+
+/**
+ * 제목 글자를 눌렀을 때 커서가 갈 원문 자리: 원문의 제목 글자에서 누른 글자 자리(`offset`, 모르면 제목의 맨 앞).
+ * 제목 안에 태그가 있어 보이는 글자와 원문이 다르면 제목의 맨 앞이다. 제목이 없거나 비어 있으면 여는 줄 `<details>`의 끝.
+ */
+export function titleCursor(state: EditorState, headFrom: number, offset: number | null): number {
+  const fold = state.field(foldField).find((f) => f.headFrom === headFrom);
+  if (!fold) return headFrom;
+  if (!fold.title || !fold.summary) return fold.openTagEnd;
+  const raw = state.sliceDoc(fold.summary.from, fold.summary.to);
+  const lead = raw.length - raw.trimStart().length;
+  const plain = raw.trim() === fold.title;
+  return fold.summary.from + lead + (plain && offset !== null ? Math.min(offset, fold.title.length) : 0);
+}
 
 export const foldField = StateField.define<readonly Fold[]>({
   create: (state) => scanFolds(state).map((f) => ({ ...f, open: f.initial })),

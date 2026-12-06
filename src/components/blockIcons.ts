@@ -58,6 +58,23 @@ export const BLOCK_ICONS: Record<BlockIconName, IconShape[]> = {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+/** 접는 글의 여닫기 화살표(12px, `svg.chev`): 목록의 폴더 화살표(Icons.tsx의 `ChevronIcon`)와 같은 그림을 편집기 위젯용 DOM으로. */
+export function chevronElement(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "chev");
+  svg.setAttribute("viewBox", "0 0 12 12");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", "M4 2l4 4-4 4");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.5");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  return svg;
+}
+
 /** 편집기 위젯 안에 넣을 아이콘(`svg.ico`, 화면 낭독기에는 읽히지 않는다). */
 export function blockIconElement(name: BlockIconName): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");

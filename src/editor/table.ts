@@ -128,15 +128,17 @@ class TableWidget extends WidgetType {
   constructor(
     readonly source: string,
     readonly table: TableData,
+    /** 펴진 접는 글의 내용 안이다(세로선이 이어지게 `cm-fold-body`를 붙인다). */
+    readonly body: boolean,
   ) {
     super();
   }
   eq(other: TableWidget) {
-    return other.source === this.source;
+    return other.source === this.source && other.body === this.body;
   }
   toDOM(view: EditorView) {
     const block = document.createElement("div");
-    block.className = "cm-table-block";
+    block.className = this.body ? "cm-table-block cm-fold-body" : "cm-table-block";
     const scroll = document.createElement("div");
     scroll.className = "cm-table-scroll";
     const el = document.createElement("table");
@@ -190,10 +192,10 @@ export function tableLines(doc: Text, table: SyntaxNode): { from: number; to: nu
   return { from: doc.lineAt(table.from).from, to: doc.lineAt(table.to).to };
 }
 
-/** 커서가 표 밖일 때: 원문 줄 전체를 표 위젯으로 바꾸는 꾸밈. */
-export function tableWidget(doc: Text, table: SyntaxNode): Range<Decoration> {
+/** 커서가 표 밖일 때: 원문 줄 전체를 표 위젯으로 바꾸는 꾸밈. `body`는 펴진 접는 글의 내용 안인지다. */
+export function tableWidget(doc: Text, table: SyntaxNode, body = false): Range<Decoration> {
   const { from, to } = tableLines(doc, table);
-  const widget = new TableWidget(doc.sliceString(from, to), readTable(doc, table, from));
+  const widget = new TableWidget(doc.sliceString(from, to), readTable(doc, table, from), body);
   return Decoration.replace({ widget, block: true }).range(from, to);
 }
 
