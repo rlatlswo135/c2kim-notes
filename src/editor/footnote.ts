@@ -58,7 +58,7 @@ function escaped(text: string, pos: number): boolean {
 function readFootnotes(state: EditorState, tree: Tree = syntaxTree(state)): Footnotes {
   const { doc } = state;
   const codeLines = new Set<number>();
-  /** 인라인 코드와 주소가 있는 링크(`[^1](주소)`)의 범위: 그 안의 `[^이름]`은 참조가 아니다. */
+  /** 인라인 코드와 주소가 있는 링크(`[^1](주소)`)의 범위: 그 안의 `[^이름]`은 참조가 아니다. 링크 안의 인라인 코드도 따로 든다(이름 세기에서 뺀다). */
   const skip: { from: number; to: number; code: boolean }[] = [];
   tree.iterate({
     enter(node) {
@@ -67,10 +67,11 @@ function readFootnotes(state: EditorState, tree: Tree = syntaxTree(state)): Foot
         for (let n = doc.lineAt(node.from).number; n <= last; n++) codeLines.add(n);
         return false;
       }
-      if (node.name === "InlineCode" || ((node.name === "Link" || node.name === "Image") && node.node.getChild("URL"))) {
-        skip.push({ from: node.from, to: node.to, code: node.name === "InlineCode" });
+      if (node.name === "InlineCode") {
+        skip.push({ from: node.from, to: node.to, code: true });
         return false;
       }
+      if ((node.name === "Link" || node.name === "Image") && node.node.getChild("URL")) skip.push({ from: node.from, to: node.to, code: false });
     },
   });
 
@@ -130,10 +131,9 @@ export const footnoteField = StateField.define<Footnotes>({
 export function footnoteJump(state: EditorState, pos: number): number | null {
   const notes = state.field(footnoteField, false);
   if (!notes) return null;
-  // 붙은 참조(`[^a][^b]`)의 경계에서는 그 자리에서 시작하는 뒤 참조다(번호 위젯의 자리는 그 참조의 시작이다).
-  const numbered = notes.refs.filter((r) => r.number !== null);
-  const ref = numbered.find((r) => r.from === pos) ?? numbered.find((r) => pos > r.from && pos <= r.to);
-  if (ref) return notes.defs.find((d) => d.number === ref.number)?.textFrom ?? null;
+  // 붙은 참조(`[^a][^b]`)의 경계에서는 그 자리에서 시작하는 뒤 참조다(번호 위젯의 자리는 그 참조의 시작이다). 그 참조에 번호가 없으면 가지 않는다.
+  const ref = notes.refs.find((r) => r.from === pos) ?? notes.refs.find((r) => r.number !== null && pos > r.from && pos <= r.to);
+  if (ref) return ref.number === null ? null : (notes.defs.find((d) => d.number === ref.number)?.textFrom ?? null);
   const def = notes.defs.find((d) => d.number !== null && pos >= d.from && pos < d.textFrom);
   return def ? (notes.refs.find((r) => r.number === def.number)?.to ?? null) : null;
 }
@@ -259,8 +259,11 @@ export function insertFootnote(state: EditorState): TransactionSpec | null {
   const line = (DEF_LINE.test(end.text) ? "\n" : "\n\n") + `[^${name}]: `;
   const changes = ref.compose(ChangeSet.of({ from: end.to, to: after.length, insert: line }, after.length));
   // 넣은 참조와 설명 줄이 실제로 이어지는지 넣은 뒤의 문서로 확인한다: 바로 앞의 역슬래시(이스케이프), 닫히지 않은 코드 울타리(설명 줄이 코드가 된다) 등.
+  // 문서 끝까지 구문을 0.2초 안에 읽지 못하면 확인할 수 없으므로 넣지 않는다(아주 긴 노트에서 키가 아무 일도 하지 않을 수 있다).
   const next = state.update({ changes }).state;
-  const check = readFootnotes(next, ensureSyntaxTree(next, next.doc.length, 200) ?? syntaxTree(next));
+  const tree = ensureSyntaxTree(next, next.doc.length, 200);
+  if (!tree) return null;
+  const check = readFootnotes(next, tree);
   const linked = check.refs.some((r) => r.from === at && r.name === name && r.number !== null);
   if (!linked || !check.defs.some((d) => d.name === name && d.textFrom === changes.newLength && d.number !== null)) return null;
   return {
