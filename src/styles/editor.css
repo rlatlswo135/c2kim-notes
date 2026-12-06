@@ -103,6 +103,22 @@
 .page .cm-editor .cm-fold-body.cm-quote::before { inset-inline-start: calc(var(--fold-guide-x) - var(--fold-indent) - 2px); }
 @media (prefers-reduced-motion: reduce) { .page .cm-editor .cm-fold-btn { transition-duration: 0.01ms; } }
 
+/* 각주(S011): 참조는 그 줄 글자의 0.75배 위첨자(강조색, 숫자 폭 고정). 줄 높이를 건드리지 않게 자리만 올린다(vertical-align: super를 쓰지 않는다).
+   올리고 누르는 영역은 숫자보다 좌우 4px, 위아래 6px 넓다. 바로 이어진 참조는 4px 띄운다 */
+.page .cm-editor .cm-fn-ref { position: relative; inset-block-start: -0.45em; padding-inline-start: 1px; color: var(--footnote-num); font-size: 0.75em; font-weight: var(--weight-medium); line-height: 1; font-variant-numeric: tabular-nums; cursor: text; }
+.page .cm-editor .cm-fn-ref::before { content: ""; position: absolute; inset: calc(var(--space-3) / -2) calc(var(--space-1) * -1); }
+.page .cm-editor .cm-fn-ref.is-next { margin-inline-start: var(--space-1); }
+/* 설명 줄: 보조 글자색. 번호는 줄의 왼쪽 끝, 글은 --footnote-indent에서 시작하고 넘어간 줄도 같은 자리 */
+.page .cm-editor .cm-fn-def { color: var(--footnote-text); }
+.page .cm-editor .cm-fn-def-hang { padding-inline-start: var(--footnote-indent); }
+.page .cm-editor .cm-fn-num { display: inline-block; box-sizing: border-box; min-width: var(--footnote-indent); margin-inline-start: calc(var(--footnote-indent) * -1); padding-inline-end: var(--space-2); color: var(--footnote-num); font-weight: var(--weight-medium); font-variant-numeric: tabular-nums; }
+/* 각주 묶음의 첫 설명 줄: 위에 12px을 두고 64px 길이의 1px 선. 커서가 와서 원문이 드러나도 그대로다(줄 높이가 바뀌지 않는다) */
+.page .cm-editor .cm-fn-def-first { position: relative; padding-block-start: var(--space-3); }
+.page .cm-editor .cm-fn-def-first::after { content: ""; position: absolute; inset-block-start: 0; inset-inline-start: 0; width: var(--space-8); height: var(--border-width); background: var(--color-border); }
+/* 펴진 접는 글 안의 설명 줄: 번호 칸과 선이 접는 글의 들여쓰기 뒤에서 시작한다 */
+.page .cm-editor .cm-fold-body.cm-fn-def-hang { padding-inline-start: calc(var(--fold-indent) + var(--footnote-indent)); }
+.page .cm-editor .cm-fold-body.cm-fn-def-first::after { inset-inline-start: var(--fold-indent); }
+
 /* 인라인: 굵게·기울임·취소선(취소선 글자색, 선 1.5px)·인라인 코드·링크(밑줄 색·굵기) */
 .page .cm-editor .cm-strong { font-weight: var(--weight-bold); }
 .page .cm-editor .cm-em { font-style: italic; }

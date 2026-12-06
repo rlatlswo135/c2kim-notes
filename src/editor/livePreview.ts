@@ -6,6 +6,7 @@ import { blockIconElement, chevronElement, type BlockIconName } from "../compone
 import { isMac } from "../platform";
 import { currentMatch, findField } from "./find";
 import { foldBody, foldField, foldShown, titleCursor, toggleSpec, type Fold } from "./fold";
+import { footnoteField } from "./footnote";
 import { imageBlock, imageLine } from "./image";
 import { rawTable, tableLines, tableWidget } from "./table";
 
@@ -155,6 +156,47 @@ class CheckboxWidget extends WidgetType {
   }
 }
 
+/** 각주 참조(S011): 원문 `[^이름]` 대신 작은 번호(위첨자). 바로 앞 참조에 붙어 있으면 `is-next`(4px 띄움). 누르면 커서가 놓인다. */
+class FootnoteRefWidget extends WidgetType {
+  constructor(
+    readonly number: number,
+    readonly next: boolean,
+  ) {
+    super();
+  }
+  eq(other: FootnoteRefWidget) {
+    return other.number === this.number && other.next === this.next;
+  }
+  toDOM() {
+    const ref = document.createElement("span");
+    ref.className = this.next ? "cm-fn-ref is-next" : "cm-fn-ref";
+    ref.textContent = String(this.number);
+    return ref;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
+/** 각주 설명 줄의 `[^이름]: ` 자리에 서는 번호(`1.`). 번호는 줄의 왼쪽 끝에 걸리고 글은 번호 칸 뒤에서 시작한다(editor.css). */
+class FootnoteNumWidget extends WidgetType {
+  constructor(readonly number: number) {
+    super();
+  }
+  eq(other: FootnoteNumWidget) {
+    return other.number === this.number;
+  }
+  toDOM() {
+    const num = document.createElement("span");
+    num.className = "cm-fn-num";
+    num.textContent = `${this.number}.`;
+    return num;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
 /** 제목이 없거나 빈 접는 글의 제목 자리. */
 const FOLD_UNTITLED = "접는 글";
 
@@ -251,6 +293,11 @@ function buildDecorations(state: EditorState): DecorationSet {
   });
   const inBody = (pos: number) => bodies.some((b) => pos >= b.from && pos <= b.to);
   const gap = (pos: number) => (inBody(pos) ? CODE_GAP.body : CODE_GAP.plain);
+  const notes = state.field(footnoteField, false);
+  /** 번호가 붙는 각주 참조의 시작 자리 → 번호(표 위젯도 같은 번호로 그린다). */
+  const noteNumbers = new Map((notes?.refs ?? []).flatMap((r) => (r.number === null ? [] : [[r.from, r.number] as const])));
+  /** 표 위젯으로 바뀐 범위. 그 안의 각주 참조는 표 위젯이 그린다. */
+  const tableRanges: { from: number; to: number }[] = [];
 
   syntaxTree(state).iterate({
     enter(node) {
@@ -376,7 +423,8 @@ function buildDecorations(state: EditorState): DecorationSet {
       deco.push(...rawTable(doc, node.node));
       return;
     }
-    deco.push(tableWidget(doc, node.node, inBody(from)));
+    tableRanges.push({ from, to });
+    deco.push(tableWidget(doc, node.node, inBody(from), noteNumbers));
     return false;
   }
 
@@ -446,6 +494,28 @@ function buildDecorations(state: EditorState): DecorationSet {
       }
       deco.push(lineClass(cls.join(" ")).range(doc.line(n).from));
     }
+  }
+
+  /**
+   * 각주(S011): 커서가 그 줄에 없으면 참조는 작은 번호, 설명 줄은 `[^이름]: ` 자리에 번호가 붙은 줄(걸어 쓰기)이다. 커서 줄은 원문 기호 색.
+   * 설명 줄의 글자색과 묶음 첫 줄의 선·위 간격은 커서가 와도 남는다(줄 높이가 바뀌지 않게). 번호가 없는 것은 원문 그대로다.
+   */
+  let prevRef = -1;
+  for (const r of notes?.refs ?? []) {
+    if (r.number === null || tableRanges.some((t) => r.from >= t.from && r.to <= t.to)) continue;
+    if (onActiveLine(r.from)) deco.push(markVisible.range(r.from, r.to));
+    else deco.push(Decoration.replace({ widget: new FootnoteRefWidget(r.number, r.from === prevRef) }).range(r.from, r.to));
+    prevRef = r.to;
+  }
+  for (const d of notes?.defs ?? []) {
+    if (d.number === null) continue;
+    const raw = onActiveLine(d.from);
+    const cls = ["cm-fn-def"];
+    if (d.first) cls.push("cm-fn-def-first");
+    if (!raw) cls.push("cm-fn-def-hang");
+    deco.push(lineClass(cls.join(" ")).range(d.from));
+    if (raw) deco.push(markVisible.range(d.from, d.textFrom));
+    else deco.push(Decoration.replace({ widget: new FootnoteNumWidget(d.number) }).range(d.from, d.textFrom));
   }
 
   for (const n of active) {

@@ -38,11 +38,14 @@ const STYLE: Record<string, string> = {
 /** 칸 안에서 보이지 않는 기호. */
 const MARKS = new Set(["EmphasisMark", "StrikethroughMark", "CodeMark", "LinkMark", "URL", "LinkTitle", "LinkLabel"]);
 
+/** 각주 참조(S011)의 시작 자리 → 보이는 번호. 번호가 없는(설명 줄이 없는) 참조는 들어 있지 않다. */
+export type FootnoteNumbers = ReadonlyMap<number, number>;
+
 /**
- * `from`~`to` 안의 글을 꾸밈 묶음으로 읽는다. 모르는 구문(이미지 등)은 원문 그대로다.
+ * `from`~`to` 안의 글을 꾸밈 묶음으로 읽는다. 모르는 구문(이미지 등)은 원문 그대로다. 각주 참조는 본문과 같은 위첨자 번호다.
  * 인라인 코드 안에는 이스케이프가 없지만 표의 `\|`는 거기서도 세로선 글자다(GitHub와 같다).
  */
-function inline(doc: Text, parent: SyntaxNode, from: number, to: number, code = false): Inline[] {
+function inline(doc: Text, parent: SyntaxNode, from: number, to: number, notes: FootnoteNumbers, code = false): Inline[] {
   const out: Inline[] = [];
   let pos = from;
   const text = (end: number) => {
@@ -54,11 +57,12 @@ function inline(doc: Text, parent: SyntaxNode, from: number, to: number, code = 
     pos = child.to;
     if (MARKS.has(child.name)) continue;
     if (child.name === "Escape") out.push(doc.sliceString(child.from + 1, child.to));
-    else if (STYLE[child.name]) out.push({ cls: STYLE[child.name], children: inline(doc, child, child.from, child.to, code || child.name === "InlineCode") });
+    else if (STYLE[child.name]) out.push({ cls: STYLE[child.name], children: inline(doc, child, child.from, child.to, notes, code || child.name === "InlineCode") });
     else if (child.name === "Link" && child.getChild("URL")) {
       const marks = child.getChildren("LinkMark");
-      out.push({ cls: "cm-link", children: inline(doc, child, marks[0].to, marks[1]?.from ?? child.to) });
-    } else out.push(doc.sliceString(child.from, child.to));
+      out.push({ cls: "cm-link", children: inline(doc, child, marks[0].to, marks[1]?.from ?? child.to, notes) });
+    } else if (child.name === "Link" && notes.has(child.from)) out.push({ cls: "cm-fn-ref", children: [String(notes.get(child.from))] });
+    else out.push(doc.sliceString(child.from, child.to));
   }
   text(to);
   return out;
@@ -68,7 +72,7 @@ const plainLength = (content: Inline[]): number =>
   content.reduce((n, part) => n + (typeof part === "string" ? part.length : plainLength(part.children)), 0);
 
 /** 머리 줄·본문 줄 하나의 칸들. 세로선 사이마다 칸 하나이고, 맨 앞·맨 뒤의 세로선 바깥은 글이 있을 때만 칸이다. */
-function readRow(doc: Text, row: SyntaxNode, base: number): Cell[] {
+function readRow(doc: Text, row: SyntaxNode, base: number, notes: FootnoteNumbers): Cell[] {
   const pipes = row.getChildren("TableDelimiter");
   const bounds = [row.from, ...pipes.flatMap((p) => [p.from, p.to]), row.to];
   const cells: Cell[] = [];
@@ -77,7 +81,7 @@ function readRow(doc: Text, row: SyntaxNode, base: number): Cell[] {
     const edge = i === 0 || i === bounds.length - 2;
     if (edge && !doc.sliceString(from, to).trim()) continue;
     const node = row.getChildren("TableCell").find((c) => c.from >= from && c.to <= to);
-    const content = node ? inline(doc, node, node.from, node.to) : [];
+    const content = node ? inline(doc, node, node.from, node.to, notes) : [];
     // 빈 칸은 세로선 뒤 한 칸 띄운 자리.
     const at = node ? node.from : Math.min(from + 1, to);
     cells.push({ content, offset: at - base, long: plainLength(content) > LONG_CELL });
@@ -95,15 +99,15 @@ function readAlign(line: string): Align[] {
   });
 }
 
-function readTable(doc: Text, table: SyntaxNode, base: number): TableData {
+function readTable(doc: Text, table: SyntaxNode, base: number, notes: FootnoteNumbers): TableData {
   const header = table.getChild("TableHeader");
-  const head = header ? readRow(doc, header, base) : [];
+  const head = header ? readRow(doc, header, base, notes) : [];
   // 표 바로 아래의 TableDelimiter가 구분 줄이다(칸 사이의 세로선은 각 줄 안에 있다).
   const delim = table.getChild("TableDelimiter");
   const align = delim ? readAlign(doc.sliceString(delim.from, delim.to)) : [];
   const rowEnd = (row: SyntaxNode) => row.to - base;
   const rows = table.getChildren("TableRow").map((row) => {
-    const cells = readRow(doc, row, base).slice(0, head.length);
+    const cells = readRow(doc, row, base, notes).slice(0, head.length);
     // 머리 줄보다 칸이 모자라면 빈 칸을 채운다(누르면 그 줄의 끝).
     while (cells.length < head.length) cells.push({ content: [], offset: rowEnd(row), long: false });
     return cells;
@@ -130,11 +134,13 @@ class TableWidget extends WidgetType {
     readonly table: TableData,
     /** 펴진 접는 글의 내용 안이다(세로선이 이어지게 `cm-fold-body`를 붙인다). */
     readonly body: boolean,
+    /** 표 안 각주의 번호들. 원문이 같아도 번호가 바뀌면(앞쪽에 각주를 넣으면) 다시 그린다. */
+    readonly notes: string,
   ) {
     super();
   }
   eq(other: TableWidget) {
-    return other.source === this.source && other.body === this.body;
+    return other.source === this.source && other.body === this.body && other.notes === this.notes;
   }
   toDOM(view: EditorView) {
     const block = document.createElement("div");
@@ -193,9 +199,10 @@ export function tableLines(doc: Text, table: SyntaxNode): { from: number; to: nu
 }
 
 /** 커서가 표 밖일 때: 원문 줄 전체를 표 위젯으로 바꾸는 꾸밈. `body`는 펴진 접는 글의 내용 안인지다. */
-export function tableWidget(doc: Text, table: SyntaxNode, body = false): Range<Decoration> {
+export function tableWidget(doc: Text, table: SyntaxNode, body: boolean, notes: FootnoteNumbers): Range<Decoration> {
   const { from, to } = tableLines(doc, table);
-  const widget = new TableWidget(doc.sliceString(from, to), readTable(doc, table, from), body);
+  const inTable = [...notes].filter(([at]) => at >= from && at <= to).map(([, n]) => n);
+  const widget = new TableWidget(doc.sliceString(from, to), readTable(doc, table, from, notes), body, inTable.join(","));
   return Decoration.replace({ widget, block: true }).range(from, to);
 }
 

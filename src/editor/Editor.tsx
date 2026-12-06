@@ -8,6 +8,7 @@ import { SlashMenu } from "../components/SlashMenu";
 import { findAll, searchNeedle } from "../store/search";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
 import { foldField, foldKeys } from "./fold";
+import { footnoteField } from "./footnote";
 import { imageKeys, imageLoader, imageSource, type ImageSource } from "./image";
 import { imageInserting } from "./imageInsert";
 import { linkClick } from "./links";
@@ -98,6 +99,8 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           markdown({ base: markdownLanguage }),
           // 접는 글의 여닫은 상태(보기 상태). 꾸밈(livePreview)이 읽는다.
           foldField,
+          // 각주의 참조·설명 줄·번호. 꾸밈과 각주 키가 읽는다.
+          footnoteField,
           slashMenu,
           livePreview,
           imageSource.of(images),
