@@ -1,7 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState, MapMode, StateEffect, StateField, type SelectionRange, type Transaction, type TransactionSpec } from "@codemirror/state";
 import { keymap, type EditorView } from "@codemirror/view";
-import { currentMatch, findField } from "./find";
+import { currentMatch, setFind, stepFind } from "./find";
 
 /*
  * 접는 글(S011): 줄의 맨 앞의 `<details>`(`<details open>`)부터 같은 깊이의 줄 맨 앞 `</details>`까지다. 안에 또 접는 글이 있으면 짝을 세고,
@@ -134,9 +134,21 @@ function rescan(folds: readonly Fold[], tr: Transaction): Fold[] {
   }));
 }
 
+/**
+ * 찾기의 지금 일치가 막 옮겨졌는지: 찾을 말을 바꾸거나 다음·이전으로 갔거나, 앞의 지금 것을 변경에 따라 옮긴 자리와 지금 것이 다르다.
+ * 본문을 고치면 찾기 상태가 새로 만들어지므로 상태가 바뀐 것만으로는 가리지 않는다(지금 것이 그대로면 사용자가 접은 글을 다시 펴지 않는다).
+ */
+function matchMoved(tr: Transaction): { from: number } | null {
+  const now = currentMatch(tr.state);
+  if (!now) return null;
+  const before = currentMatch(tr.startState);
+  const stepped = tr.effects.some((e) => e.is(setFind) || e.is(stepFind));
+  return stepped || !before || tr.changes.mapPos(before.from, 1) !== now.from ? now : null;
+}
+
 /** 커서(움직이는 끝)나, 막 옮겨진 찾기의 지금 일치가 접힌 내용 안이면 그 접는 글을 편다. */
 function openReached(folds: Fold[], tr: Transaction): Fold[] {
-  const match = tr.state.field(findField, false) !== tr.startState.field(findField, false) ? currentMatch(tr.state) : null;
+  const match = matchMoved(tr);
   let changed = false;
   const next = folds.map((f) => {
     const body = foldBody(f);

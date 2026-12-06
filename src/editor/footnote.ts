@@ -1,7 +1,7 @@
 import { isolateHistory } from "@codemirror/commands";
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { ChangeSet, StateField, type EditorState, type TransactionSpec } from "@codemirror/state";
-import type { SyntaxNode } from "@lezer/common";
+import type { SyntaxNode, Tree } from "@lezer/common";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tipPosition, TIP_DELAY_MS } from "../components/NameTip";
 import { hasModKey } from "../platform";
@@ -37,17 +37,30 @@ export interface Footnotes {
   refs: FootnoteRef[];
   /** 코드 밖의 설명 줄 전부, 문서 순서. */
   defs: FootnoteDef[];
+  /**
+   * 코드 밖에서 쓰인 이름 전부: 참조·설명 줄에 더해 참조로 치지 않는 `[^이름]`(이스케이프한 것, 주소가 있는 링크 안의 것)도 든다.
+   * ⌥⌘F가 새 이름을 정할 때 이미 있는 이름과 겹치지 않게 한다.
+   */
+  names: string[];
 }
 
 const DEF_LINE = /^\[\^([^\s\]]+)\]: /;
 const REF = /\[\^([^\s\]]+)\]/g;
 
-function readFootnotes(state: EditorState): Footnotes {
+/** `[`가 `pos`에 있을 때 바로 앞의 역슬래시가 홀수 개면 이스케이프한 글자다. */
+function escaped(text: string, pos: number): boolean {
+  let n = 0;
+  while (pos - n - 1 >= 0 && text[pos - n - 1] === "\\") n++;
+  return n % 2 === 1;
+}
+
+/** `tree`는 다 읽은 구문 트리를 따로 넘길 때(⌥⌘F의 확인). */
+function readFootnotes(state: EditorState, tree: Tree = syntaxTree(state)): Footnotes {
   const { doc } = state;
   const codeLines = new Set<number>();
   /** 인라인 코드와 주소가 있는 링크(`[^1](주소)`)의 범위: 그 안의 `[^이름]`은 참조가 아니다. */
-  const skip: { from: number; to: number }[] = [];
-  syntaxTree(state).iterate({
+  const skip: { from: number; to: number; code: boolean }[] = [];
+  tree.iterate({
     enter(node) {
       if (node.name === "FencedCode" || node.name === "CodeBlock") {
         const last = doc.lineAt(node.to).number;
@@ -55,7 +68,7 @@ function readFootnotes(state: EditorState): Footnotes {
         return false;
       }
       if (node.name === "InlineCode" || ((node.name === "Link" || node.name === "Image") && node.node.getChild("URL"))) {
-        skip.push({ from: node.from, to: node.to });
+        skip.push({ from: node.from, to: node.to, code: node.name === "InlineCode" });
         return false;
       }
     },
@@ -63,6 +76,7 @@ function readFootnotes(state: EditorState): Footnotes {
 
   const refs: FootnoteRef[] = [];
   const defs: FootnoteDef[] = [];
+  const names: string[] = [];
   for (let n = 1; n <= doc.lines; n++) {
     if (codeLines.has(n)) continue;
     const line = doc.line(n);
@@ -71,8 +85,10 @@ function readFootnotes(state: EditorState): Footnotes {
     for (const m of line.text.matchAll(REF)) {
       const from = line.from + m.index;
       const to = from + m[0].length;
-      // 설명 줄의 앞머리, 이스케이프한 `\[`, 코드 안은 참조가 아니다.
-      if ((def && m.index === 0) || line.text[m.index - 1] === "\\" || skip.some((s) => from >= s.from && to <= s.to)) continue;
+      const inCode = skip.some((s) => s.code && from >= s.from && to <= s.to);
+      if (!inCode) names.push(m[1]);
+      // 설명 줄의 앞머리, 이스케이프한 `\[`, 코드·주소가 있는 링크 안은 참조가 아니다.
+      if ((def && m.index === 0) || escaped(line.text, m.index) || skip.some((s) => from >= s.from && to <= s.to)) continue;
       refs.push({ from, to, name: m[1], number: null });
     }
   }
@@ -96,12 +112,12 @@ function readFootnotes(state: EditorState): Footnotes {
     while (above >= 1 && !doc.line(above).text.trim()) above--;
     d.first = above < 1 || !shownLines.has(above);
   }
-  return { refs, defs };
+  return { refs, defs, names };
 }
 
 /** 문서의 각주. 문서나 구문 트리(코드의 범위)가 바뀌면 다시 모은다. */
 export const footnoteField = StateField.define<Footnotes>({
-  create: readFootnotes,
+  create: (state) => readFootnotes(state),
   update(notes, tr) {
     return tr.docChanged || syntaxTree(tr.state) !== syntaxTree(tr.startState) ? readFootnotes(tr.state) : notes;
   },
@@ -114,7 +130,9 @@ export const footnoteField = StateField.define<Footnotes>({
 export function footnoteJump(state: EditorState, pos: number): number | null {
   const notes = state.field(footnoteField, false);
   if (!notes) return null;
-  const ref = notes.refs.find((r) => r.number !== null && pos >= r.from && pos <= r.to);
+  // 붙은 참조(`[^a][^b]`)의 경계에서는 그 자리에서 시작하는 뒤 참조다(번호 위젯의 자리는 그 참조의 시작이다).
+  const numbered = notes.refs.filter((r) => r.number !== null);
+  const ref = numbered.find((r) => r.from === pos) ?? numbered.find((r) => pos > r.from && pos <= r.to);
   if (ref) return notes.defs.find((d) => d.number === ref.number)?.textFrom ?? null;
   const def = notes.defs.find((d) => d.number !== null && pos >= d.from && pos < d.textFrom);
   return def ? (notes.refs.find((r) => r.number === def.number)?.to ?? null) : null;
@@ -222,23 +240,29 @@ function inCode(state: EditorState, pos: number): boolean {
  */
 export function insertFootnote(state: EditorState): TransactionSpec | null {
   const notes = state.field(footnoteField, false);
-  const head = state.selection.main.head;
-  if (!notes || inCode(state, head)) return null;
+  const { head, to: at } = state.selection.main;
+  if (!notes || inCode(state, head) || inCode(state, at)) return null;
   const { doc } = state;
   const def = notes.defs.find((d) => d.from === doc.lineAt(head).from);
   if (def) {
-    const ref = notes.refs.find((r) => r.name === def.name);
+    // 그 설명 줄을 가리키는 참조(번호가 붙은 설명 줄일 때만)의 첫 것으로 돌아간다.
+    const ref = def.number === null ? null : notes.refs.find((r) => r.number === def.number);
     return ref ? { selection: { anchor: ref.to }, scrollIntoView: true } : null;
   }
-  const used = [...notes.refs, ...notes.defs].map((x) => (/^\d+$/.test(x.name) ? Number(x.name) : 0));
-  const name = String(Math.max(0, ...used) + 1);
-  const ref = state.changes({ from: state.selection.main.to, insert: `[^${name}]` });
+  const max = notes.names.reduce((m, n) => (/^\d+$/.test(n) && BigInt(n) > m ? BigInt(n) : m), 0n);
+  const name = String(max + 1n);
+  const ref = state.changes({ from: at, insert: `[^${name}]` });
   const after = ref.apply(doc);
   let last = after.lines;
   while (last > 1 && !after.line(last).text.trim()) last--;
   const end = after.line(last);
   const line = (DEF_LINE.test(end.text) ? "\n" : "\n\n") + `[^${name}]: `;
   const changes = ref.compose(ChangeSet.of({ from: end.to, to: after.length, insert: line }, after.length));
+  // 넣은 참조와 설명 줄이 실제로 이어지는지 넣은 뒤의 문서로 확인한다: 바로 앞의 역슬래시(이스케이프), 닫히지 않은 코드 울타리(설명 줄이 코드가 된다) 등.
+  const next = state.update({ changes }).state;
+  const check = readFootnotes(next, ensureSyntaxTree(next, next.doc.length, 200) ?? syntaxTree(next));
+  const linked = check.refs.some((r) => r.from === at && r.name === name && r.number !== null);
+  if (!linked || !check.defs.some((d) => d.name === name && d.textFrom === changes.newLength && d.number !== null)) return null;
   return {
     changes,
     selection: { anchor: changes.newLength },

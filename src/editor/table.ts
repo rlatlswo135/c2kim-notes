@@ -2,6 +2,8 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Range, Text } from "@codemirror/state";
 import { Decoration, EditorView, keymap, WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
+import { hasModKey } from "../platform";
+import { footnoteJump } from "./footnote";
 
 /*
  * 표(S009): 커서가 표 밖이면 표의 원문 줄 전체를 블록 위젯 하나(`table.cm-table`)로 바꾸고, 안이면 원문을 보인다.
@@ -9,8 +11,8 @@ import type { SyntaxNode } from "@lezer/common";
  * 칸마다 원문 자리를 적어 두고 위젯이 직접 커서를 놓는다. 클래스 이름은 styles/editor.css와 맞춘다.
  */
 
-/** 칸 안의 글: 글자이거나, 꾸밈 클래스(`cm-strong` 등)를 입힌 묶음. */
-type Inline = string | { cls: string; children: Inline[] };
+/** 칸 안의 글: 글자이거나, 꾸밈 클래스(`cm-strong` 등)를 입힌 묶음. 각주 번호는 그 참조의 원문 자리(`ref`, 문서 기준)를 든다. */
+type Inline = string | { cls: string; children: Inline[]; ref?: number };
 
 interface Cell {
   content: Inline[];
@@ -61,7 +63,7 @@ function inline(doc: Text, parent: SyntaxNode, from: number, to: number, notes: 
     else if (child.name === "Link" && child.getChild("URL")) {
       const marks = child.getChildren("LinkMark");
       out.push({ cls: "cm-link", children: inline(doc, child, marks[0].to, marks[1]?.from ?? child.to, notes) });
-    } else if (child.name === "Link" && notes.has(child.from)) out.push({ cls: "cm-fn-ref", children: [String(notes.get(child.from))] });
+    } else if (child.name === "Link" && notes.has(child.from)) out.push({ cls: "cm-fn-ref", children: [String(notes.get(child.from))], ref: child.from });
     else out.push(doc.sliceString(child.from, child.to));
   }
   text(to);
@@ -115,13 +117,14 @@ function readTable(doc: Text, table: SyntaxNode, base: number, notes: FootnoteNu
   return { align, head, rows };
 }
 
-function renderInline(parent: HTMLElement, content: Inline[]) {
+function renderInline(parent: HTMLElement, content: Inline[], base: number) {
   for (const part of content) {
     if (typeof part === "string") parent.append(part);
     else {
       const span = document.createElement("span");
       span.className = part.cls;
-      renderInline(span, part.children);
+      if (part.ref !== undefined) span.dataset.ref = String(part.ref - base);
+      renderInline(span, part.children, base);
       parent.append(span);
     }
   }
@@ -131,10 +134,12 @@ function renderInline(parent: HTMLElement, content: Inline[]) {
 class TableWidget extends WidgetType {
   constructor(
     readonly source: string,
+    /** 원문 표의 시작 자리(읽은 때의 것). 칸 안 각주 번호의 원문 자리를 표 시작에서 센 거리로 적는 기준이다. */
+    readonly base: number,
     readonly table: TableData,
     /** 펴진 접는 글의 내용 안이다(세로선이 이어지게 `cm-fold-body`를 붙인다). */
     readonly body: boolean,
-    /** 표 안 각주의 번호들. 원문이 같아도 번호가 바뀌면(앞쪽에 각주를 넣으면) 다시 그린다. */
+    /** 표 안 각주의 (표 시작에서 센 자리:번호)들. 원문이 같아도 번호가 바뀌면(앞쪽에 각주를 넣거나 설명 줄을 바꾸면) 다시 그린다. */
     readonly notes: string,
   ) {
     super();
@@ -156,7 +161,7 @@ class TableWidget extends WidgetType {
         const cls = [this.table.align[i], cell.long ? "is-long" : ""].filter(Boolean).join(" ");
         if (cls) td.className = cls;
         td.dataset.offset = String(cell.offset);
-        renderInline(td, cell.content);
+        renderInline(td, cell.content, this.base);
         tr.append(td);
       });
       parent.append(tr);
@@ -169,10 +174,18 @@ class TableWidget extends WidgetType {
     scroll.append(el);
     block.append(scroll);
     // 누르면 원문으로 바뀌고 커서는 누른 칸의 원문에 간다. 칸 밖(위아래 간격)이면 가까운 끝. 링크도 열지 않는다(⌘+클릭 포함).
+    // 각주 번호의 ⌘+클릭만은 본문의 번호처럼 설명 줄로 간다(S011).
     block.addEventListener("mousedown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
       const start = view.posAtDOM(block);
+      const ref = hasModKey(e) && e.target instanceof Element ? e.target.closest<HTMLElement>("[data-ref]") : null;
+      const jump = ref ? footnoteJump(view.state, start + Number(ref.dataset.ref)) : null;
+      if (jump !== null) {
+        view.dispatch({ selection: { anchor: jump }, scrollIntoView: true });
+        view.focus();
+        return;
+      }
       const cell = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-offset]") : null;
       let pos: number;
       if (cell) pos = start + Number(cell.dataset.offset);
@@ -201,8 +214,8 @@ export function tableLines(doc: Text, table: SyntaxNode): { from: number; to: nu
 /** 커서가 표 밖일 때: 원문 줄 전체를 표 위젯으로 바꾸는 꾸밈. `body`는 펴진 접는 글의 내용 안인지다. */
 export function tableWidget(doc: Text, table: SyntaxNode, body: boolean, notes: FootnoteNumbers): Range<Decoration> {
   const { from, to } = tableLines(doc, table);
-  const inTable = [...notes].filter(([at]) => at >= from && at <= to).map(([, n]) => n);
-  const widget = new TableWidget(doc.sliceString(from, to), readTable(doc, table, from, notes), body, inTable.join(","));
+  const inTable = [...notes].filter(([at]) => at >= from && at <= to).map(([at, n]) => `${at - from}:${n}`);
+  const widget = new TableWidget(doc.sliceString(from, to), from, readTable(doc, table, from, notes), body, inTable.join(","));
   return Decoration.replace({ widget, block: true }).range(from, to);
 }
 
