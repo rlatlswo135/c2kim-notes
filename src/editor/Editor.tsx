@@ -7,7 +7,7 @@ import { FindBar } from "../components/FindBar";
 import { SlashMenu } from "../components/SlashMenu";
 import { findAll, searchNeedle } from "../store/search";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
-import { foldField } from "./fold";
+import { foldField, foldKeys } from "./fold";
 import { imageKeys, imageLoader, imageSource, type ImageSource } from "./image";
 import { imageInserting } from "./imageInsert";
 import { linkClick } from "./links";
@@ -87,6 +87,8 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
         extensions: [
           history(),
           drawSelection(),
+          // 접힌 내용과 가려진 닫는 줄은 화살표로 건너뛰고, 위 줄의 ↓는 가려진 여는 줄에 놓는다(표·그림 키보다 먼저).
+          foldKeys,
           // 위아래 줄에서 표로 들어오는 ↑·↓는 기본 이동보다 먼저 본다.
           tableKeys,
           // 커서가 없어 가려진 그림 줄에도 ↑·↓로 들어간다.

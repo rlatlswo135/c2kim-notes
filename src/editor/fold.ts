@@ -1,5 +1,6 @@
 import { syntaxTree } from "@codemirror/language";
-import { MapMode, StateEffect, StateField, type EditorState, type Transaction, type TransactionSpec } from "@codemirror/state";
+import { EditorSelection, EditorState, MapMode, StateEffect, StateField, type SelectionRange, type Transaction, type TransactionSpec } from "@codemirror/state";
+import { keymap, type EditorView } from "@codemirror/view";
 import { currentMatch, findField } from "./find";
 
 /*
@@ -193,3 +194,74 @@ export const foldField = StateField.define<readonly Fold[]>({
     return openReached(next, tr);
   },
 });
+
+/** 커서(선택이 걸친 줄 포함)가 여는 줄·제목 줄·닫는 줄 가운데 하나에 있어 그 줄들이 원문으로 보이는지. */
+export function foldShown(state: EditorState, fold: Fold): boolean {
+  const { doc } = state;
+  const lines = [doc.lineAt(fold.from).number, doc.lineAt(fold.headFrom).number, doc.lineAt(fold.closeFrom).number];
+  return state.selection.ranges.some((r) => {
+    const first = doc.lineAt(r.from).number;
+    const last = doc.lineAt(r.to).number;
+    return lines.some((n) => n >= first && n <= last);
+  });
+}
+
+/** 보이지 않는 줄들(접힌 내용, 원문이 드러나지 않은 닫는 줄). 여는 줄은 ↓·→로 들어가는 줄이라 넣지 않는다. */
+function hiddenRange(state: EditorState, fold: Fold): { from: number; to: number } | null {
+  const body = foldBody(fold);
+  const shown = foldShown(state, fold);
+  if (!fold.open && body) return { from: body.from, to: shown ? body.to : fold.closeTo };
+  return shown ? null : { from: fold.closeFrom, to: fold.closeTo };
+}
+
+/**
+ * 화살표로 움직인 커서·선택의 움직이는 끝이 보이지 않는 줄에 떨어지면 보이는 줄로 넘긴다(Shift로 늘리는 선택도 펴지 않고 통째로 지나간다).
+ * 앞으로 가면 그 아래 줄, 뒤로 가면 그 위 줄이다. 줄 끝을 넘은 ←·→(한 글자만 움직임)는 그 줄의 맨 앞·끝, 위아래는 같은 칸(줄이 짧으면 끝)이다.
+ * 아래에 줄이 없으면(문서 끝으로 가기) 그대로 둔다. 포인터·검색·되돌리기로 놓인 커서는 넘기지 않는다: 그때는 접는 글이 펴진다(`openReached`).
+ */
+const skipHidden = EditorState.transactionFilter.of((tr) => {
+  if (tr.docChanged || !tr.selection || !tr.isUserEvent("select") || tr.isUserEvent("select.pointer")) return tr;
+  const start = tr.startState;
+  const hidden = start.field(foldField, false)?.flatMap((f) => hiddenRange(start, f) ?? []) ?? [];
+  if (!hidden.length) return tr;
+  const { doc } = start;
+  const before = start.selection;
+  let changed = false;
+  const ranges = tr.selection.ranges.map((range, i): SelectionRange => {
+    const old = before.ranges[Math.min(i, before.ranges.length - 1)].head;
+    const area = hidden.find((h) => range.head >= h.from && range.head <= h.to);
+    if (!area || range.head === old) return range;
+    const forward = range.head > old;
+    const edge = doc.lineAt(forward ? area.to : area.from).number + (forward ? 1 : -1);
+    if (edge < 1 || edge > doc.lines) return range;
+    const target = doc.line(edge);
+    const oldLine = doc.lineAt(old);
+    let head: number;
+    if (Math.abs(range.head - old) === 1) head = forward ? target.from : target.to;
+    else head = target.from + Math.min(old - oldLine.from, target.length);
+    changed = true;
+    return range.empty ? EditorSelection.cursor(head) : EditorSelection.range(range.anchor, head);
+  });
+  return changed ? [tr, { selection: EditorSelection.create(ranges, tr.selection.mainIndex), sequential: true }] : tr;
+});
+
+/**
+ * 위 줄에서 ↓로 접는 글에 들어오기: 원문이 드러나지 않은 여는 줄(`<details>`)은 높이 0으로 가려져 편집기의 위아래 이동이 건너뛴다.
+ * 바로 아래 줄이 그런 여는 줄이고 기본 이동이 그 줄에 닿지 않으면 그 줄에 커서를 놓는다(원문이 드러난다). 그림 줄의 `enterImage`와 같은 방식.
+ */
+function enterOpenLine(view: EditorView): boolean {
+  const { state } = view;
+  const sel = state.selection;
+  if (sel.ranges.length > 1 || !sel.main.empty) return false;
+  const line = state.doc.lineAt(sel.main.head);
+  if (line.number >= state.doc.lines) return false;
+  const next = state.doc.line(line.number + 1);
+  const fold = state.field(foldField, false)?.find((f) => f.from === next.from && f.headFrom !== f.from);
+  if (!fold || foldShown(state, fold)) return false;
+  if (state.doc.lineAt(view.moveVertically(sel.main, true).head).number === next.number) return false;
+  view.dispatch({ selection: { anchor: next.from + Math.min(sel.main.head - line.from, next.length) }, scrollIntoView: true, userEvent: "select" });
+  return true;
+}
+
+/** 접는 글의 커서 이동: 보이지 않는 줄 건너뛰기와 ↓로 여는 줄에 들어오기. 표·그림의 ↑·↓ 키보다 먼저 둔다. */
+export const foldKeys = [skipHidden, keymap.of([{ key: "ArrowDown", run: enterOpenLine }])];

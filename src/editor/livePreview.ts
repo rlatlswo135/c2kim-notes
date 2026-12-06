@@ -5,7 +5,7 @@ import type { SyntaxNodeRef } from "@lezer/common";
 import { blockIconElement, chevronElement, type BlockIconName } from "../components/blockIcons";
 import { isMac } from "../platform";
 import { currentMatch, findField } from "./find";
-import { foldBody, foldField, titleCursor, toggleSpec, type Fold } from "./fold";
+import { foldBody, foldField, foldShown, titleCursor, toggleSpec, type Fold } from "./fold";
 import { imageBlock, imageLine } from "./image";
 import { rawTable, tableLines, tableWidget } from "./table";
 
@@ -471,7 +471,7 @@ function buildDecorations(state: EditorState): DecorationSet {
     const open = doc.lineAt(f.from);
     const close = doc.lineAt(f.closeFrom);
     const headLine = lineNo(f.headFrom);
-    const shown = active.has(open.number) || active.has(headLine) || active.has(close.number);
+    const shown = foldShown(state, f);
     const body = foldBody(f);
     if (body && !f.open) cover(body.from, shown ? body.to : close.to, hiddenLine);
     else if (!shown) cover(close.from, close.to, hiddenLine);
