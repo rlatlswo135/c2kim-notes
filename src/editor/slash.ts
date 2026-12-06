@@ -47,7 +47,7 @@ const callout = (kind: string, label: string, icon: BlockIconName): SlashItem =>
   },
 });
 
-/** S009 story.md 범위 2의 순서, 범위 3의 검색어, 범위 4의 원문. `이미지`는 S010 범위 3. */
+/** S009 story.md 범위 2의 순서, 범위 3의 검색어, 범위 4의 원문. `이미지`는 S010 범위 3, `접는 글`은 S011 범위 5. */
 export const SLASH_ITEMS: SlashItem[] = [
   {
     group: "넣기",
@@ -69,6 +69,19 @@ export const SLASH_ITEMS: SlashItem[] = [
     then: (view, at) => void placeImages(view, at, [pickImage(view)]),
   },
   { group: "넣기", icon: "code", label: "코드 블록", hint: "```", keys: ["code"], insert: () => ({ text: "```\n\n```", anchor: 4, gap: "around" }) },
+  {
+    group: "넣기",
+    icon: "fold",
+    label: "접는 글",
+    hint: "<details>",
+    keys: ["토글", "toggle", "접기", "fold", "details"],
+    // `제목`이 선택된 채로 들어간다. 내용 위아래의 빈 줄은 GitHub가 내용을 마크다운으로 읽게 한다(내용은 가운데 빈 줄). 커서가 안에 있어 펴진 채 시작한다(fold.ts).
+    insert: () => {
+      const text = "<details>\n<summary>제목</summary>\n\n\n\n</details>";
+      const anchor = text.indexOf("제목");
+      return { text, anchor, head: anchor + 2, gap: "around" };
+    },
+  },
   callout("NOTE", "참고", "note"),
   callout("TIP", "팁", "tip"),
   callout("IMPORTANT", "중요", "important"),
