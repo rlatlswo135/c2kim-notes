@@ -2,8 +2,18 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 
 const GAP = 4;
 
-/** 잘린 이름에 마우스를 올리거나 키보드 포커스가 온 지 이만큼 뒤에 전체 이름을 띄운다. */
-const TIP_DELAY_MS = 500;
+/** 잘린 이름에 마우스를 올리거나 키보드 포커스가 온 지 이만큼 뒤에 전체 이름을 띄운다(각주의 미리 보기도 같다). */
+export const TIP_DELAY_MS = 500;
+
+/**
+ * 말풍선의 자리(창 기준): 기준 상자(`anchor`) 바로 아래 4px, 가로는 `left`에서 시작한다. 창 오른쪽·아래로 넘치면 창 안으로 당기고,
+ * 아래에 자리가 없으면 기준 상자 위에 띄운다. 이름 표시와 각주의 미리 보기(editor/footnote.ts)가 함께 쓴다.
+ */
+export function tipPosition(anchor: DOMRect, left: number, width: number, height: number): { top: number; left: number } {
+  let top = anchor.bottom + GAP;
+  if (top + height > window.innerHeight - GAP) top = anchor.top - GAP - height;
+  return { top, left: Math.max(GAP, Math.min(left, window.innerWidth - GAP - width)) };
+}
 
 /**
  * 줄의 전체 이름 표시. `schedule`은 0.5초 뒤 그 줄의 이름(`:scope > .name`)이나 경로(`.res-path`)가 실제로 잘려 있으면
@@ -51,10 +61,7 @@ export function NameTip({ text, row, nameLeft }: Props) {
 
   useLayoutEffect(() => {
     const { offsetWidth: width, offsetHeight: height } = ref.current!;
-    let top = row.bottom + GAP;
-    if (top + height > window.innerHeight - GAP) top = row.top - GAP - height;
-    const left = Math.max(GAP, Math.min(nameLeft, window.innerWidth - GAP - width));
-    setPos({ top, left });
+    setPos(tipPosition(row, nameLeft, width, height));
   }, [row, nameLeft]);
 
   return (

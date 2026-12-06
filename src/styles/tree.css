@@ -42,6 +42,9 @@
 
 /* 잘린 이름의 전체 이름: 토스트와 같은 반전 색, 그림자·꼬리 없음, 움직임 없이 바로 나타나고 사라진다 */
 .tip { position: fixed; z-index: 700; width: max-content; max-width: 320px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--color-toast-bg); color: var(--color-toast-text); font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: var(--leading-tight); overflow-wrap: anywhere; pointer-events: none; }
+/* 각주의 미리 보기(S011): 여러 줄을 읽는 글이라 줄간격만 넉넉하게(1.55), 긴 설명은 여섯 줄에서 말줄임.
+   잘린 다음 줄이 안쪽 여백에 비치지 않게 위아래 여백을 투명한 테두리로 바꾼다(overflow는 테두리 안쪽에서 자른다) */
+.tip--note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; padding-block: 0; border-block: var(--space-1) solid transparent; line-height: var(--leading-normal); }
 
 /* 이름 입력 칸: 이름이 있던 자리에서 글자가 움직이지 않게 테두리와 안쪽 여백만큼 당긴다. 바꾸는 중인 줄에는 hover 바탕이 없다 */
 .row.is-renaming { cursor: default; }
