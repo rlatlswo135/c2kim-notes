@@ -218,10 +218,10 @@ const footnoteTip = ViewPlugin.fromClass(
 );
 
 /** 커서가 코드 안인지: 코드 블록의 줄(여닫는 줄 포함)이거나 인라인 코드의 안쪽. */
-function inCode(state: EditorState, pos: number): boolean {
+function inCode(state: EditorState, tree: Tree, pos: number): boolean {
   const line = state.doc.lineAt(pos).number;
   for (const side of [-1, 1] as const) {
-    for (let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side); node; node = node.parent) {
+    for (let node: SyntaxNode | null = tree.resolveInner(pos, side); node; node = node.parent) {
       if (node.name === "FencedCode" || node.name === "CodeBlock") {
         if (line >= state.doc.lineAt(node.from).number && line <= state.doc.lineAt(node.to).number) return true;
       } else if (node.name === "InlineCode" && pos > node.from && pos < node.to) return true;
@@ -239,9 +239,13 @@ function inCode(state: EditorState, pos: number): boolean {
  *   바로 다음 줄에, 아니면 빈 줄 하나를 두고 넣는다. 새 설명 줄이 문서의 마지막 줄이 된다. 앞의 입력과 따로 묶어 ⌘Z 한 번에 함께 사라진다.
  */
 export function insertFootnote(state: EditorState): TransactionSpec | null {
-  const notes = state.field(footnoteField, false);
+  // 지금 문서를 끝까지 읽은 구문으로 본다: 긴 노트에서 편집기가 아직 앞부분만 읽었으면 뒤쪽 코드 블록 안의 `[^99]`를 이름으로 세게 된다.
+  // 0.2초 안에 끝까지 읽지 못하면 확인할 수 없으므로 아무 일도 하지 않는다(넣은 뒤의 확인과 같은 기준).
+  const tree = ensureSyntaxTree(state, state.doc.length, 200);
+  if (!tree) return null;
+  const notes = readFootnotes(state, tree);
   const { head, to: at } = state.selection.main;
-  if (!notes || inCode(state, head) || inCode(state, at)) return null;
+  if (inCode(state, tree, head) || inCode(state, tree, at)) return null;
   const { doc } = state;
   const def = notes.defs.find((d) => d.from === doc.lineAt(head).from);
   if (def) {
@@ -259,11 +263,10 @@ export function insertFootnote(state: EditorState): TransactionSpec | null {
   const line = (DEF_LINE.test(end.text) ? "\n" : "\n\n") + `[^${name}]: `;
   const changes = ref.compose(ChangeSet.of({ from: end.to, to: after.length, insert: line }, after.length));
   // 넣은 참조와 설명 줄이 실제로 이어지는지 넣은 뒤의 문서로 확인한다: 바로 앞의 역슬래시(이스케이프), 닫히지 않은 코드 울타리(설명 줄이 코드가 된다) 등.
-  // 문서 끝까지 구문을 0.2초 안에 읽지 못하면 확인할 수 없으므로 넣지 않는다(아주 긴 노트에서 키가 아무 일도 하지 않을 수 있다).
   const next = state.update({ changes }).state;
-  const tree = ensureSyntaxTree(next, next.doc.length, 200);
-  if (!tree) return null;
-  const check = readFootnotes(next, tree);
+  const nextTree = ensureSyntaxTree(next, next.doc.length, 200);
+  if (!nextTree) return null;
+  const check = readFootnotes(next, nextTree);
   const linked = check.refs.some((r) => r.from === at && r.name === name && r.number !== null);
   if (!linked || !check.defs.some((d) => d.name === name && d.textFrom === changes.newLength && d.number !== null)) return null;
   return {
