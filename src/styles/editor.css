@@ -151,7 +151,7 @@
    둘레에 테두리·바탕·그림자가 없다. 누르면 원문 줄이 나타나므로 포인터는 글자 커서다.
    선택 영역이 그림 줄을 지나가도 그림 뒤에 선택 면이 깔리거나 그림이 덮이지 않는다: 블록과 그 줄의 좌우를 종이 바탕으로 덮고(선택 층은 글 아래에 있다,
    커서 줄의 띠와 같은 방식) 블록 안은 글처럼 선택되지 않게 한다 */
-.page .cm-editor .cm-img-block { contain: inline-size; padding-block: var(--space-2); cursor: text; background: var(--color-surface); box-shadow: 0 0 0 100vmax var(--color-surface); clip-path: inset(0 -100vmax); user-select: none; }
+.page .cm-editor :is(.cm-img-block, .cm-math-block) { contain: inline-size; padding-block: var(--space-2); cursor: text; background: var(--color-surface); box-shadow: 0 0 0 100vmax var(--color-surface); clip-path: inset(0 -100vmax); user-select: none; }
 .page .cm-editor .cm-img img { display: block; max-width: 100%; height: auto; border-radius: var(--radius-sm); }
 /* 읽는 중·읽지 못함: 글 한 줄. 아이콘 홈(16px) + 글. 보조 글자색이고 문구만 본문 글자색에 굵게. 긴 주소는 어디서든 줄을 바꾼다 */
 .page .cm-editor .cm-img-state { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-2); color: var(--color-text-2); }
@@ -163,6 +163,15 @@
 .page .cm-editor .cm-img-title { margin-inline-end: var(--space-1); color: var(--color-text); font-weight: var(--weight-medium); }
 .page .cm-editor .cm-img-src { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .page .cm-editor .cm-img-dot::before { animation: none; } }
+/* 수식(S012): 면도 틀도 없이 종이 위에 놓인다. 글 안의 수식은 KaTeX의 글꼴·크기 그대로이고 글자색을 물려받는다.
+   수식 블록은 그림 줄과 같은 블록(위아래 8px, 선택 면을 덮는다) 안에 수식 둘레 8px을 더 둔다(앞뒤 글과 16px). KaTeX의 위아래 1em은 쓰지 않는다.
+   글 기둥보다 넓은 수식은 줄이지 않고 가로로 스크롤한다(넘치면 왼쪽 끝에서 시작한다) */
+.page .cm-editor .cm-math-block .katex-display { margin: 0; padding-block: var(--space-2); overflow: auto hidden; scrollbar-color: var(--color-text-3) transparent; scrollbar-width: thin; }
+/* 읽지 못한 글 안 수식: 원문 글자(`$` 포함)가 고정폭으로 남고 위험색 점선 밑줄. 바탕은 없다 */
+.page .cm-editor .cm-math-error { font-family: var(--font-mono); font-size: var(--code-inline-size); letter-spacing: 0; text-decoration: underline dotted var(--math-error-line); text-decoration-thickness: 2px; text-underline-offset: 0.3em; }
+/* 그리지 못함: 그림 줄의 상태 줄과 같은 모양을 한 줄에. 문구 뒤 8px에 이유, 넘치면 말줄임 */
+.page .cm-editor .cm-math-block .cm-img-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page .cm-editor .cm-math-block .cm-img-title { margin-inline-end: var(--space-2); }
 /* 놓일 자리: 그림의 윗변이 올 자리에 글 기둥 너비의 2px 강조선. 줄 높이를 차지하지 않는다. 바로 아래 그림 블록의 종이 바탕이 선의 아래 절반을 덮지 않게 위로 올린다 */
 .page .cm-editor .cm-drop-mark { position: relative; z-index: 1; height: 0; pointer-events: none; }
 .page .cm-editor .cm-drop-mark::before { content: ""; position: absolute; inset-inline: 0; inset-block-start: -1px; height: 2px; border-radius: 1px; background: var(--color-accent); }

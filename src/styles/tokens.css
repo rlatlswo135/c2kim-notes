@@ -146,6 +146,8 @@
   --footnote-indent: calc(var(--space-5) + var(--space-1));  /* 28px: 설명 줄의 번호 칸(두 자리 번호와 마침표가 들어간다) */
   --footnote-num: var(--color-accent);                        /* 참조와 설명 줄의 번호 */
   --footnote-text: var(--color-text-2);                       /* 설명 줄의 글 */
+  /* 수식·다이어그램(S012): 그림은 면 없이 종이 위에 놓인다 */
+  --math-error-line: var(--color-danger);                     /* 읽지 못한 글 안 수식의 점선 밑줄 */
 }
 
 /* 확인용 테마 2: 어두움 */

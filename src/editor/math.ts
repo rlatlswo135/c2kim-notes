@@ -1,5 +1,9 @@
 import { syntaxTree } from "@codemirror/language";
 import { StateField, type EditorState } from "@codemirror/state";
+import { WidgetType } from "@codemirror/view";
+import katex from "katex";
+import "katex/dist/katex.min.css";
+import { failState } from "./figure";
 import { foldBody, foldField } from "./fold";
 
 /*
@@ -149,3 +153,87 @@ export const mathField = StateField.define<MathMarks>({
     return marks;
   },
 });
+
+export type TexResult = { html: string } | { error: string };
+
+const rendered = new Map<string, TexResult>();
+
+/**
+ * KaTeX로 그린 HTML, 또는 읽지 못한 이유(앞머리 `KaTeX parse error: `를 뗀 것). 신뢰가 필요한 명령(`\href`·`\url` 등)은 꺼 둔다:
+ * 노트는 다른 사람이 쓴 저장소에서 올 수 있다(story.md 범위 14). 같은 수식은 다시 그리지 않는다.
+ */
+export function renderTex(tex: string, display: boolean): TexResult {
+  const key = (display ? "D" : "I") + tex;
+  let result = rendered.get(key);
+  if (!result) {
+    try {
+      result = { html: katex.renderToString(tex, { displayMode: display, throwOnError: true, trust: false, strict: "ignore" }) };
+    } catch (e) {
+      result = { error: (e instanceof Error ? e.message : String(e)).replace(/^KaTeX parse error: /, "") };
+    }
+    if (rendered.size > 500) rendered.clear();
+    rendered.set(key, result);
+  }
+  return result;
+}
+
+/** KaTeX의 HTML을 요소로. */
+function texElement(html: string): HTMLElement {
+  const holder = document.createElement("span");
+  holder.innerHTML = html;
+  return holder.firstElementChild as HTMLElement;
+}
+
+/**
+ * 글 안의 수식(커서가 그 줄에 없을 때): 원문 `$…$` 대신 KaTeX의 수식. 읽지 못하면 원문 글자 그대로를 고정폭과 점선 밑줄로 보인다.
+ * 누르면 편집기가 그 자리에 커서를 놓아 원문이 드러난다(각주 번호와 같다).
+ */
+export class InlineMathWidget extends WidgetType {
+  constructor(
+    readonly tex: string,
+    readonly raw: string,
+  ) {
+    super();
+  }
+  eq(other: InlineMathWidget) {
+    return other.raw === this.raw;
+  }
+  toDOM() {
+    const result = renderTex(this.tex, false);
+    if ("html" in result) return texElement(result.html);
+    const error = document.createElement("span");
+    error.className = "cm-math-error";
+    error.textContent = this.raw;
+    return error;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}
+
+/** 수식 블록의 그림(커서가 블록 밖일 때 원문 줄 전체를 대신한다). 가운데에 놓이고, 글 기둥보다 넓으면 가로로 스크롤된다(editor.css). */
+export class MathBlockWidget extends WidgetType {
+  constructor(
+    readonly tex: string,
+    /** 펴진 접는 글의 내용 안이다(세로선이 이어지게 `cm-fold-body`를 붙인다). */
+    readonly body: boolean,
+  ) {
+    super();
+  }
+  eq(other: MathBlockWidget) {
+    return other.tex === this.tex && other.body === this.body;
+  }
+  toDOM() {
+    const block = document.createElement("div");
+    block.className = this.body ? "cm-math-block cm-fold-body" : "cm-math-block";
+    const result = renderTex(this.tex, true);
+    block.append("html" in result ? texElement(result.html) : failState("수식을 읽지 못했습니다", result.error));
+    return block;
+  }
+  get estimatedHeight() {
+    return 16 + 44;
+  }
+  ignoreEvent() {
+    return false;
+  }
+}

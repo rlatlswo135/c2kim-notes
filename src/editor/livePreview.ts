@@ -8,6 +8,7 @@ import { currentMatch, findField } from "./find";
 import { foldBody, foldField, foldShown, titleCursor, toggleSpec, type Fold } from "./fold";
 import { footnoteField } from "./footnote";
 import { imageBlock, imageLine } from "./image";
+import { InlineMathWidget, MathBlockWidget, mathField, type InlineMath, type MathBlock } from "./math";
 import { rawTable, tableLines, tableWidget } from "./table";
 
 const LINK_TITLE = isMac ? "⌘ 클릭으로 열기" : "Ctrl 클릭으로 열기";
@@ -246,6 +247,28 @@ class FoldHeadWidget extends WidgetType {
   ignoreEvent() {
     return true;
   }
+}
+
+/**
+ * 수식(S012) 안의 글자는 다른 꾸밈을 받지 않는다. 수식 블록의 줄에서 시작하거나 그 안으로 걸친 꾸밈은 모두 버린다(줄 꾸밈·위젯 포함).
+ * 글 안의 수식에 걸친 꾸밈도 버리되, 수식을 통째로 품는 글자 꾸밈(`**a $x$ b**`의 굵게)은 수식의 앞뒤로 잘라 남긴다.
+ */
+function clearMath(deco: Range<Decoration>[], inline: readonly InlineMath[], blocks: readonly MathBlock[]): Range<Decoration>[] {
+  const cut = (r: Range<Decoration>, m: InlineMath): Range<Decoration>[] => {
+    if (r.from === r.to) return r.from > m.from && r.from < m.to ? [] : [r];
+    if (r.to <= m.from || r.from >= m.to) return [r];
+    if (r.value.point || r.from > m.from || r.to < m.to) return [];
+    const parts: Range<Decoration>[] = [];
+    if (r.from < m.from) parts.push(r.value.range(r.from, m.from));
+    if (m.to < r.to) parts.push(r.value.range(m.to, r.to));
+    return parts;
+  };
+  return deco.flatMap((r) => {
+    if (blocks.some((b) => (r.from >= b.from && r.from <= b.to) || (r.from < b.from && r.to > b.from))) return [];
+    let parts = [r];
+    for (const m of inline) parts = parts.flatMap((p) => cut(p, m));
+    return parts;
+  });
 }
 
 function toggleTask(view: EditorView, pos: number) {
@@ -518,6 +541,26 @@ function buildDecorations(state: EditorState): DecorationSet {
     else deco.push(Decoration.replace({ widget: new FootnoteNumWidget(d.number) }).range(d.from, d.textFrom));
   }
 
+  /**
+   * 수식(S012): 글 안의 수식은 커서가 그 줄에 없으면 KaTeX의 수식, 있으면 원문(`$`는 원문 기호 색). 수식 블록은 커서가 블록의 어느 줄에도 없으면
+   * 원문 줄 전체를 그림 하나로 바꾼다. 그릴 글자가 없는 블록은 원문 그대로다. 수식 안에서는 위에서 만든 꾸밈을 버린다.
+   */
+  const math = state.field(mathField, false);
+  if (math) {
+    const cleared = clearMath(deco, math.inline, math.blocks);
+    deco.length = 0;
+    deco.push(...cleared);
+    for (const m of math.inline) {
+      if (onActiveLine(m.from)) deco.push(markVisible.range(m.from, m.from + 1), markVisible.range(m.to - 1, m.to));
+      else deco.push(Decoration.replace({ widget: new InlineMathWidget(m.tex, doc.sliceString(m.from, m.to)) }).range(m.from, m.to));
+    }
+    for (const b of math.blocks) {
+      let inside = false;
+      for (let n = lineNo(b.from); n <= lineNo(b.to); n++) if (active.has(n)) inside = true;
+      if (!inside && b.tex.trim()) deco.push(Decoration.replace({ widget: new MathBlockWidget(b.tex, inBody(b.from)), block: true }).range(b.from, b.to));
+    }
+  }
+
   for (const n of active) {
     if (!noBand.has(n)) deco.push(lineClass("cm-cursor-line").range(doc.line(n).from));
   }
@@ -574,6 +617,7 @@ export const livePreview = StateField.define<DecorationSet>({
     // 찾기의 지금 일치가 바뀌면 표의 모습이 따라 바뀐다(커서는 그대로다). 접는 글을 접고 펴는 것은 문서 밖의 상태다.
     const findMoved = tr.state.field(findField, false) !== tr.startState.field(findField, false);
     const foldMoved = tr.state.field(foldField, false) !== tr.startState.field(foldField, false);
+    // 수식은 문서·선택·구문 트리·접는 글이 바뀔 때만 다시 모이므로 따로 보지 않는다.
     if (tr.docChanged || tr.selection || findMoved || foldMoved || syntaxTree(tr.state) !== syntaxTree(tr.startState)) {
       return buildDecorations(tr.state);
     }
