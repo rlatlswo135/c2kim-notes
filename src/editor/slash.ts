@@ -47,7 +47,7 @@ const callout = (kind: string, label: string, icon: BlockIconName): SlashItem =>
   },
 });
 
-/** S009 story.md 범위 2의 순서, 범위 3의 검색어, 범위 4의 원문. `이미지`는 S010 범위 3, `접는 글`은 S011 범위 5. */
+/** S009 story.md 범위 2의 순서, 범위 3의 검색어, 범위 4의 원문. `이미지`는 S010 범위 3, `접는 글`은 S011 범위 5, `수식`·`다이어그램`은 S012 범위 13. */
 export const SLASH_ITEMS: SlashItem[] = [
   {
     group: "넣기",
@@ -80,6 +80,20 @@ export const SLASH_ITEMS: SlashItem[] = [
       const text = "<details>\n<summary>제목</summary>\n\n\n\n</details>";
       const anchor = text.indexOf("제목");
       return { text, anchor, head: anchor + 2, gap: "around" };
+    },
+  },
+  // S012 범위 13. 수식은 커서가 가운데 빈 줄에 있다(커서가 놓인 빈 줄은 블록을 끊지 않는다).
+  { group: "넣기", icon: "math", label: "수식", hint: "$$", keys: ["math", "latex", "tex", "katex", "수학"], insert: () => ({ text: "$$\n\n$$", anchor: 3, gap: "around" }) },
+  {
+    group: "넣기",
+    icon: "diagram",
+    label: "다이어그램",
+    hint: "```mermaid",
+    keys: ["diagram", "mermaid", "flowchart", "순서도", "도표"],
+    // 그려지는 예시 두 줄이 들어가고(빈 다이어그램은 오류다) 커서는 셋째 줄의 끝: 넣자마자 원문 아래에 그림이 보인다.
+    insert: () => {
+      const text = "```mermaid\nflowchart LR\n  A[시작] --> B[끝]\n```";
+      return { text, anchor: text.lastIndexOf("\n"), gap: "around" };
     },
   },
   callout("NOTE", "참고", "note"),

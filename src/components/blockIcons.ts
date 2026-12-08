@@ -7,6 +7,8 @@ export type BlockIconName =
   | "table"
   | "code"
   | "fold"
+  | "math"
+  | "diagram"
   | "note"
   | "tip"
   | "important"
@@ -40,6 +42,13 @@ export const BLOCK_ICONS: Record<BlockIconName, IconShape[]> = {
   code: [path("M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5")],
   // 아래를 보는 화살표와 제목 줄, 그 아래 들여 쓴 두 줄.
   fold: [path("M2.25 3.5l2.25 2.25L6.75 3.5"), path("M9.25 4.5h4.75M4.5 9h9.5M4.5 12.5h6")],
+  // 합 기호(수식)와 이어진 두 상자(다이어그램).
+  math: [path("M11.75 4.5V3H4.25l4.25 5-4.25 5h7.5v-1.5")],
+  diagram: [
+    { kind: "line", tag: "rect", attrs: { x: 1.75, y: 2, width: 6, height: 4.5, rx: 1.25 } },
+    { kind: "line", tag: "rect", attrs: { x: 8.25, y: 9.5, width: 6, height: 4.5, rx: 1.25 } },
+    path("M4.75 6.5v3.25a2 2 0 0 0 2 2h1.5"),
+  ],
   note: [{ kind: "line", tag: "circle", attrs: { cx: 8, cy: 8, r: 6.25 } }, path("M8 7.5v3.75"), dot(8, 4.9, 0.9)],
   tip: [path("M5.75 10.6C4.7 9.8 4 8.55 4 7.1a4 4 0 0 1 8 0c0 1.45-.7 2.7-1.75 3.5v1.15h-4.5z"), path("M6.5 14.25h3")],
   important: [path("M2.75 3h10.5v7.75H8.6l-3.1 2.75v-2.75H2.75z"), path("M8 5.1v2.4"), dot(8, 9, 0.75)],
