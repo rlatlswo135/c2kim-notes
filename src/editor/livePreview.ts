@@ -8,7 +8,7 @@ import { currentMatch, findField } from "./find";
 import { foldBody, foldField, foldShown, titleCursor, toggleSpec, type Fold } from "./fold";
 import { footnoteField } from "./footnote";
 import { imageBlock, imageLine } from "./image";
-import { InlineMathWidget, MathBlockWidget, mathField, type InlineMath, type MathBlock } from "./math";
+import { blockEditing, InlineMathWidget, MathBlockWidget, mathField, type InlineMath, type MathBlock } from "./math";
 import { rawTable, tableLines, tableWidget } from "./table";
 
 const LINK_TITLE = isMac ? "⌘ 클릭으로 열기" : "Ctrl 클릭으로 열기";
@@ -54,6 +54,8 @@ const lineClass = (cls: string) => Decoration.line({ class: cls });
 const foldHead = lineClass("cm-fold-head");
 /** 원문이 드러난 `<summary>` 줄의 제목 글자. */
 const foldRawTitle = Decoration.mark({ class: "cm-fold-raw-title" });
+/** 고치는 동안 드러난 수식 블록의 원문 줄. */
+const mathSource = lineClass("cm-math-src");
 
 class BulletWidget extends WidgetType {
   eq() {
@@ -543,7 +545,8 @@ function buildDecorations(state: EditorState): DecorationSet {
 
   /**
    * 수식(S012): 글 안의 수식은 커서가 그 줄에 없으면 KaTeX의 수식, 있으면 원문(`$`는 원문 기호 색). 수식 블록은 커서가 블록의 어느 줄에도 없으면
-   * 원문 줄 전체를 그림 하나로 바꾼다. 그릴 글자가 없는 블록은 원문 그대로다. 수식 안에서는 위에서 만든 꾸밈을 버린다.
+   * 원문 줄 전체를 그림 하나로 바꾸고, 있으면 원문 줄(고정폭, `$$`는 원문 기호 색) 아래, 닫는 줄 바로 다음에 같은 그림을 둔다.
+   * 그릴 글자가 없는 블록은 그림이 없다(커서가 밖이면 원문 그대로). 수식 안에서는 위에서 만든 꾸밈을 버린다.
    */
   const math = state.field(mathField, false);
   if (math) {
@@ -555,9 +558,14 @@ function buildDecorations(state: EditorState): DecorationSet {
       else deco.push(Decoration.replace({ widget: new InlineMathWidget(m.tex, doc.sliceString(m.from, m.to)) }).range(m.from, m.to));
     }
     for (const b of math.blocks) {
-      let inside = false;
-      for (let n = lineNo(b.from); n <= lineNo(b.to); n++) if (active.has(n)) inside = true;
-      if (!inside && b.tex.trim()) deco.push(Decoration.replace({ widget: new MathBlockWidget(b.tex, inBody(b.from)), block: true }).range(b.from, b.to));
+      const drawn = !!b.tex.trim();
+      if (!blockEditing(state, b.from, b.to)) {
+        if (drawn) deco.push(Decoration.replace({ widget: new MathBlockWidget(b.tex, inBody(b.from)), block: true }).range(b.from, b.to));
+        continue;
+      }
+      for (let n = lineNo(b.from); n <= lineNo(b.to); n++) deco.push(mathSource.range(doc.line(n).from));
+      deco.push(markVisible.range(b.from, b.openTo), markVisible.range(b.closeFrom, b.oneLine ? b.closeFrom + 2 : b.to));
+      if (drawn) deco.push(Decoration.widget({ widget: new MathBlockWidget(b.tex, inBody(b.from), b.from), block: true, side: 1 }).range(b.to));
     }
   }
 

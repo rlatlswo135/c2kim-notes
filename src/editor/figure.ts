@@ -18,3 +18,13 @@ export function failState(title: string, reason: string): HTMLElement {
   box.append(blockIconElement("warning"), text);
   return box;
 }
+
+/** 고치는 동안의 오류 한 줄(남은 그림 아래): 경고 아이콘 · 이유. 제목 문구는 없다(그림이 남아 있어 무엇의 오류인지 분명하다). */
+export function editNote(reason: string): HTMLElement {
+  const note = document.createElement("div");
+  note.className = "cm-fig-note";
+  const text = document.createElement("span");
+  text.textContent = reason;
+  note.append(blockIconElement("warning"), text);
+  return note;
+}

@@ -1,9 +1,9 @@
 import { syntaxTree } from "@codemirror/language";
-import { StateField, type EditorState } from "@codemirror/state";
-import { WidgetType } from "@codemirror/view";
+import { MapMode, StateField, type EditorState } from "@codemirror/state";
+import { ViewPlugin, WidgetType, type EditorView, type ViewUpdate } from "@codemirror/view";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { failState } from "./figure";
+import { editNote, failState } from "./figure";
 import { foldBody, foldField } from "./fold";
 
 /*
@@ -211,23 +211,64 @@ export class InlineMathWidget extends WidgetType {
   }
 }
 
-/** 수식 블록의 그림(커서가 블록 밖일 때 원문 줄 전체를 대신한다). 가운데에 놓이고, 글 기둥보다 넓으면 가로로 스크롤된다(editor.css). */
+/** 선택(커서)이 그 줄들(`from`이 든 줄부터 `to`가 든 줄까지)에 걸쳐 있는지. 걸쳐 있으면 블록을 고치는 중이다. */
+export function blockEditing(state: EditorState, from: number, to: number): boolean {
+  const { doc } = state;
+  const first = doc.lineAt(from).number;
+  const last = doc.lineAt(to).number;
+  return state.selection.ranges.some((r) => doc.lineAt(r.from).number <= last && doc.lineAt(r.to).number >= first);
+}
+
+/**
+ * 고치는 동안 블록마다 이 편집기에서 마지막으로 그려진 수식(HTML). 여는 줄의 맨 앞으로 찾고(변경에 따라 옮긴다, 여는 줄이 지워지면 버린다),
+ * 커서가 블록을 떠나면 잊는다: 오류인 채로 다시 들어오면 오류 안내만 보인다(story.md 범위 5).
+ */
+class MathMemory {
+  drawn = new Map<number, string>();
+  update(update: ViewUpdate) {
+    if (!update.docChanged && !update.selectionSet) return;
+    const blocks = update.state.field(mathField).blocks;
+    const kept = new Map<number, string>();
+    for (const [at, html] of this.drawn) {
+      const from = update.changes.mapPos(at, 1, MapMode.TrackDel);
+      const block = from === null ? undefined : blocks.find((b) => b.from === from);
+      if (block && blockEditing(update.state, block.from, block.to)) kept.set(block.from, html);
+    }
+    this.drawn = kept;
+  }
+}
+
+const mathMemory = ViewPlugin.fromClass(MathMemory);
+
+/**
+ * 수식 블록의 그림. 커서가 블록 밖이면 원문 줄 전체를 대신하고, 안이면(`editing`: 여는 줄의 맨 앞) 닫는 줄 바로 아래에 놓인다. 두 상태에서 모양이 같다.
+ * 가운데에 놓이고, 글 기둥보다 넓으면 가로로 스크롤된다(editor.css). 고치는 동안 읽지 못하면 마지막으로 그려진 수식을 두고 그 아래에 이유 한 줄을 보인다.
+ */
 export class MathBlockWidget extends WidgetType {
   constructor(
     readonly tex: string,
     /** 펴진 접는 글의 내용 안이다(세로선이 이어지게 `cm-fold-body`를 붙인다). */
     readonly body: boolean,
+    readonly editing: number | null = null,
   ) {
     super();
   }
   eq(other: MathBlockWidget) {
-    return other.tex === this.tex && other.body === this.body;
+    return other.tex === this.tex && other.body === this.body && (other.editing === null) === (this.editing === null);
   }
-  toDOM() {
+  toDOM(view: EditorView) {
     const block = document.createElement("div");
     block.className = this.body ? "cm-math-block cm-fold-body" : "cm-math-block";
     const result = renderTex(this.tex, true);
-    block.append("html" in result ? texElement(result.html) : failState("수식을 읽지 못했습니다", result.error));
+    const memory = this.editing === null ? null : view.plugin(mathMemory);
+    if ("html" in result) {
+      memory?.drawn.set(this.editing!, result.html);
+      block.append(texElement(result.html));
+      return block;
+    }
+    const last = memory?.drawn.get(this.editing!);
+    if (last) block.append(texElement(last), editNote(result.error));
+    else block.append(failState("수식을 읽지 못했습니다", result.error));
     return block;
   }
   get estimatedHeight() {
@@ -237,3 +278,6 @@ export class MathBlockWidget extends WidgetType {
     return false;
   }
 }
+
+/** 수식의 편집기 확장: 수식 모으기와, 고치는 동안 블록마다 마지막으로 그려진 수식. 접는 글 다음에 둔다. */
+export const mathSupport = [mathField, mathMemory];

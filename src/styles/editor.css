@@ -172,6 +172,12 @@
 /* 그리지 못함: 그림 줄의 상태 줄과 같은 모양을 한 줄에. 문구 뒤 8px에 이유, 넘치면 말줄임 */
 .page .cm-editor .cm-math-block .cm-img-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page .cm-editor .cm-math-block .cm-img-title { margin-inline-end: var(--space-2); }
+/* 고칠 때의 수식 원문 줄: 면이 없는 보통 줄(커서 줄에는 지금처럼 띠)에 고정폭. 원문 위에 간격을 더하지 않는다 */
+.page .cm-editor .cm-math-src { font-family: var(--font-mono); font-size: var(--code-block-size); letter-spacing: 0; }
+/* 고치는 동안의 오류 한 줄: 남은 그림 아래 4px에 경고 아이콘 · 이유. 넘치면 말줄임 */
+.page .cm-editor .cm-fig-note { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-2); align-items: center; margin-block-start: var(--space-1); color: var(--color-text-2); font-size: var(--text-sm); line-height: var(--leading-normal); }
+.page .cm-editor .cm-fig-note .ico { width: 16px; height: 16px; }
+.page .cm-editor .cm-fig-note > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 놓일 자리: 그림의 윗변이 올 자리에 글 기둥 너비의 2px 강조선. 줄 높이를 차지하지 않는다. 바로 아래 그림 블록의 종이 바탕이 선의 아래 절반을 덮지 않게 위로 올린다 */
 .page .cm-editor .cm-drop-mark { position: relative; z-index: 1; height: 0; pointer-events: none; }
 .page .cm-editor .cm-drop-mark::before { content: ""; position: absolute; inset-inline: 0; inset-block-start: -1px; height: 2px; border-radius: 1px; background: var(--color-accent); }
