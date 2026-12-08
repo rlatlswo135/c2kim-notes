@@ -4,6 +4,7 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemir
 import type { SyntaxNodeRef } from "@lezer/common";
 import { blockIconElement, chevronElement, type BlockIconName } from "../components/blockIcons";
 import { isMac } from "../platform";
+import { DiagramWidget, diagramBlock } from "./diagram";
 import { currentMatch, findField } from "./find";
 import { foldBody, foldField, foldShown, titleCursor, toggleSpec, type Fold } from "./fold";
 import { footnoteField } from "./footnote";
@@ -480,11 +481,20 @@ function buildDecorations(state: EditorState): DecorationSet {
     else deco.push(Decoration.replace({ widget: new CalloutLabelWidget(kind) }).range(textFrom, head.to));
   }
 
+  /**
+   * 코드블록. 언어 이름이 `mermaid`인 다이어그램(S012)은 커서가 블록 밖이면 원문 줄 전체를 그림 하나로 바꾸고, 안이면 코드블록 그대로에
+   * 닫는 줄 바로 아래 그림을 둔다(그림 위 여백이 아래 간격을 대신한다).
+   */
   function fencedCode(block: SyntaxNodeRef) {
     const first = lineNo(block.from);
     const last = lineNo(block.to);
     let cursorInside = false;
     for (let n = first; n <= last; n++) if (active.has(n)) cursorInside = true;
+    const diagram = diagramBlock(doc, block.node);
+    if (diagram && !cursorInside) {
+      deco.push(Decoration.replace({ widget: new DiagramWidget(diagram.source, inBody(diagram.from), diagram.from, false), block: true }).range(diagram.from, diagram.to));
+      return;
+    }
     const marks = block.node.getChildren("CodeMark");
     const closed = marks.length > 1 && lineNo(marks[marks.length - 1].from) > first;
     // 커서가 블록 밖이면 여닫는 ``` 줄을 가린다(안쪽 줄이 있을 때만).
@@ -515,10 +525,11 @@ function buildDecorations(state: EditorState): DecorationSet {
       }
       if (n === bottom) {
         cls.push("cm-code-last");
-        deco.push(gap(doc.line(n).from).below.range(doc.line(n).to));
+        if (!diagram) deco.push(gap(doc.line(n).from).below.range(doc.line(n).to));
       }
       deco.push(lineClass(cls.join(" ")).range(doc.line(n).from));
     }
+    if (diagram) deco.push(Decoration.widget({ widget: new DiagramWidget(diagram.source, inBody(diagram.from), diagram.from, true), block: true, side: 1 }).range(diagram.to));
   }
 
   /**

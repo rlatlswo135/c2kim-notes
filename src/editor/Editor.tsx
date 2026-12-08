@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { FindBar } from "../components/FindBar";
 import { SlashMenu } from "../components/SlashMenu";
 import { findAll, searchNeedle } from "../store/search";
+import { diagramRenderer } from "./diagram";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
 import { foldField, foldKeys } from "./fold";
 import { footnotes } from "./footnote";
@@ -108,6 +109,8 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           livePreview,
           imageSource.of(images),
           imageLoader,
+          // 다이어그램을 처음 그릴 때 Mermaid를 읽고, 블록마다 그림을 기억한다.
+          diagramRenderer,
           imageInserting,
           linkClick,
           EditorView.lineWrapping,
