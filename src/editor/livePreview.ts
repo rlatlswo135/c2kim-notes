@@ -311,6 +311,11 @@ function buildDecorations(state: EditorState): DecorationSet {
   /** 콜아웃인 인용 블록의 줄. 이 줄의 `>`에는 인용 꾸밈(`cm-quote`)을 붙이지 않는다. */
   const calloutLines = new Set<number>();
   const found = currentMatch(state);
+  /** 찾기의 지금 일치가 그 안에 있는지(끝 포함). 있으면 가려진 원문(표·그림 줄·수식·다이어그램)을 보인다. */
+  const hasFound = (from: number, to: number) => !!found && found.from >= from && found.from <= to;
+  const math = state.field(mathField, false);
+  // 지금 일치가 글 안의 수식 안이면 그 줄은 원문이다(커서 줄처럼 기호를 숨기지 않는다).
+  for (const m of math?.inline ?? []) if (found && found.from >= m.from && found.from < m.to) foundLines.add(lineNo(m.from));
   const folds = state.field(foldField, false) ?? [];
   /** 펴진 접는 글의 내용. 그 줄과 그 사이의 블록 위젯(표·그림·간격)에 `cm-fold-body`를 붙인다. */
   const bodies = folds.flatMap((f) => {
@@ -491,6 +496,8 @@ function buildDecorations(state: EditorState): DecorationSet {
     let cursorInside = false;
     for (let n = first; n <= last; n++) if (active.has(n)) cursorInside = true;
     const diagram = diagramBlock(doc, block.node);
+    // 지금 일치가 다이어그램의 원문 안이면 커서가 있을 때처럼 원문을 보인다.
+    if (diagram && hasFound(diagram.from, diagram.to)) cursorInside = true;
     if (diagram && !cursorInside) {
       deco.push(Decoration.replace({ widget: new DiagramWidget(diagram.source, inBody(diagram.from), diagram.from, false), block: true }).range(diagram.from, diagram.to));
       return;
@@ -559,7 +566,6 @@ function buildDecorations(state: EditorState): DecorationSet {
    * 원문 줄 전체를 그림 하나로 바꾸고, 있으면 원문 줄(고정폭, `$$`는 원문 기호 색) 아래, 닫는 줄 바로 다음에 같은 그림을 둔다.
    * 그릴 글자가 없는 블록은 그림이 없다(커서가 밖이면 원문 그대로). 수식 안에서는 위에서 만든 꾸밈을 버린다.
    */
-  const math = state.field(mathField, false);
   if (math) {
     const cleared = clearMath(deco, math.inline, math.blocks);
     deco.length = 0;
@@ -570,7 +576,7 @@ function buildDecorations(state: EditorState): DecorationSet {
     }
     for (const b of math.blocks) {
       const drawn = !!b.tex.trim();
-      if (!blockEditing(state, b.from, b.to)) {
+      if (!blockEditing(state, b.from, b.to) && !hasFound(b.from, b.to)) {
         if (drawn) deco.push(Decoration.replace({ widget: new MathBlockWidget(b.tex, inBody(b.from)), block: true }).range(b.from, b.to));
         continue;
       }

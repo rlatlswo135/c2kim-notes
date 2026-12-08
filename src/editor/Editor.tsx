@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { FindBar } from "../components/FindBar";
 import { SlashMenu } from "../components/SlashMenu";
 import { findAll, searchNeedle } from "../store/search";
-import { diagramRenderer, themeChanged } from "./diagram";
+import { diagramKeys, diagramRenderer, themeChanged } from "./diagram";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
 import { foldField, foldKeys } from "./fold";
 import { footnotes } from "./footnote";
@@ -14,7 +14,7 @@ import { imageKeys, imageLoader, imageSource, type ImageSource } from "./image";
 import { imageInserting } from "./imageInsert";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
-import { mathSupport } from "./math";
+import { mathKeys, mathSupport } from "./math";
 import { outlineReporter, type OutlineStore } from "./outline";
 import { queryHighlight } from "./queryHighlight";
 import { slashField, slashMenu, type SlashState } from "./slash";
@@ -96,6 +96,9 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           tableKeys,
           // 커서가 없어 가려진 그림 줄에도 ↑·↓로 들어간다.
           imageKeys,
+          // 그림으로 가려진 수식 블록·다이어그램에도 ↑·↓로 들어간다.
+          mathKeys,
+          diagramKeys,
           // ⌘⇧\는 목차 여닫기다: 기본 키 묶음의 '짝 괄호로 커서 옮기기'를 뺀다(story.md).
           keymap.of([...defaultKeymap.filter((b) => b.key !== "Shift-Mod-\\"), ...historyKeymap]),
           markdown({ base: markdownLanguage }),

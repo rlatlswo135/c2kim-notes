@@ -1,9 +1,10 @@
-import { MapMode, StateEffect, type Text } from "@codemirror/state";
-import { ViewPlugin, WidgetType, type EditorView, type ViewUpdate } from "@codemirror/view";
+import { syntaxTree } from "@codemirror/language";
+import { MapMode, StateEffect, type EditorState, type Text } from "@codemirror/state";
+import { keymap, ViewPlugin, WidgetType, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import type { MermaidConfig } from "mermaid";
 import { colorHex } from "../settings/colors";
-import { editNote, failState } from "./figure";
+import { editNote, enterHidden, enterOnPress, failState } from "./figure";
 
 /*
  * 다이어그램(S012): 문서 바로 아래(펴진 접는 글의 내용 포함)의 닫힌 코드 블록 가운데 언어 이름이 `mermaid`인 것. Mermaid는 크고 그리는 데 시간이 걸려
@@ -209,6 +210,7 @@ export class DiagramWidget extends WidgetType {
   toDOM(view: EditorView) {
     const block = document.createElement("div");
     block.className = this.body ? "cm-diagram-block cm-fold-body" : "cm-diagram-block";
+    enterOnPress(block, view, diagramEntry);
     const renderer = view.plugin(diagramRenderer);
     if (!renderer) return block;
     const slot = renderer.slot(this.at);
@@ -248,9 +250,48 @@ export class DiagramWidget extends WidgetType {
     return 16 + 160;
   }
   ignoreEvent() {
-    return false;
+    return true;
   }
 }
+
+/** 그 줄이 든 다이어그램. */
+function diagramAt(state: EditorState, n: number): { from: number; to: number; source: string } | null {
+  const line = state.doc.line(n);
+  let found: { from: number; to: number; source: string } | null = null;
+  syntaxTree(state).iterate({
+    from: line.from,
+    to: line.to,
+    enter(node) {
+      if (found) return false;
+      if (node.name === "FencedCode") {
+        found = diagramBlock(state.doc, node.node);
+        return false;
+      }
+      return node.name === "Document";
+    },
+  });
+  return found;
+}
+
+/** 그림을 누르면 커서가 갈 자리: 첫 내용 줄(여는 줄 다음 줄)의 끝. 내용 줄이 없으면 여는 줄의 끝. */
+function diagramEntry(state: EditorState, pos: number): number | null {
+  const block = diagramAt(state, state.doc.lineAt(pos).number);
+  if (!block) return null;
+  const { doc } = state;
+  const first = doc.lineAt(block.from).number + 1;
+  return first < doc.lineAt(block.to).number ? doc.line(first).to : doc.lineAt(block.from).to;
+}
+
+function hiddenDiagramAt(state: EditorState, n: number): { first: number; last: number } | null {
+  const block = diagramAt(state, n);
+  return block ? { first: state.doc.lineAt(block.from).number, last: state.doc.lineAt(block.to).number } : null;
+}
+
+/** 위 줄의 ↓는 여는 줄에, 아래 줄의 ↑는 닫는 줄에 커서를 놓는다(표·그림 줄의 키와 같다). 기본 키보다 먼저 둔다. */
+export const diagramKeys = keymap.of([
+  { key: "ArrowUp", run: enterHidden(false, hiddenDiagramAt) },
+  { key: "ArrowDown", run: enterHidden(true, hiddenDiagramAt) },
+]);
 
 const stopListening = new WeakMap<HTMLElement, () => void>();
 

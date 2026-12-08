@@ -1,9 +1,9 @@
 import { syntaxTree } from "@codemirror/language";
 import { MapMode, StateField, type EditorState } from "@codemirror/state";
-import { ViewPlugin, WidgetType, type EditorView, type ViewUpdate } from "@codemirror/view";
+import { keymap, ViewPlugin, WidgetType, type EditorView, type ViewUpdate } from "@codemirror/view";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { editNote, failState } from "./figure";
+import { editNote, enterHidden, enterOnPress, failState } from "./figure";
 import { foldBody, foldField } from "./fold";
 
 /*
@@ -259,6 +259,7 @@ export class MathBlockWidget extends WidgetType {
   toDOM(view: EditorView) {
     const block = document.createElement("div");
     block.className = this.body ? "cm-math-block cm-fold-body" : "cm-math-block";
+    enterOnPress(block, view, mathEntry);
     const result = renderTex(this.tex, true);
     const memory = this.editing === null ? null : view.plugin(mathMemory);
     if ("html" in result) {
@@ -275,9 +276,29 @@ export class MathBlockWidget extends WidgetType {
     return 16 + 44;
   }
   ignoreEvent() {
-    return false;
+    return true;
   }
 }
+
+/** 그림을 누르면 커서가 갈 자리: 첫 내용 줄(여는 줄 다음 줄)의 끝. 한 줄짜리 블록은 닫는 `$$`의 바로 앞. */
+function mathEntry(state: EditorState, pos: number): number | null {
+  const block = state.field(mathField).blocks.find((b) => pos >= b.from && pos <= b.to);
+  if (!block) return null;
+  return block.oneLine ? block.closeFrom : state.doc.line(state.doc.lineAt(block.from).number + 1).to;
+}
+
+/** 그 줄이 든, 커서가 밖이면 원문이 그림으로 가려지는 수식 블록(그릴 글자가 있는 것)의 첫 줄·끝 줄. 한 줄짜리는 첫 줄이 곧 끝 줄이다. */
+function drawnBlockAt(state: EditorState, n: number): { first: number; last: number } | null {
+  const pos = state.doc.line(n).from;
+  const block = state.field(mathField, false)?.blocks.find((b) => b.tex.trim() && pos >= b.from && pos <= b.to);
+  return block ? { first: state.doc.lineAt(block.from).number, last: state.doc.lineAt(block.to).number } : null;
+}
+
+/** 위 줄의 ↓는 여는 줄에, 아래 줄의 ↑는 닫는 줄에 커서를 놓는다(표·그림 줄의 키와 같다). 기본 키보다 먼저 둔다. */
+export const mathKeys = keymap.of([
+  { key: "ArrowUp", run: enterHidden(false, drawnBlockAt) },
+  { key: "ArrowDown", run: enterHidden(true, drawnBlockAt) },
+]);
 
 /** 수식의 편집기 확장: 수식 모으기와, 고치는 동안 블록마다 마지막으로 그려진 수식. 접는 글 다음에 둔다. */
 export const mathSupport = [mathField, mathMemory];
