@@ -336,8 +336,8 @@ reviewer는 전달된 요청으로 시작한다. 첫 구현이 끝났는데 요�
    ```
 
 2. done이 저장되면 planner에게 완료 요청이 간다. planner는 초안을 읽고 틀린 곳만 고친 뒤 `c2h_story_next(story, summary)`로 확정한다. 초안이 없을 때만 story.md·implementation.md를 읽고 직접 쓴다.
-3. 확정하면 `result.md`만 남고 나머지 스토리 파일·완료된 메시지·검증 기준은 지워진다. index.md는 `SNNN/result.md`를 가리킨다.
-4. planner는 사용자에게 result.md 경로와 한 일을 알린다. index.md에 `예정` 스토리가 남아 있으면 의존성이 풀린 다음 것 하나를 한 줄로 제안하고 답을 기다린다. 사용자가 정하기 전에는 계획을 시작하지 않는다. 다음 스토리의 planning checkpoint를 저장한 **뒤** 완료 요청을 ack한다.
+3. 확정하면 `result.md`만 남고 나머지 스토리 파일·완료된 메시지·검증 기준은 지워진다. index.md는 `SNNN/result.md`를 가리킨다. 사용자 완료 승인은 작업 브랜치에 **로컬 완료 커밋 한 번**을 남기는 것까지 포함한다. 런타임은 `result.md`와 해당 스토리의 정리 내역, `active.json`, 승인 이후 바뀐 검증된 미커밋 소스만 넣는다. 단위 커밋은 합치지 않고, index.md와 다른 스토리 파일은 넣지 않는다. 푸시하지 않는다.
+4. planner는 사용자에게 result.md 경로와 한 일, 커밋 해시 또는 커밋하지 못한 이유를 알린다. Git 조건이 맞지 않거나 훅이 실패해도 완료 기록은 남는다. 이때 임의로 커밋하거나 푸시하지 않는다. index.md에 `예정` 스토리가 남아 있으면 의존성이 풀린 다음 것 하나를 한 줄로 제안하고 답을 기다린다. 사용자가 정하기 전에는 계획을 시작하지 않는다. 다음 스토리의 planning checkpoint를 저장한 **뒤** 완료 요청을 ack한다.
 5. `resume`에 `compaction_pending`이 있으면 정리가 중단된 것이다. `compact-story STORY --summary .harness/stories/STORY/records/result-draft.md --approved`로 정리만 재시도한다. 지워진 원본은 복구하지 않는다.
 
 ## 복구

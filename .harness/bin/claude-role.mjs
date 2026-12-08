@@ -208,7 +208,8 @@ function storyNext(root, args) {
   const file = path.resolve(root, summary);
   if (file !== path.join(root, resultDraft(story)) || fs.realpathSync(file) !== file) throw new Error('Save the completion summary as records/result-draft.md in this story.');
   const completed = cli(root, 'compact-story', story, '--summary', summary, '--summary-hash', hash(file), '--approved');
-  return done('finalized', `완료 결과 확정: ${completed.result}. 나머지 스토리 파일은 정리됐다. 사용자에게 이 경로와 한 일을 짧게 알린다. .harness/stories/index.md에 예정 스토리가 남아 있으면 의존성이 풀린 다음 것 하나를 한 줄로 제안하고 답을 기다린다. 사용자가 정하기 전에는 계획을 시작하지 않는다. planning_request ${state.message.id}는 다음 스토리의 planning checkpoint 저장 후 ack한다.`);
+  const delivery = completed.commit ? `로컬 커밋: ${completed.commit}. 푸시하지 않았다.` : `로컬 커밋 없음: ${completed.commit_skipped ?? '이미 확정된 결과'}.`;
+  return done('finalized', `완료 결과 확정: ${completed.result}. 나머지 스토리 파일은 정리됐다. ${delivery} 사용자에게 이 경로와 한 일, 커밋 결과를 짧게 알린다. .harness/stories/index.md에 예정 스토리가 남아 있으면 의존성이 풀린 다음 것 하나를 한 줄로 제안하고 답을 기다린다. 사용자가 정하기 전에는 계획을 시작하지 않는다. planning_request ${state.message.id}는 다음 스토리의 planning checkpoint 저장 후 ack한다.`);
 }
 
 function designDirection(root, args) {

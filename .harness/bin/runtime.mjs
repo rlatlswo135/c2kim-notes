@@ -339,7 +339,9 @@ function approvalSource(root, story) {
     const baseline = sourceFingerprint(root, fingerprint);
     const commit = gitHead(root);
     // commit: the Git commit the story started from, the base of the reviewer's cold-read diff.
-    return { fingerprint, baseline, manifest: saveSourceManifest(root, baseline, `approved-${story}`, fingerprint), ...(commit ? { commit } : {}) };
+    const source = { fingerprint, baseline, manifest: saveSourceManifest(root, baseline, `approved-${story}`, fingerprint), ...(commit ? { commit } : {}) };
+    if (commit && exists(safe(root, '.git'))) try { source.dirty_paths = uncommittedPaths(storyGit(root)); } catch { /* approval remains usable without Git delivery */ }
+    return source;
   } catch (error) { return { fingerprint, unavailable: error.message }; }
 }
 function gitHead(root) {
@@ -895,6 +897,47 @@ function clearStory(root, story, completionId) {
   if (exists(index)) atomic(root, index, bytes(index).toString().replaceAll(`${story}/story.md`, `${story}/result.md`));
 }
 
+function storyGit(root) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+  return (...args) => execFileSync('git', ['--literal-pathspecs', ...args], { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+}
+const uncommittedPaths = git => [...new Set([
+  ...git('diff', '--name-only', '--no-renames', '-z', 'HEAD').split('\0'),
+  ...git('ls-files', '--others', '--exclude-standard', '-z').split('\0'),
+].filter(Boolean))];
+
+function prepareStoryCommit(root, state, result, text) {
+  if (!exists(safe(root, '.git'))) return () => ({ commit_skipped: 'Not a Git repository.' });
+  const git = storyGit(root), source = state.approved_source, completion = state.completion;
+  const branch = git('branch', '--show-current').trim(), head = git('rev-parse', 'HEAD').trim();
+  check(branch && !['main', 'master'].includes(branch), 'Use a working branch for the local completion commit.');
+  const gitDir = git('rev-parse', '--absolute-git-dir').trim();
+  const idle = () => check(!['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer'].some(name => exists(path.join(gitDir, name))) && !git('diff', '--cached', '--name-only', '-z'), 'Finish the active Git operation or clear staged changes before committing.');
+  idle();
+  check(source?.manifest?.file && Array.isArray(source.dirty_paths), 'No recorded Git scope at story approval; commit manually.');
+  const format = completionFormat(completion);
+  check(sourceFingerprint(root, format) === completion.baseline, 'Source changed after completion approval; commit manually.');
+  const approved = readSourceManifest(root, source.manifest, source.baseline, source.fingerprint);
+  const changed = new Set(Object.values(diffManifest(approved, manifestFor(root, source.fingerprint))).flat());
+  const files = uncommittedPaths(git).filter(file => changed.has(file)), dirty = new Set(source.dirty_paths);
+  check(!files.some(file => dirty.has(file)), 'Story paths still contain pre-approval changes; commit manually.');
+  const paths = [...files, '.harness/active.json', path.posix.dirname(result)];
+  const title = text.split('\n')[0].replace(/^#\s+/, '').replace(new RegExp(`^${state.story}\\s*[—–-]\\s*`), '').trim();
+  return () => {
+    check(git('branch', '--show-current').trim() === branch && git('rev-parse', 'HEAD').trim() === head, 'Git branch or HEAD changed during completion; commit manually.');
+    idle();
+    check(sourceFingerprint(root, format) === completion.baseline, 'Source changed during completion; commit manually.');
+    try {
+      git('add', '-A', '--', ...paths);
+      git('commit', '--only', '-m', `chore(story): ${state.story} ${title}`, '--', ...paths);
+    } catch (error) {
+      try { git('restore', '--staged', '--', ...paths); } catch { error.message += '\nCheck git status: completion paths may still be staged.'; }
+      throw error;
+    }
+    return { commit: git('rev-parse', 'HEAD').trim() };
+  };
+}
+
 export function compactStory(root, story, { summary, approved = false, expectedSummaryHash } = {}) {
   storyCheck(story); check(approved === true, 'Explicit approval is required for story consolidation.');
   return transaction(root, root => {
@@ -914,10 +957,15 @@ export function compactStory(root, story, { summary, approved = false, expectedS
     // result.md with its seal line, then the planner message seal: each step leaves a state a retry can finish.
     const message = locate(root, 'planner', state.completion.message_id), folder = safe(root, '.harness/inbox/planner'), waiting = safe(root, folder, `${message.id}.json`);
     const stats = completionStats(root, state);
+    const skipped = error => ({ commit_skipped: error.stderr?.trim() || error.message });
+    let commit;
+    try { commit = prepareStoryCommit(root, state, result, text); } catch (error) { commit = () => skipped(error); }
     atomic(root, safe(root, result), `${text.trim()}\n\n<!-- c2h:stats ${JSON.stringify(stats)} -->\n${sealLine(message.id)}`);
     atomic(root, exists(waiting) ? waiting : safe(root, folder, 'processed', `${message.id}.json`), encode({ ...message, compacted: true }));
     clearStory(root, story, message.id);
-    return { story, result, ...(notes.length ? { pending_discussions: notes.map(({ role, item }) => ({ role, id: item.id })) } : {}) };
+    let delivery;
+    try { delivery = commit(); } catch (error) { delivery = skipped(error); }
+    return { story, result, ...delivery, ...(notes.length ? { pending_discussions: notes.map(({ role, item }) => ({ role, id: item.id })) } : {}) };
   });
 }
 
