@@ -13,6 +13,7 @@ import { imageKeys, imageLoader, imageSource, type ImageSource } from "./image";
 import { imageInserting } from "./imageInsert";
 import { linkClick } from "./links";
 import { livePreview } from "./livePreview";
+import { mathField } from "./math";
 import { outlineReporter, type OutlineStore } from "./outline";
 import { queryHighlight } from "./queryHighlight";
 import { slashField, slashMenu, type SlashState } from "./slash";
@@ -99,6 +100,8 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
           markdown({ base: markdownLanguage }),
           // 접는 글의 여닫은 상태(보기 상태). 꾸밈(livePreview)이 읽는다.
           foldField,
+          // 글 안 수식과 수식 블록(꾸밈이 읽는다). 접는 글의 내용 안인지를 읽으므로 접는 글 다음에 둔다.
+          mathField,
           // 각주의 참조·설명 줄·번호(꾸밈이 읽는다), ⌘+클릭으로 오가기, 미리 보기.
           footnotes,
           slashMenu,
