@@ -1,4 +1,4 @@
-import { MapMode, type Text } from "@codemirror/state";
+import { MapMode, StateEffect, type Text } from "@codemirror/state";
 import { ViewPlugin, WidgetType, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import type { MermaidConfig } from "mermaid";
@@ -109,10 +109,14 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** 테마나 색·글꼴 설정이 바뀌었다(편집기가 보낸다). 그림의 색은 그릴 때 굳으므로 열린 그림을 모두 다시 그린다. */
+export const themeChanged = StateEffect.define<null>();
+
 /** 블록마다 그림을 그리고 기억하는 곳(편집기마다). 그리기는 한 번에 하나씩 한다(Mermaid의 그리기는 겹쳐 부르면 안 된다). */
 class DiagramRenderer {
   private slots = new Map<number, Slot>();
   private queue: Promise<unknown> = Promise.resolve();
+  private themeTimer = 0;
   private destroyed = false;
 
   constructor(private readonly view: EditorView) {}
@@ -148,7 +152,21 @@ class DiagramRenderer {
     });
   }
 
+  /**
+   * 테마가 바뀌면 바꾸기가 0.3초 멈춘 뒤 모든 블록을 지금 원문으로 다시 그린다. 그동안 결과는 그대로라 앞 그림이 보인다(그리는 중 표시로 바뀌지 않는다).
+   */
+  private redrawAll() {
+    clearTimeout(this.themeTimer);
+    this.themeTimer = window.setTimeout(() => {
+      for (const slot of this.slots.values()) {
+        clearTimeout(slot.timer);
+        if (slot.wanted !== null) this.run(slot, slot.wanted);
+      }
+    }, SETTLE_MS);
+  }
+
   update(update: ViewUpdate) {
+    if (update.transactions.some((tr) => tr.effects.some((e) => e.is(themeChanged)))) this.redrawAll();
     if (!update.docChanged) return;
     const moved = new Map<number, Slot>();
     for (const [at, slot] of this.slots) {
@@ -161,6 +179,7 @@ class DiagramRenderer {
 
   destroy() {
     this.destroyed = true;
+    clearTimeout(this.themeTimer);
     for (const slot of this.slots.values()) clearTimeout(slot.timer);
   }
 }

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { FindBar } from "../components/FindBar";
 import { SlashMenu } from "../components/SlashMenu";
 import { findAll, searchNeedle } from "../store/search";
-import { diagramRenderer } from "./diagram";
+import { diagramRenderer, themeChanged } from "./diagram";
 import { closeFind, currentMatch, findField, setFind, stepFind } from "./find";
 import { foldField, foldKeys } from "./fold";
 import { footnotes } from "./footnote";
@@ -216,8 +216,15 @@ export function Editor({ initialContent, autoFocus, label, layoutKey, goto, high
   }
 
   // 설정이 바뀐 뒤에도 줄 높이를 다시 재야 클릭이 엉뚱한 줄로 가지 않는다(글꼴을 다 읽은 뒤와 같은 처리).
+  // 다이어그램은 그릴 때 색·글꼴이 굳으므로 값이 바뀌었을 때 다시 그리게 알린다(S012. 열 때는 처음 그리는 색이 곧 지금 색이다).
+  const drawnLayout = useRef(layoutKey);
   useEffect(() => {
-    viewRef.current?.requestMeasure();
+    const view = viewRef.current;
+    if (!view) return;
+    view.requestMeasure();
+    if (drawnLayout.current === layoutKey) return;
+    drawnLayout.current = layoutKey;
+    view.dispatch({ effects: themeChanged.of(null) });
   }, [layoutKey]);
 
   return (
