@@ -1,0 +1,8 @@
+{
+  "id": "20261208T140835105000Z-f09608dcc272",
+  "sender": "planner",
+  "target": "designer",
+  "story": "S012",
+  "message": "{\"type\":\"c2h_design_request\",\"story_hash\":\"ce65a421f817188c9c67fe1ea87f265f300adca72d666a0ce0bc0ec10c7c1f8a\",\"message\":\".harness/stories/S012/story.md 범위의 화면·상호작용 설계 요청. 사용자와 방향만 고른 뒤 design.md·preview.html 한 벌을 만든다. 요구 변경은 플래너와 자동으로 주고받고, 확정된 설계는 이 스토리 범위 그대로 실행자에게 자동 인계된다. 소스·story.md·checkpoint 변경 금지.\"}",
+  "kind": "message"
+}

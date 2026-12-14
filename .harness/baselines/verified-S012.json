@@ -1,0 +1,646 @@
+{
+  "fingerprint": "files-v3",
+  "baseline": "e5b9deb20f8befb1aefc2850b5c7be61d794213cba4cae4f52cb81aa22369a72",
+  "files": {
+    ".gitignore": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "ef9f66f8d7b225e201ed0aaf3bc101d790eae962c1711c2316a1dacc81b0478e"
+    },
+    "index.html": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "734a5f5deb38b616d21d991e93721e9991a5fa40fc300c923671265817883ca2"
+    },
+    "package.json": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "49131d86ef2ad5939f87fb0298d510edba6d9fb799b540d97c1fef7270f40f63"
+    },
+    "pnpm-lock.yaml": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "2fdae5d7601763d548f6887545d457112c4e61f1caa2b61876a60acd727971ba"
+    },
+    "src-tauri/.gitignore": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "88707cda7ba4226eda3ffa91d8284f1a0d12b827f06fb9bc48425cc0d4af04af"
+    },
+    "src-tauri/build.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "487059eaf8a947b80f20a9aacac038a5047b2ad69d2401b827376c67d6fe847f"
+    },
+    "src-tauri/capabilities/default.json": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "afe400bc151aeeba0c0c81d12ddfc87bcd3ca92e3b7b88215f04759b8712ded1"
+    },
+    "src-tauri/Cargo.lock": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "ecd776507f40f942cd9ff29c812fbaca7db0903aa8e9361fea345e6ba9677329"
+    },
+    "src-tauri/Cargo.toml": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "3cef91f12ff1d22b211733cb1315211bce5e85c419b05df05297ad6bbd881ab8"
+    },
+    "src-tauri/icons/128x128.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "7f259cfc1b341c804f0fc2679a2be69e69051790a1ada05724fa96a39ec224be"
+    },
+    "src-tauri/icons/128x128@2x.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "a0a5a4b40f24ee243bf936c49ca64e785b4768c7a3fe3c52949377c790f1c703"
+    },
+    "src-tauri/icons/32x32.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "fbf48f1d6d9f3e492cb1c7830fd2020c1b1321c3f0964554695752efd76387ba"
+    },
+    "src-tauri/icons/app-icon.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "9a320511298badd4dfd94fe6fd3a3cbcfe5c334c1884823b442b83bd89049256"
+    },
+    "src-tauri/icons/app-icon.svg": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "bd4fedacc9ccae583d1dc90094fc6cb0d98124cac26ae78a42cac5852f7a311c"
+    },
+    "src-tauri/icons/icon.icns": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "51f829f5d3d3dbcf9d0c1e2fecd7c8fb13ed788032613f0c5b0cfa0679f633bd"
+    },
+    "src-tauri/icons/icon.ico": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "db1d74159ecd6b8c3b7ead56688cd2c8264449ba68cc449da1992c67c0b325c2"
+    },
+    "src-tauri/icons/icon.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "9c63ec1f57653da8963af0ab4ead01c01ec9c4b34094927610271e5040f28a67"
+    },
+    "src-tauri/icons/Square107x107Logo.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "10aceaabe5cbb1de72c26372fd6d03bfc874df5892a2198a93c8fa561acb1324"
+    },
+    "src-tauri/icons/Square142x142Logo.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "784a3abdc14f3eaeb5ed9e33cb4ba2f0febf53ea40b44aad1d507079041cf025"
+    },
+    "src-tauri/icons/Square150x150Logo.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "30533d4370e56dd4b2cfcb4e3845359a9a6e376850eb0ca96ba0bd5f881fe00b"
+    },
+    "src-tauri/icons/Square284x284Logo.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "9f56667e47e9e025d28cc5c79e7e83598b2399932aef41587a409fa57071b1e8"
+    },
+    "src-tauri/icons/Square30x30Logo.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "4b3eb787e57605c33086e95137bb55cc9083be853d6aeddff24895954e6a460f"
+    },
+    "src-tauri/icons/Square310x310Logo.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "e704a71e4e9183d918afd91cfebd00a901b0851cc64255507f19a8a525cf9afb"
+    },
+    "src-tauri/icons/Square44x44Logo.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "2793ac539c1421dedee62c32aba70d94773dd7174e39d7dde857175c571fb1da"
+    },
+    "src-tauri/icons/Square71x71Logo.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "b1874979eb710d936db6922636e6ac1f943c2bd0e0b5486b464e587e9d41d48a"
+    },
+    "src-tauri/icons/Square89x89Logo.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "d6dbe902dde3cdb457b85c9c21da5136ce70eb30c336a1130711461d481aca8f"
+    },
+    "src-tauri/icons/StoreLogo.png": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "de77d46c2b26c0cf4e3f8cae11108c812a0e53c873e4ef83a121646ccd8febbf"
+    },
+    "src-tauri/src/attachments.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "625e1dbdfcc6a7be194954f24389262bc5f6a27071dbc28eb918a411c5d4882b"
+    },
+    "src-tauri/src/commands.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "89482115976fbaf6332fb3b4e91c96f7568cba4d9f0e8e20e79f07341f01eb92"
+    },
+    "src-tauri/src/connection.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "16b4e3971b82062610d27f717fa6daa6d2304ad6ea8dd5ab9a1cadcbe84edeea"
+    },
+    "src-tauri/src/github.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "36dd5fc2e8b73dedbb2ad1b3784ba7f40e0a5d540c2914fbe60352b944ab62ac"
+    },
+    "src-tauri/src/lib.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "028b881ad6176ea736b006ccd82fb71ce8dcb3516fb5416863ce605272c05960"
+    },
+    "src-tauri/src/main.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "808c5e576b55784891c471bf30fa2a1649e03b91d8b0da712e1065dcf3d655f5"
+    },
+    "src-tauri/src/merge.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "1d792f02f14097a8016a420120cc5c39d85920ba92d9ef78f942032af16355a2"
+    },
+    "src-tauri/src/repo.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "140f63f4afe4ba763b0e81d28b5e3419ebfbc7fe3bf23300ab2eea94946f7e39"
+    },
+    "src-tauri/src/search.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "ddca691fdd33af82acff1b791eefbfa1c361db2e3c4b163ef5deaa2dd1f27454"
+    },
+    "src-tauri/src/settings.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "7a6280a63bbe5cfa97b6f38fd019dc4b0bbba3385d8151d9d37f5970c276234f"
+    },
+    "src-tauri/src/vault.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "24a14358bc8686d399c8072d6e17c70b1cea01a17fa39b61fdf16273ce3905f4"
+    },
+    "src-tauri/src/window.rs": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "c1db94588e660bdbec5af192040dc044c3717b41cf48ec24c628052f24434af2"
+    },
+    "src-tauri/tauri.conf.json": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "7559752bd978ed8cff2d1e39650e3bbe5f264a72663aef1c1726f204c2ef9db6"
+    },
+    "src/App.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "1399c8f4bcc7732461fdafbe878ce454ee0d3b5c602bba540ce4c1e6ace9eab8"
+    },
+    "src/assets/fonts/OFL.txt": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "30d101ee3c35ef629d622d933d261a27b2f60223e0a3b0f36791e569c2b9daa9"
+    },
+    "src/assets/fonts/SUIT-Variable.woff2": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "aa894a204d5a6fbae259dac6868d350cbd373a390caee0313f92946af741df23"
+    },
+    "src/components/blockIcons.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "c1358c9a600d8c02efa7581ca187da68c61d1321f3b6adb6e3025b60e7e32d5e"
+    },
+    "src/components/ConfirmDialog.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "1c879cc6f06328cd988db4c80e77fc4962f76072c3f2bb0ed22566ad11dae17a"
+    },
+    "src/components/FindBar.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "5ba753b57e9cebd16eb19d67f49e6226d8731778f0d9a69cf4ded7e4b2a29db0"
+    },
+    "src/components/GithubFlow.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "273a6c03c9f551832e4d6ff0c6d30e98ff3e01caac7b676c74ee4155ac53c3e9"
+    },
+    "src/components/Icons.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "8df14953036cbd2b7e1fb77b8e381c983f6f98548f204af2e5132f68401f8588"
+    },
+    "src/components/NameTip.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "0daaa54e50211e1f787fdff7e5fadd73c7c58efc884ac69f75bc4f9e3205fe0b"
+    },
+    "src/components/Onboarding.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "86e49d16751daad80887f6d4d60065ca80ef34f007ce082914e519a3cfe2fec8"
+    },
+    "src/components/OnboardingStage.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "7d0432d242b2c64d27e78709367529cfbcdcc7c8aa7ecfcee72e3d8588a4a29c"
+    },
+    "src/components/RenameField.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "c5920af8291091a069c967b57c9ff9a0bcc67115d14f93be89eb3a50a5915871"
+    },
+    "src/components/RowMenu.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "fb9804e068e4592da35794501a75820e0fe97e8bb8ec3a7365278d66b7e060aa"
+    },
+    "src/components/SearchBox.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "b60fcdc3c729a0bb04861f6d542240230cf04215eba648371c0fc46bb36520ed"
+    },
+    "src/components/SearchResults.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "ab5cd05f5f07eac9f0851f78a73c30bb651e4437e047680dbd7ee6f72bd6f79d"
+    },
+    "src/components/settings/GithubPane.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "40792639543e0fc2d4e5f551845b919d1417e2ed612bb87d15e73609ad337070"
+    },
+    "src/components/settings/MergeDialog.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "da7e3406ebb35dac86a11921cd182ce8cd12a7fb778e486e3e83c5562a709a50"
+    },
+    "src/components/settings/ScreenPane.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "1ebe5bea91ff9e331301604d886ac39ea2dad9b1b04d7662cd552c0daf0cb0a8"
+    },
+    "src/components/settings/SettingRow.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "96f253e9ed06126448f4b56e23e580ca717fb9169c25c4b1c4a0f876e56e4f2e"
+    },
+    "src/components/settings/SettingsBanner.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "d6d2a64fb5a4b3f86f20201da29feb8babccc7aa8feedcf77cb386ee173e689b"
+    },
+    "src/components/settings/SettingsDialog.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "f72dc4aa372c3b4f8727de5086aa91827e563d4f49b521e3e613ac0577d5464d"
+    },
+    "src/components/settings/SettingsPreview.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "807dc64df1ff8543a168777b5117e4fc2577708653cea5c57a575f37cace9c39"
+    },
+    "src/components/settings/TextPane.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "0f2996d57cfc8da24ed0cdc11231b5bfb2e22f6c648026c7d4a948041ec9bcef"
+    },
+    "src/components/settings/ThemePane.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "b198a55d3becf7993e7b626bc3d8092346ee2c5e19ae0f7bf6f62348f1a45793"
+    },
+    "src/components/SideResizer.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "b8e04d17bbcdd83b14a4ad171609136e088e78e2c0f58aa9252fd45ca69df1c5"
+    },
+    "src/components/SlashMenu.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "c0860b09ed0c6a6333d1462b6e8ed71398de5679e33e1ad220fc2fb98b85073d"
+    },
+    "src/components/StatusBar.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "6eb53239dd3b7b77ee8a570f5e6e8bf4342a0af58e2a71238dfad69c066add51"
+    },
+    "src/components/Toast.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "08742625dc6fd5cc983f3e8ea5bf6cbc25777912fc9ad918a6d61b3036ba313f"
+    },
+    "src/components/Toc.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "d306095dc9fa3a584b15a1718b025a94412aabf0ac64d8231c7ff5cf2e306062"
+    },
+    "src/components/Trash.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "6714c85a863e73738d270ac0785fcb8f8cfbc5fae098454cf603d2f2e36dd746"
+    },
+    "src/components/Tree.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "c281629cf37dfc7ff0d3faad13c3e8242667b073c7ab2851151bbabfe3a520f6"
+    },
+    "src/components/treeRows.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "4e79128177d636edb91ceb8dce784185e0ba7343eb236208f12439df345287d2"
+    },
+    "src/connect/fakeConnection.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "18e155efe9a1434850a2bda84933b55b9bca5c4f35d5b6de1d1367b41cc193ae"
+    },
+    "src/connect/index.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "48eee757c4b3e7de57855a2d7ddb163a2dc1bbc24d92e3738f8d1a363846872c"
+    },
+    "src/connect/tauriConnection.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "47f21dafa5a1d17ac7cc5ee35933304cde132a76f87ecd6ddbf5f580369bec20"
+    },
+    "src/connect/types.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "e9fcbb151ab48c04bc143aa22e60a25aa3b54a5c8efff07d6db6ef0d01968299"
+    },
+    "src/connect/useGithubLogin.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "537b3af279aa8dbc69301994f094e0b4c919e2afa7be0049a3d8b27e90851fa9"
+    },
+    "src/editor/diagram.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "e3a2f98f242fd0f64a0ec74669be266b9a7bc5de34b166ed87fedd5ed1214595"
+    },
+    "src/editor/Editor.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "b36a1e6788551a7c370a34a90422e6dc588fe301dd8f1ed6361653b0f823b009"
+    },
+    "src/editor/figure.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "25b48f0bd8a96c247781bdc6abf1731fb6c9a24965e5e117bab1cd468456bb8a"
+    },
+    "src/editor/find.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "474d46412e3737e8c66ab0d4148b6979be9d01844c95366ec051abace5f4ba5f"
+    },
+    "src/editor/fold.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "d5c2c896f89c27f82dc545715e8ed90eb443fa6a11fc391799fb931625af10a5"
+    },
+    "src/editor/footnote.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "f9ef1ebe294e2445b2ab0fd6cf170f19001b368e73455af135963c90c45e729d"
+    },
+    "src/editor/image.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "5c7fad41550fd8aee034a5d3008ba57b81f23e1f0d1d991edf85107d755db4b8"
+    },
+    "src/editor/imageInsert.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "4786d97142401ec9e96ba3588b0879ebb96679b008f8e8f13e6aa43a3bde8c95"
+    },
+    "src/editor/links.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "171d0ed50f4fe246c9f7270304187ae8d8e8e379cc586e305a6c66b9da585d80"
+    },
+    "src/editor/livePreview.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "e7f0a8435d293b0d5c87ef2828b7b1cf69243584c024595d17b478417b75c4b7"
+    },
+    "src/editor/math.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "8a2ba8c928af450abb7ed9d0313ccc3ef4ee61b5cf01840a38bcb2353974f813"
+    },
+    "src/editor/outline.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "96670341dded94d075d2bb5f96e2e342d337543421f97b6e4bc99137423fce9d"
+    },
+    "src/editor/queryHighlight.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "dbd6faaf77792cc6cad4683c1bec77a47c8c0a1d032bd6806711bfbb82e80b22"
+    },
+    "src/editor/slash.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "d83d9afd741a4f4f793e65f11f0c97264a206ffb36c7776d98b45f7e4c42efb0"
+    },
+    "src/editor/table.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "a1fff9001c63cb8b1b6e27271d9c75a0da7ecf1cc94b7fa9a65ca1ca6c25795d"
+    },
+    "src/main.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "96ab55f6b92248f6ded7bfa7a7f502ca2c4adcec4e78826569173af2ae049a7f"
+    },
+    "src/platform.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "6c39b387214fc6a211200c15eb4910c14141572cf25fd3558604dcd0dfdc1b55"
+    },
+    "src/Root.tsx": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "de619a0ff36e4d42b8b35600d5cda591bf98d150f0f49de5ef51586d0ea3baf1"
+    },
+    "src/search/useNoteSearch.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "dc7cbbdcec7b68e1049a6db36ac4a06df2bcaa1d1fc9c0e5bfd7dde4b83ecee4"
+    },
+    "src/session/saver.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "d5d48de90b927706f79948aab253110c76adb294f64ab04e9a8b6db86b93c895"
+    },
+    "src/session/useNoteSession.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "bdc806f7261297b3a455a5b8a00b346d2ad40086a0d921d26c682df1ce9a660b"
+    },
+    "src/settings/appearance.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "01d6595cdaa07d21d4507c84d02b8355aa0abbd7491f4499dbe73baf1e404f8e"
+    },
+    "src/settings/colors.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "d9ccd75919b02ead0fbff1f5c423274e705d473979a611ddbd19cb659196a3af"
+    },
+    "src/settings/index.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "ed0746a43dc2974029989e4b4fe501ba29f369c845416ecbf0a6d0bac1e1ba70"
+    },
+    "src/settings/memorySettings.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "fdb9afcba8a418e9cb3eb4eb34f9ead6196ea0326f76d46475bd8ee26939a1e9"
+    },
+    "src/settings/schema.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "3691d1b9620a65d50b97ef80d83222d924e2500eaa91fa7f46575976a7caf02e"
+    },
+    "src/settings/tauriSettings.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "5769de48afce2ba4fe947d4913fe8e3a23318542a9d5cb87953999f6f69126e1"
+    },
+    "src/settings/themes.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "40db7157787a0fd6f6968c7c69bc56891607b15074d3269e1261c6c597ceb87d"
+    },
+    "src/settings/types.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "749f0822db640a7e2bf199522d6cb702fd3b045815b5beebc7cd0e7171e52f46"
+    },
+    "src/settings/useSettings.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "3c410aa8fa8cbdf911d405209125383dd837f8303a77b7d3f7f484cff26c443a"
+    },
+    "src/store/images.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "13a8488d5b21139b6d4601b9f9a0ccae5b387d3dba657f37e45f168cc95c8408"
+    },
+    "src/store/index.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "ab3e102b1a5697ea6307b663844886463e51fbc0a3edb575bf0be6ee487a3bec"
+    },
+    "src/store/memoryStore.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "3a7557212e65f29083f5258fb54b30f5461402fffe6d1f9c66b9886a89743cd8"
+    },
+    "src/store/rules.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "a328cc16181cbaa5806a3f0a3785fbcde8b10572f9ed9510780d72bfcffcc28c"
+    },
+    "src/store/search.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "916a2589668724754c5ac61ee0141d7b9af8bffab5b01315a781f4af3e5f369d"
+    },
+    "src/store/seed.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "125ae5de3e139e5910ebaca644a91fe8ee4fa9e7c518227e8e072538acd0f54c"
+    },
+    "src/store/tauriStore.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "0b765118bf81750cb96df49d721df4bbbb215d61bb26397bf14a6fc7ddfa371f"
+    },
+    "src/store/types.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "45bd3298eead7e68fee741df623d27a09ada4fca461752227cd32223107579b5"
+    },
+    "src/styles/app.css": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "49bdf5496da49efb86c9a8a9d632fb47ba1ecb8c8f74aa1a3f5c85c6d450f839"
+    },
+    "src/styles/editor.css": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "d8ef00d56facec624d6788914519e46c6293f8928df91b5cf272c2974977a1a4"
+    },
+    "src/styles/onboarding.css": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "8e1704c1171a8ba838b3ee017e911c6b7a9348f3ac9de3fa9ed4b2a8dd7229cf"
+    },
+    "src/styles/overlay.css": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "6cd4fd540fecf00585187b1f73fcdf61b20751e7666e23d0745f7370ae0d1d4b"
+    },
+    "src/styles/search.css": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "fc9736d84d3e8fd565175d2dfddc0e0e0902c57a48163f6c25a902acb297d2f0"
+    },
+    "src/styles/settings.css": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "757fc5b51ae238d4c0bc24e891ac448e62b91dbfe1169d475fb4737081bb066f"
+    },
+    "src/styles/toc.css": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "b7969e4e8332965802867be2fb1b89d67ade58465983e3819111dd7bfd2321e2"
+    },
+    "src/styles/tokens.css": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "89abeafb2edd7732b8df23a85126036eff84998c60b84d5f4908c7d5da07e2f6"
+    },
+    "src/styles/tree.css": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "af6994e6512f6d0608f34efd11adc23a9bb923048cb8531e5777a045543fcafc"
+    },
+    "src/vite-env.d.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "65996936fbb042915f7b74a200fcdde7e410f32a669b1ab9597cfaa4b0faddb5"
+    },
+    "tsconfig.json": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "65c82e3009d033dba271b9ce83a712bb4b934aeded98cb9d3e33472dd4d5f49c"
+    },
+    "tsconfig.node.json": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "9e2abb169ea87b7190613a1d4da57ca608463a453bd4231fa3aeee5e308370dd"
+    },
+    "vite.config.ts": {
+      "kind": "file",
+      "mode": 420,
+      "hash": "7275dd58de5c8e3be5398a950713417049ba46289f7577f24568afd7cf4ce524"
+    }
+  }
+}

@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S012 수식·다이어그램 시안</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2/fonts/variable/woff2/SUIT-Variable.css">
+<style>
+/*
+ * 디자인 뼈대 — preview.html의 <style> 맨 위에 그대로 붙여 넣어 쓴다.
+ * 이 파일은 프로젝트 소유다. 제품 방향(1 작업대, 2026-12-03 선택)에 맞춰 정리했다. 규칙의 설명은 DESIGN.md에 있다.
+ *
+ * 규칙
+ * - 색과 글꼴은 아래 역할 변수로만 쓴다. 화면 CSS에 색 값(#hex, rgb, oklch)이나 글꼴 이름을 직접 쓰지 않는다.
+ * - 간격·글자 크기·모서리는 아래 단계에서만 고른다. 단계 밖의 값(13px, 18px 여백 등)을 만들지 않는다.
+ * - 테마가 바꾸는 것은 색·글꼴과 편집 영역의 크기·서식(--editor-*, --heading-*, --code-* 등)이다. 틀의 간격·크기·모서리는 테마와 무관하다.
+ * - 편집 영역의 글자 크기·줄간격·자간·헤딩·코드 크기는 아래 변수로만 쓴다. 설정(S005)이 이 값을 덮어쓴다.
+ * - 기본 제공 테마는 밝음(:root), 어두움(dark), 색 조합 여섯 개(sand·dawn·plum·ink·deepsea·forest)다. loud는 확인용이고 제품의 테마 목록에 없다.
+ */
+
+:root {
+  /* 간격: 4의 배수 단계 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* 글자 크기 / 줄 높이: 한 화면에 3~4단계만 쓴다 */
+  --text-xs: 12px;   /* 단축키 표시 */
+  --text-sm: 14px;   /* 목록·버튼·상태 막대 */
+  --text-md: 16px;   /* 본문 */
+  --text-lg: 20px;   /* 헤딩 2·안내 제목 */
+  --text-xl: 24px;   /* 헤딩 1 */
+  --text-2xl: 32px;  /* 아직 쓰는 곳 없음 */
+  --leading-tight: 1.25;
+  --leading-normal: 1.55;
+  --weight-normal: 400;
+  --weight-medium: 600;
+  --weight-bold: 700;
+
+  /* 모서리·경계·그림자 */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --border-width: 1px;
+  --shadow-1: 0 1px 2px oklch(26% 0.02 160 / 0.08);
+  --shadow-2: 0 12px 28px -14px oklch(26% 0.02 160 / 0.35);
+
+  /* 움직임: 상태가 바뀔 때만 쓴다. 계속 도는 움직임은 기다리는 점과 첫 실행 안내의 잎뿐이다 */
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 520ms;     /* 첫 실행 안내의 장면이 들어올 때만(S007) */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* 공통 틀의 치수 */
+  --side-w: 248px;       /* 왼쪽 목록 */
+  --row-h: 32px;         /* 목록의 줄 */
+  --control-h: 36px;     /* 버튼 */
+  --statusbar-h: 36px;   /* 아래 상태 막대 */
+  --toc-w: 224px;        /* 목차 칸(S008). 목록처럼 끌어 176~480px */
+
+  /* 편집 영역 (뒤 스토리의 서식 설정이 바꾼다) */
+  --editor-font-size: var(--text-md);
+  --editor-leading: 1.7;
+  --editor-measure: 68ch;
+  --editor-pad-x: var(--space-7);
+  /* 헤딩 크기는 아래 '끌어오는 값' 블록에 있다(본문 크기를 따라가야 한다) */
+  --editor-letter-spacing: 0em;
+  --editor-h1-weight: var(--weight-bold);
+  --editor-h2-weight: var(--weight-bold);
+  --editor-h3-weight: var(--weight-bold);
+  --editor-h4-weight: var(--weight-bold);
+  --heading-letter-spacing: 0em;
+  --code-block-size: var(--text-sm);
+  --code-inline-size: var(--text-sm);
+  --link-underline: 2px;
+
+  /* 글꼴 (테마가 바꿀 수 있다) */
+  --font-body: "SUIT Variable", ui-sans-serif, system-ui, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* 역할 색 (테마가 바꾼다) — 기본 테마 '밝음': 밝고 채도가 낮은 회녹색. 다른 테마 안에서 밝음을 다시 쓸 때는 data-theme="light" */
+:root, [data-theme="light"] {
+  --color-bg: oklch(95.5% 0.008 150);        /* 틀 바탕: 목록·상태 막대 */
+  --color-surface: oklch(98.5% 0.005 150);   /* 편집 영역·창 바탕 */
+  --color-surface-2: oklch(93% 0.010 150);   /* 눌린 영역·hover·코드 바탕 */
+  --color-border: oklch(86% 0.012 150);
+  --color-text: oklch(26% 0.02 160);
+  --color-text-2: oklch(42% 0.02 160);       /* 보조 글자·원문 기호 */
+  --color-text-3: oklch(50% 0.018 160);      /* 자리 표시·비활성 */
+  --color-accent: oklch(50% 0.10 160);       /* 화면당 주요 행동 하나에만 */
+  --color-accent-hover: oklch(44% 0.10 160);
+  --color-accent-text: oklch(98.5% 0.005 150); /* 강조색 위의 글자 */
+  --color-accent-soft: oklch(90% 0.045 160); /* 선택된 줄 바탕 */
+  --color-success: oklch(48% 0.11 155);
+  --color-warning: oklch(50% 0.11 70);
+  --color-danger: oklch(50% 0.17 27);
+  --color-focus: oklch(50% 0.13 160);
+  --shadow-1: 0 1px 2px oklch(26% 0.02 160 / 0.08);
+  --shadow-2: 0 12px 28px -14px oklch(26% 0.02 160 / 0.35);
+}
+
+/*
+ * 위의 값에서 끌어오는 값. 테마가 바뀌어도 따라가도록 값이 아니라 관계로 적는다. 테마 블록은 이 뒤에 두어 필요한 것만 덮어쓴다.
+ * 설정은 `.app`(늘 data-theme가 있다)에 값을 덮어쓰므로 관계도 거기서 다시 계산돼야 한다: :root에만 두면 :root의 값으로 굳는다(S005 검토 D1).
+ */
+:root, [data-theme] {
+  /* 헤딩은 본문 크기의 배수다(글자 단계의 예외). 본문 크기를 바꾸면 함께 따라간다: 16px일 때 24 / 20 / 18 / 16 */
+  --editor-h1-size: calc(var(--editor-font-size) * 1.5);
+  --editor-h2-size: calc(var(--editor-font-size) * 1.25);
+  --editor-h3-size: calc(var(--editor-font-size) * 1.125);
+  --editor-h4-size: var(--editor-font-size);   /* 헤딩 4~6은 본문 크기에 굵게 */
+  --font-heading: var(--font-body);
+  --color-bg-2: var(--color-surface-2);        /* 틀 바탕 위의 hover */
+  --color-mark: var(--color-text-2);           /* 커서 줄의 원문 기호 */
+  --color-caret: var(--color-text);
+  --color-code-bg: var(--color-surface-2);
+  --color-line-active: color-mix(in oklab, var(--color-surface-2) 50%, var(--color-surface)); /* 커서 줄 띠 */
+  --color-link-line: var(--color-accent);
+  --color-quote-line: var(--color-border);
+  --heading-color: var(--color-text);
+  --quote-color: var(--color-text-2);
+  --strike-color: var(--color-text-2);
+  --color-select-bg: var(--color-accent-soft);
+  --color-select-text: var(--color-text);
+  --color-toast-bg: var(--color-text);
+  --color-toast-text: var(--color-surface);
+  --color-scrim: color-mix(in oklab, var(--color-text) 40%, transparent);
+  /* 일치한 말(S008): 검색 결과·본문의 검색어·노트 안 찾기. 선택 바탕(--color-accent-soft)보다 한 단계 진해 어두운 테마에서도 보인다 */
+  --color-hit: color-mix(in oklab, var(--color-accent) 28%, var(--color-surface));
+  --color-hit-now-bg: var(--color-text);       /* 찾기 막대의 '지금 것': 반전 색. 강조색을 채우지 않는다 */
+  --color-hit-now-text: var(--color-surface);
+  /* 표(S009): 선은 테두리색, 머리 줄은 눌린 바탕. 칸의 좌우 여백은 위아래 여백보다 한 단계(4px) 넓다 */
+  --table-line: var(--color-border);
+  --table-head-bg: var(--color-surface-2);
+  --table-pad-y: var(--space-2);
+  --table-pad-x: calc(var(--table-pad-y) + var(--space-1));
+  /* 콜아웃(S009): 종류의 색은 역할 색에서 끌어온다(테마마다 따로 적지 않는다). 상자의 바탕은 그 색을 종이 바탕에 --callout-tint만큼 섞은 값 */
+  --callout-note: var(--color-text-2);
+  --callout-tip: var(--color-accent);
+  --callout-important: var(--color-accent);
+  --callout-warning: var(--color-danger);
+  --callout-caution: var(--color-danger);
+  --callout-tint: 12%;
+  /* 접는 글·각주(S011): 모양(화살표 자리·세로선·위첨자·각주 위의 짧은 선)은 고정이고, 뒤에 설정으로 열 수 있는 값은 이 다섯뿐이다 */
+  --fold-indent: calc(var(--space-4) + var(--space-1));      /* 20px: 화살표(12) + 사이(8) = 제목 글자와 내용이 시작하는 자리 */
+  --fold-line: var(--color-border);                           /* 펴진 내용 왼쪽의 1px 세로선 */
+  --footnote-indent: calc(var(--space-5) + var(--space-1));  /* 28px: 설명 줄의 번호 칸(두 자리 번호와 마침표가 들어간다) */
+  --footnote-num: var(--color-accent);                        /* 참조와 설명 줄의 번호 */
+  --footnote-text: var(--color-text-2);                       /* 설명 줄의 글 */
+  /* 수식·다이어그램(S012): 그림은 면 없이 종이 위에 놓인다. 다이어그램의 색은 그릴 때 이 값의 계산된 색(rgb)을 Mermaid에 넘긴다 */
+  --math-error-line: var(--color-danger);                     /* 읽지 못한 글 안 수식의 점선 밑줄 */
+  --diagram-node: var(--color-surface-2);                     /* 상자 바탕 */
+  --diagram-node-line: var(--color-text-3);                   /* 상자 테두리(바탕과 3:1 이상) */
+  --diagram-line: var(--color-text-2);                        /* 잇는 선·화살촉·선 위의 글 */
+  --diagram-text: var(--color-text);                          /* 상자 안의 글 */
+  --diagram-accent: var(--color-accent-soft);                 /* 둘째 면(메모·활성 구간 등). 강조색을 채우지 않는다 */
+}
+
+/* 확인용 테마 2: 어두움 */
+[data-theme="dark"] {
+  --color-bg: #111316;
+  --color-surface: #1a1d21;
+  --color-surface-2: #23272d;
+  --color-border: #30353c;
+  --color-text: #eceef1;
+  --color-text-2: #a4abb6;
+  --color-text-3: #8d94a0;
+  --color-accent: #6ea0ff;
+  --color-accent-hover: #8db4ff;
+  --color-accent-text: #0b1220;
+  --color-accent-soft: #1c2b47;
+  --color-success: #4cc38a;
+  --color-warning: #e2a03f;
+  --color-danger: #ff7b72;
+  --color-focus: #6ea0ff;
+  --shadow-1: 0 1px 2px oklch(5% 0.01 260 / 0.4);
+  --shadow-2: 0 12px 28px -14px oklch(5% 0.01 260 / 0.6);
+  --color-scrim: oklch(5% 0.01 260 / 0.6);
+}
+
+/* 색 조합 여섯 개(S005). 색만 바꾸고 글꼴·크기는 밝음과 같다. 밝은 것 셋(모래·새벽·매화), 어두운 것 셋(먹·심해·숲). 글자 대비는 모두 4.5:1 이상 */
+/* 모래 */
+[data-theme="sand"] {
+  --color-bg: #f3efe6;
+  --color-surface: #fbf8f1;
+  --color-surface-2: #e9e3d6;
+  --color-border: #d5ccba;
+  --color-text: #2b2620;
+  --color-text-2: #5a5145;
+  --color-text-3: #6b6254;
+  --color-accent: #8f5410;
+  --color-accent-hover: #74440b;
+  --color-accent-text: #fffaf0;
+  --color-accent-soft: #f0dcbc;
+  --color-danger: #b3261e;
+  --color-focus: #8f5410;
+}
+/* 새벽 */
+[data-theme="dawn"] {
+  --color-bg: #edf1f5;
+  --color-surface: #f8fafc;
+  --color-surface-2: #e1e7ee;
+  --color-border: #c9d2dd;
+  --color-text: #1c2530;
+  --color-text-2: #465363;
+  --color-text-3: #586575;
+  --color-accent: #2c5aa8;
+  --color-accent-hover: #214784;
+  --color-accent-text: #f8fafc;
+  --color-accent-soft: #d3e0f5;
+  --color-danger: #b3261e;
+  --color-focus: #2c5aa8;
+}
+/* 매화 */
+[data-theme="plum"] {
+  --color-bg: #f5eef2;
+  --color-surface: #fcf8fa;
+  --color-surface-2: #ecdfe6;
+  --color-border: #dccbd5;
+  --color-text: #2c2129;
+  --color-text-2: #5c4a56;
+  --color-text-3: #6d5a67;
+  --color-accent: #863a76;
+  --color-accent-hover: #6b2e5e;
+  --color-accent-text: #fff7fc;
+  --color-accent-soft: #ecd5e8;
+  --color-danger: #b3261e;
+  --color-focus: #863a76;
+}
+/* 먹 */
+[data-theme="ink"] {
+  --color-bg: #161514;
+  --color-surface: #1e1d1b;
+  --color-surface-2: #2a2826;
+  --color-border: #3a3734;
+  --color-text: #ece9e4;
+  --color-text-2: #b0aaa1;
+  --color-text-3: #989289;
+  --color-accent: #e0a458;
+  --color-accent-hover: #ecba7c;
+  --color-accent-text: #1a1408;
+  --color-accent-soft: #40321c;
+  --color-danger: #ff8a80;
+  --color-focus: #e0a458;
+  --shadow-1: 0 1px 2px oklch(5% 0.01 260 / 0.4);
+  --shadow-2: 0 12px 28px -14px oklch(5% 0.01 260 / 0.6);
+  --color-scrim: oklch(5% 0.01 260 / 0.6);
+}
+/* 심해 */
+[data-theme="deepsea"] {
+  --color-bg: #0f1620;
+  --color-surface: #151e2b;
+  --color-surface-2: #1e2a3a;
+  --color-border: #2c3b4f;
+  --color-text: #e6edf5;
+  --color-text-2: #a3b1c2;
+  --color-text-3: #8a9aad;
+  --color-accent: #5fb3c9;
+  --color-accent-hover: #86c8d9;
+  --color-accent-text: #06161b;
+  --color-accent-soft: #17384a;
+  --color-danger: #ff8a80;
+  --color-focus: #5fb3c9;
+  --shadow-1: 0 1px 2px oklch(5% 0.01 260 / 0.4);
+  --shadow-2: 0 12px 28px -14px oklch(5% 0.01 260 / 0.6);
+  --color-scrim: oklch(5% 0.01 260 / 0.6);
+}
+/* 숲 */
+[data-theme="forest"] {
+  --color-bg: #111814;
+  --color-surface: #18211c;
+  --color-surface-2: #223028;
+  --color-border: #314238;
+  --color-text: #e7efe9;
+  --color-text-2: #a5b5aa;
+  --color-text-3: #8c9d91;
+  --color-accent: #7cc49a;
+  --color-accent-hover: #9bd4b2;
+  --color-accent-text: #08170e;
+  --color-accent-soft: #1f3d2c;
+  --color-danger: #ff8a80;
+  --color-focus: #7cc49a;
+  --shadow-1: 0 1px 2px oklch(5% 0.01 260 / 0.4);
+  --shadow-2: 0 12px 28px -14px oklch(5% 0.01 260 / 0.6);
+  --color-scrim: oklch(5% 0.01 260 / 0.6);
+}
+
+/* 확인용 테마 3: 강조색이 튀고 글꼴 폭이 넓은 경우 — 여기서도 읽히면 유저 테마에서도 버틴다 */
+[data-theme="loud"] {
+  --color-bg: #fff8f1;
+  --color-surface: oklch(99% 0.006 60);
+  --color-surface-2: #ffeedd;
+  --color-border: #f0d2b4;
+  --color-text: #2a1a0e;
+  --color-text-2: #7a5a3f;
+  --color-text-3: #8a6a50;
+  --color-accent: #d83c06;
+  --color-accent-hover: #b93104;
+  --color-accent-text: oklch(99% 0.006 60);
+  --color-accent-soft: #ffe1d3;
+  --color-danger: #b3261e;
+  --color-focus: #d83c06;
+  --font-body: Verdana, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  --font-heading: Georgia, "Apple SD Gothic Neo", serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: var(--weight-normal) var(--text-md) / var(--leading-normal) var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { margin: 0; font-family: var(--font-heading); line-height: var(--leading-tight); font-weight: var(--weight-bold); text-wrap: balance; }
+h1 { font-size: var(--text-xl); }
+h2 { font-size: var(--text-lg); }
+h3 { font-size: var(--text-md); }
+p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/*
+ * 시안 확인용 테마 전환 — preview.html에 그대로 둔다(제품 화면의 일부가 아니다).
+ *   <div class="preview-themes">
+ *     <button onclick="document.documentElement.removeAttribute('data-theme')">기본</button>
+ *     <button onclick="document.documentElement.dataset.theme='dark'">어두움</button>
+ *     <button onclick="document.documentElement.dataset.theme='loud'">강조·넓은 글꼴</button>
+ *   </div>
+ */
+.preview-themes { position: fixed; right: var(--space-3); bottom: var(--space-3); display: flex; gap: var(--space-1); padding: var(--space-1); background: var(--color-surface); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); box-shadow: var(--shadow-2); font-size: var(--text-xs); z-index: 9999; }
+.preview-themes button { padding: var(--space-1) var(--space-2); background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; color: var(--color-text-2); }
+.preview-themes button:hover { background: var(--color-surface-2); color: var(--color-text); }
+
+
+/* ===== 시안의 틀(제품 화면이 아니다): 위쪽 탭 ===== */
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; overflow: hidden; }
+.pv-bar { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-5); min-height: 48px; padding: var(--space-2) var(--space-4); border-bottom: var(--border-width) solid var(--color-border); background: var(--color-surface); font-size: var(--text-sm); }
+.pv-tabs { display: flex; gap: var(--space-1); }
+.pv-tab { height: var(--row-h); padding: 0 var(--space-3); border: var(--border-width) solid transparent; border-radius: var(--radius-sm); background: none; color: var(--color-text-2); cursor: pointer; white-space: nowrap; }
+.pv-tab:hover { background: var(--color-surface-2); color: var(--color-text); }
+.pv-tab[aria-selected="true"] { background: var(--color-accent-soft); color: var(--color-text); font-weight: var(--weight-medium); }
+.pv-tabs.is-scenes .pv-tab[aria-selected="true"] { background: none; border-color: var(--color-text-3); }
+.pv-desc { flex: 1 1 320px; min-width: 0; color: var(--color-text-2); }
+.pv-desc b { color: var(--color-text); font-weight: var(--weight-medium); }
+.variant { flex: 1; min-height: 0; }
+.variant:not([hidden]) { display: flex; flex-direction: column; }
+.scene { flex: 1; min-height: 0; }
+.scene:not([hidden]) { display: flex; flex-direction: column; }
+
+/* ===== 공통 틀(작업대): 목록 | 편집 영역, 아래 상태 막대 ===== */
+.app { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.app-main { flex: 1; min-height: 0; display: flex; }
+.side { flex: none; width: var(--side-w); display: flex; flex-direction: column; border-inline-end: var(--border-width) solid var(--color-border); background: var(--color-bg); font-size: var(--text-sm); }
+.side-head { display: flex; gap: var(--space-2); padding: var(--space-3) var(--space-3) var(--space-2); }
+.btn-primary { flex: 1; height: var(--control-h); border: 0; border-radius: var(--radius-sm); background: var(--color-accent); color: var(--color-accent-text); font-weight: var(--weight-medium); cursor: pointer; }
+.btn-primary:hover { background: var(--color-accent-hover); }
+.btn-icon { flex: none; display: grid; place-items: center; width: var(--control-h); height: var(--control-h); border: var(--border-width) solid var(--color-text-3); border-radius: var(--radius-sm); background: none; color: var(--color-text-2); cursor: pointer; }
+.ico { flex: none; width: 16px; height: 16px; }
+.side-search { display: flex; align-items: center; gap: var(--space-2); height: var(--row-h); margin: 0 var(--space-3) var(--space-2); padding: 0 var(--space-2); border: var(--border-width) solid var(--color-text-3); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-2); }
+.side-search-ph { flex: 1; color: var(--color-text-3); }
+.side-search kbd { font: inherit; font-size: var(--text-xs); color: var(--color-text-2); }
+.tree { flex: 1; padding: 0 var(--space-2); overflow: hidden; }
+.row { display: flex; align-items: center; gap: var(--space-1); height: var(--row-h); padding: 0 var(--space-2); border-radius: var(--radius-sm); cursor: pointer; }
+.row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.folder { font-weight: var(--weight-medium); }
+.row.note { padding-inline-start: calc(var(--space-2) + 12px + var(--space-1)); }
+.row.note.d1 { padding-inline-start: calc(var(--space-2) + 12px + var(--space-1) + var(--space-4)); }
+.row.is-open { background: var(--color-accent-soft); font-weight: var(--weight-medium); }
+.row:hover:not(.is-open) { background: var(--color-bg-2); }
+.chev { flex: none; width: 12px; height: 12px; color: var(--color-text-2); }
+.chev.open { transform: rotate(90deg); }
+.statusbar { flex: none; display: flex; align-items: center; gap: var(--space-2); height: var(--statusbar-h); padding: 0 var(--space-2); border-top: var(--border-width) solid var(--color-border); background: var(--color-bg); font-size: var(--text-sm); }
+.sb-btn { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-text-2); cursor: pointer; }
+.sb-btn:hover { background: var(--color-bg-2); color: var(--color-text); }
+.sb-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-dir, .sb-save { color: var(--color-text-2); }
+.page { flex: 1; min-width: 0; overflow: hidden auto; background: var(--color-surface); scrollbar-color: var(--color-text-3) var(--color-surface); scrollbar-width: thin; }
+
+/* ===== 편집 영역(지금의 editor.css 그대로) ===== */
+.ed { box-sizing: content-box; max-width: var(--editor-measure); margin-inline: auto; padding: var(--space-6) var(--editor-pad-x) var(--space-8); font-size: var(--editor-font-size); line-height: var(--editor-leading); letter-spacing: var(--editor-letter-spacing); cursor: text; }
+.ed ::selection { background: var(--color-select-bg); color: var(--color-select-text); }
+.ln { overflow-wrap: break-word; }
+.ln.h1 { padding-block: var(--space-5) var(--space-2); font-size: var(--editor-h1-size); font-weight: var(--editor-h1-weight); font-family: var(--font-heading); line-height: var(--leading-tight); }
+.ln.h2 { padding-block: var(--space-3) var(--space-3); font-size: var(--editor-h2-size); font-weight: var(--editor-h2-weight); font-family: var(--font-heading); line-height: var(--leading-tight); }
+.ln.active { background: var(--color-line-active); box-shadow: 0 0 0 100vmax var(--color-line-active); clip-path: inset(0 -100vmax); }
+.mk { color: var(--color-mark); }
+.caret { display: inline-block; width: 2px; height: 1.2em; margin-inline-end: -2px; background: var(--color-caret); vertical-align: -0.22em; }
+.gap { height: var(--space-2); }
+
+/* ===== S012에서 새로 생기는 것 (세 안 공통) ===== */
+/* 글 안의 수식: 글자색과 줄 높이를 따른다 */
+.ed math { color: inherit; font-size: 1.1em; }
+.ed math[display="block"] { font-size: 1.21em; }
+.m-err { font-family: var(--font-mono); font-size: var(--code-inline-size); letter-spacing: 0; text-decoration: underline dotted var(--math-error-line); text-decoration-thickness: 2px; text-underline-offset: 0.3em; }
+/* 그림 블록: 표·그림 줄과 같은 위젯. 위아래 8px, 가로 크기는 내용과 뗀다 */
+.w { contain: inline-size; padding-block: var(--space-2); cursor: text; }
+.fig { display: flex; justify-content: safe center; max-width: 100%; }
+.kind-math .fig, .w.kind-math .fig { overflow-x: auto; scrollbar-color: var(--color-text-3) transparent; scrollbar-width: thin; }
+.w.kind-math .fig, .kind-math .w .fig { padding-block: var(--space-2); }
+.fig > math { flex: none; margin: 0; }
+.w.kind-math:not(.is-state) > .fig, .kind-math .w > .fig { display: block; }
+.fig > math[display="block"] { width: max-content; min-width: 100%; }
+.dg { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; height: auto; }
+/* 다이어그램에 넘기는 색(design.md의 대응표) */
+.dg { --dg-node: var(--diagram-node); --dg-node-line: var(--diagram-node-line); --dg-line: var(--diagram-line); --dg-text: var(--diagram-text); --dg-label-bg: var(--color-surface); }
+.dg-node { fill: var(--dg-node); stroke: var(--dg-node-line); stroke-width: 1; }
+.dg-line { fill: none; stroke: var(--dg-line); stroke-width: 1.5; }
+.dg-head { fill: var(--dg-line); }
+.dg-text, .dg-label { font-family: var(--font-body); font-size: 14px; text-anchor: middle; dominant-baseline: central; fill: var(--dg-text); }
+.dg-label { fill: var(--color-text-2); }
+.dg-label-bg { fill: var(--dg-label-bg); }
+/* 원문 줄: 고정폭. 다이어그램은 지금의 코드 블록 면 */
+.src { font-family: var(--font-mono); font-size: var(--code-block-size); letter-spacing: 0; white-space: pre-wrap; }
+.kind-diagram .src { padding-inline: var(--space-4); background: var(--color-code-bg); }
+.kind-diagram .src.first { padding-block-start: var(--space-3); border-start-start-radius: var(--radius-sm); border-start-end-radius: var(--radius-sm); }
+.kind-diagram .src.last { padding-block-end: var(--space-3); border-end-start-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); }
+.src.active { background: var(--color-line-active); }
+.kind-diagram .src.active { box-shadow: none; clip-path: none; background: var(--color-code-bg); }
+/* 오류 안내·그리는 중: 그림 줄의 상태 줄(.cm-img-state)과 같은 모양 */
+.state { flex: 1; min-width: 0; display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-2); color: var(--color-text-2); }
+.state > div { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.state .ico, .state .wait { margin-block-start: calc((1em * var(--editor-leading) - 16px) / 2); }
+.state-title { margin-inline-end: var(--space-2); color: var(--color-text); font-weight: var(--weight-medium); }
+.wait { display: grid; place-items: center; width: 16px; height: 16px; }
+.wait::before { content: ""; width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--color-text-2); animation: wait 1.2s var(--ease-out) infinite alternate; }
+@keyframes wait { from { background: var(--color-text-2); } to { background: var(--color-border); } }
+@media (prefers-reduced-motion: reduce) { .wait::before { animation: none; } }
+.w.is-state .fig { padding-block: 0; justify-content: flex-start; overflow: visible; }
+/* 고치는 동안의 오류 한 줄 */
+.edit-note { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: var(--space-2); align-items: center; color: var(--color-text-2); font-size: var(--text-sm); line-height: var(--leading-normal); }
+.edit-note-text, .peek-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ===== 1 종이 위: 바탕도 틀도 없다 ===== */
+[data-variant="paper"] .is-edit .src + .gap { display: none; }
+[data-variant="paper"] .is-edit.kind-math > .gap:first-child { display: none; }
+[data-variant="paper"] .edit-note { margin-block-start: var(--space-1); }
+
+
+
+/* ===== 접는 글(S011) 안 ===== */
+.fold-head { position: relative; padding-inline-start: var(--fold-indent); }
+.fold-btn { position: absolute; inset-inline-start: calc(var(--space-1) * -1); inset-block-start: calc((1em * var(--editor-leading) - 20px) / 2); display: grid; place-items: center; width: 20px; height: 20px; }
+.fold-title { font-weight: var(--weight-medium); }
+.fold-body { position: relative; padding-inline-start: var(--fold-indent); }
+.fold-body::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 6px; width: var(--border-width); translate: -50% 0; background: var(--fold-line); }
+
+/* ===== 슬래시 메뉴(S009 그대로) ===== */
+.slash-anchor { position: relative; height: calc(var(--row-h) * 8 + var(--space-5) + var(--space-4)); }
+.slash-menu { position: absolute; inset-block-start: var(--space-1); inset-inline-start: 0; width: 280px; padding: var(--space-1); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-2); font-size: var(--text-sm); line-height: var(--leading-normal); letter-spacing: 0; }
+.slash-item { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row-h); padding: 0 var(--space-2); border-radius: var(--radius-sm); white-space: nowrap; cursor: pointer; }
+.slash-item .ico { color: var(--color-text-2); }
+.slash-item .label { flex: 1; }
+.slash-hint { color: var(--color-text-2); font-family: var(--font-mono); font-size: var(--text-xs); }
+.slash-item.is-active { background: var(--color-select-bg); color: var(--color-select-text); font-weight: var(--weight-medium); }
+.slash-item.is-active .ico, .slash-item.is-active .slash-hint { color: var(--color-select-text); font-weight: var(--weight-normal); }
+.slash-group { display: flex; align-items: center; min-height: var(--space-5); padding-inline: var(--space-2); color: var(--color-text-2); font-size: var(--text-xs); }
+
+/* ===== 상태 모음(시안의 틀): 편집 영역의 조각을 이름과 함께 늘어놓는다 ===== */
+.sheet { overflow-y: auto; background: var(--color-bg); scrollbar-color: var(--color-text-3) var(--color-bg); scrollbar-width: thin; }
+.sheet-grid { box-sizing: border-box; width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: var(--space-6) var(--space-5); align-items: start; max-width: 1400px; margin-inline: auto; padding: var(--space-5) var(--space-5) var(--space-8); }
+.sheet-item { min-width: 0; }
+.sheet-title { font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.sheet-note { margin-block: var(--space-1) var(--space-2); color: var(--color-text-2); font-size: var(--text-sm); }
+.sheet-body { box-sizing: border-box; overflow: hidden; max-width: none; margin: 0; padding: var(--space-4) var(--space-5); border: var(--border-width) solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); }
+
+@media (max-width: 48rem) {
+  .side { display: none; }
+  .ed { padding-inline: var(--space-4); }
+  .sheet-grid { padding-inline: var(--space-4); }
+  .sheet-body { padding-inline: var(--space-4); }
+}
+
+</style>
+</head>
+<body>
+<header class="pv-bar">
+<div class="pv-tabs" role="tablist" aria-label="시안"><button class="pv-tab" type="button" role="tab" data-v="paper">종이 위 (고른 안)</button></div>
+<div class="pv-tabs is-scenes" role="tablist" aria-label="장면"><button class="pv-tab" type="button" role="tab" data-s="read">읽을 때</button><button class="pv-tab" type="button" role="tab" data-s="math">수식을 고칠 때</button><button class="pv-tab" type="button" role="tab" data-s="diagram">다이어그램을 고칠 때</button><button class="pv-tab" type="button" role="tab" data-s="states">오류·기다림·메뉴</button></div>
+<p class="pv-desc"></p>
+</header>
+<section class="variant" data-variant="paper" hidden>
+<div class="scene" data-scene="read" hidden><div class="app"><div class="app-main"><aside class="side" aria-label="노트 목록">
+<div class="side-head"><button class="btn-primary" type="button">새 노트</button><button class="btn-icon" type="button" aria-label="새 폴더"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.75 4.25a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.75h5a1.5 1.5 0 0 1 1.5 1.5v5.75a1.5 1.5 0 0 1-1.5 1.5h-9.5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></button></div>
+<div class="side-search"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25L13.5 13.5"/></svg><span class="side-search-ph">검색</span><kbd>⌘K</kbd></div>
+<div class="tree" role="tree">
+<div class="row folder" role="treeitem" aria-expanded="true"><svg class="chev open" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>물리 실험</span></div>
+<div class="row note d1 is-open" role="treeitem" aria-selected="true"><span>진자 주기 실험</span></div>
+<div class="row note d1" role="treeitem"><span>용수철 상수 구하기</span></div>
+<div class="row note d1" role="treeitem"><span>빛의 굴절 – 스넬의 법칙 확인과 오차 분석</span></div>
+<div class="row folder" role="treeitem" aria-expanded="false"><svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>세미나</span></div>
+<div class="row note" role="treeitem"><span>읽을 논문</span></div>
+</div>
+</aside><main class="page"><div class="ed"><div class="ln h1">진자 주기 실험</div><div class="ln">실의 길이 <math><mi>L</mi></math> 을 바꿔 가며 주기 <math><mi>T</mi></math> 를 쟀다. 중력 가속도는 <math><mi>g</mi><mo>=</mo><mn>9.8</mn><mtext>&nbsp;m/s</mtext><msup><mrow></mrow><mn>2</mn></msup></math> 로 둔다.</div><div class="w kind-math"><div class="fig"><math display="block"><mi>T</mi><mo>=</mo><mn>2</mn><mi>π</mi><msqrt><mfrac><mi>L</mi><mi>g</mi></mfrac></msqrt></math></div></div><div class="ln">추 세트는 $10 이고 배송비는 $2 였다. 영수증은 실험실 서랍에 있다.</div><div class="ln h2">재는 순서</div><div class="w kind-diagram"><div class="fig"><svg class="dg" viewBox="0 0 566 142" width="566" height="142" role="img" aria-label="순서도: 길이 재기, 10번 흔들기, 오차 5% 이내인지 확인, 기록">
+<path class="dg-line" d="M101 50H140"/><polygon class="dg-head" points="141,50 133,45.5 133,54.5"/>
+<path class="dg-line" d="M257 50H289"/><polygon class="dg-head" points="290,50 282,45.5 282,54.5"/>
+<path class="dg-line" d="M430 50H498"/><polygon class="dg-head" points="499,50 491,45.5 491,54.5"/>
+<path class="dg-line" d="M360 94V118Q360 128 350 128H61Q51 128 51 118V72"/><polygon class="dg-head" points="51,70 46.5,78 55.5,78"/>
+<rect class="dg-node" x="1" y="30" width="100" height="40" rx="4"/><text class="dg-text" x="51" y="50">길이 재기</text>
+<rect class="dg-node" x="141" y="30" width="116" height="40" rx="4"/><text class="dg-text" x="199" y="50">10번 흔들기</text>
+<polygon class="dg-node" points="290,50 360,6 430,50 360,94"/><text class="dg-text" x="360" y="50">오차 5% 이내?</text>
+<rect class="dg-node" x="499" y="30" width="66" height="40" rx="4"/><text class="dg-text" x="532" y="50">기록</text>
+<rect class="dg-label-bg" x="452" y="40" width="24" height="20"/><text class="dg-label" x="464" y="50">예</text>
+<rect class="dg-label-bg" x="180" y="118" width="50" height="20"/><text class="dg-label" x="205" y="128">아니오</text>
+</svg></div></div><div class="ln active">오차가 5%를 넘으면 실의 길이부터 다시 잰다.<span class="caret"></span></div></div></main></div><footer class="statusbar"><button class="sb-btn" type="button" aria-label="목록 접기"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M6 2.75v10.5"/></svg></button><span class="sb-path"><span class="sb-dir">물리 실험 / </span>진자 주기 실험</span><span class="sb-save">저장됨</span><button class="sb-btn" type="button" aria-label="설정"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.25"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05"/></svg></button><button class="sb-btn" type="button" aria-label="목차"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M5 8h8.5M7.5 12h6"/></svg></button></footer></div></div>
+<div class="scene" data-scene="math" hidden><div class="app"><div class="app-main"><aside class="side" aria-label="노트 목록">
+<div class="side-head"><button class="btn-primary" type="button">새 노트</button><button class="btn-icon" type="button" aria-label="새 폴더"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.75 4.25a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.75h5a1.5 1.5 0 0 1 1.5 1.5v5.75a1.5 1.5 0 0 1-1.5 1.5h-9.5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></button></div>
+<div class="side-search"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25L13.5 13.5"/></svg><span class="side-search-ph">검색</span><kbd>⌘K</kbd></div>
+<div class="tree" role="tree">
+<div class="row folder" role="treeitem" aria-expanded="true"><svg class="chev open" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>물리 실험</span></div>
+<div class="row note d1 is-open" role="treeitem" aria-selected="true"><span>진자 주기 실험</span></div>
+<div class="row note d1" role="treeitem"><span>용수철 상수 구하기</span></div>
+<div class="row note d1" role="treeitem"><span>빛의 굴절 – 스넬의 법칙 확인과 오차 분석</span></div>
+<div class="row folder" role="treeitem" aria-expanded="false"><svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>세미나</span></div>
+<div class="row note" role="treeitem"><span>읽을 논문</span></div>
+</div>
+</aside><main class="page"><div class="ed"><div class="ln h1">진자 주기 실험</div><div class="ln">실의 길이 <math><mi>L</mi></math> 을 바꿔 가며 주기 <math><mi>T</mi></math> 를 쟀다. 중력 가속도는 <math><mi>g</mi><mo>=</mo><mn>9.8</mn><mtext>&nbsp;m/s</mtext><msup><mrow></mrow><mn>2</mn></msup></math> 로 둔다.</div><div class="blk is-edit kind-math"><div class="gap"></div><div class="ln src first"><span class="mk">$$</span></div><div class="ln src active">T = 2\pi\sqrt{\frac{L}{g}}<span class="caret"></span></div><div class="ln src last"><span class="mk">$$</span></div><div class="gap"></div><div class="w"><div class="fig"><math display="block"><mi>T</mi><mo>=</mo><mn>2</mn><mi>π</mi><msqrt><mfrac><mi>L</mi><mi>g</mi></mfrac></msqrt></math></div></div></div><div class="ln">추 세트는 $10 이고 배송비는 $2 였다. 영수증은 실험실 서랍에 있다.</div><div class="ln h2">재는 순서</div><div class="w kind-diagram"><div class="fig"><svg class="dg" viewBox="0 0 566 142" width="566" height="142" role="img" aria-label="순서도: 길이 재기, 10번 흔들기, 오차 5% 이내인지 확인, 기록">
+<path class="dg-line" d="M101 50H140"/><polygon class="dg-head" points="141,50 133,45.5 133,54.5"/>
+<path class="dg-line" d="M257 50H289"/><polygon class="dg-head" points="290,50 282,45.5 282,54.5"/>
+<path class="dg-line" d="M430 50H498"/><polygon class="dg-head" points="499,50 491,45.5 491,54.5"/>
+<path class="dg-line" d="M360 94V118Q360 128 350 128H61Q51 128 51 118V72"/><polygon class="dg-head" points="51,70 46.5,78 55.5,78"/>
+<rect class="dg-node" x="1" y="30" width="100" height="40" rx="4"/><text class="dg-text" x="51" y="50">길이 재기</text>
+<rect class="dg-node" x="141" y="30" width="116" height="40" rx="4"/><text class="dg-text" x="199" y="50">10번 흔들기</text>
+<polygon class="dg-node" points="290,50 360,6 430,50 360,94"/><text class="dg-text" x="360" y="50">오차 5% 이내?</text>
+<rect class="dg-node" x="499" y="30" width="66" height="40" rx="4"/><text class="dg-text" x="532" y="50">기록</text>
+<rect class="dg-label-bg" x="452" y="40" width="24" height="20"/><text class="dg-label" x="464" y="50">예</text>
+<rect class="dg-label-bg" x="180" y="118" width="50" height="20"/><text class="dg-label" x="205" y="128">아니오</text>
+</svg></div></div><div class="ln">오차가 5%를 넘으면 실의 길이부터 다시 잰다.</div></div></main></div><footer class="statusbar"><button class="sb-btn" type="button" aria-label="목록 접기"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M6 2.75v10.5"/></svg></button><span class="sb-path"><span class="sb-dir">물리 실험 / </span>진자 주기 실험</span><span class="sb-save">저장됨</span><button class="sb-btn" type="button" aria-label="설정"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.25"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05"/></svg></button><button class="sb-btn" type="button" aria-label="목차"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M5 8h8.5M7.5 12h6"/></svg></button></footer></div></div>
+<div class="scene" data-scene="diagram" hidden><div class="app"><div class="app-main"><aside class="side" aria-label="노트 목록">
+<div class="side-head"><button class="btn-primary" type="button">새 노트</button><button class="btn-icon" type="button" aria-label="새 폴더"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.75 4.25a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.75h5a1.5 1.5 0 0 1 1.5 1.5v5.75a1.5 1.5 0 0 1-1.5 1.5h-9.5a1.5 1.5 0 0 1-1.5-1.5z"/></svg></button></div>
+<div class="side-search"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="4.25"/><path d="M10.25 10.25L13.5 13.5"/></svg><span class="side-search-ph">검색</span><kbd>⌘K</kbd></div>
+<div class="tree" role="tree">
+<div class="row folder" role="treeitem" aria-expanded="true"><svg class="chev open" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>물리 실험</span></div>
+<div class="row note d1 is-open" role="treeitem" aria-selected="true"><span>진자 주기 실험</span></div>
+<div class="row note d1" role="treeitem"><span>용수철 상수 구하기</span></div>
+<div class="row note d1" role="treeitem"><span>빛의 굴절 – 스넬의 법칙 확인과 오차 분석</span></div>
+<div class="row folder" role="treeitem" aria-expanded="false"><svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>세미나</span></div>
+<div class="row note" role="treeitem"><span>읽을 논문</span></div>
+</div>
+</aside><main class="page"><div class="ed"><div class="ln h1">진자 주기 실험</div><div class="ln">실의 길이 <math><mi>L</mi></math> 을 바꿔 가며 주기 <math><mi>T</mi></math> 를 쟀다. 중력 가속도는 <math><mi>g</mi><mo>=</mo><mn>9.8</mn><mtext>&nbsp;m/s</mtext><msup><mrow></mrow><mn>2</mn></msup></math> 로 둔다.</div><div class="w kind-math"><div class="fig"><math display="block"><mi>T</mi><mo>=</mo><mn>2</mn><mi>π</mi><msqrt><mfrac><mi>L</mi><mi>g</mi></mfrac></msqrt></math></div></div><div class="ln">추 세트는 $10 이고 배송비는 $2 였다. 영수증은 실험실 서랍에 있다.</div><div class="ln h2">재는 순서</div><div class="blk is-edit kind-diagram"><div class="gap"></div><div class="ln src first"><span class="mk">```</span>mermaid</div><div class="ln src">flowchart LR</div><div class="ln src">  A[길이 재기] --&gt; B[10번 흔들기]</div><div class="ln src">  B --&gt; C{오차 5% 이내?}</div><div class="ln src active">  C -- 예 --&gt; D[기록]<span class="caret"></span></div><div class="ln src">  C -- 아니오 --&gt; A</div><div class="ln src last"><span class="mk">```</span></div><div class="gap"></div><div class="w"><div class="fig"><svg class="dg" viewBox="0 0 566 142" width="566" height="142" role="img" aria-label="순서도: 길이 재기, 10번 흔들기, 오차 5% 이내인지 확인, 기록">
+<path class="dg-line" d="M101 50H140"/><polygon class="dg-head" points="141,50 133,45.5 133,54.5"/>
+<path class="dg-line" d="M257 50H289"/><polygon class="dg-head" points="290,50 282,45.5 282,54.5"/>
+<path class="dg-line" d="M430 50H498"/><polygon class="dg-head" points="499,50 491,45.5 491,54.5"/>
+<path class="dg-line" d="M360 94V118Q360 128 350 128H61Q51 128 51 118V72"/><polygon class="dg-head" points="51,70 46.5,78 55.5,78"/>
+<rect class="dg-node" x="1" y="30" width="100" height="40" rx="4"/><text class="dg-text" x="51" y="50">길이 재기</text>
+<rect class="dg-node" x="141" y="30" width="116" height="40" rx="4"/><text class="dg-text" x="199" y="50">10번 흔들기</text>
+<polygon class="dg-node" points="290,50 360,6 430,50 360,94"/><text class="dg-text" x="360" y="50">오차 5% 이내?</text>
+<rect class="dg-node" x="499" y="30" width="66" height="40" rx="4"/><text class="dg-text" x="532" y="50">기록</text>
+<rect class="dg-label-bg" x="452" y="40" width="24" height="20"/><text class="dg-label" x="464" y="50">예</text>
+<rect class="dg-label-bg" x="180" y="118" width="50" height="20"/><text class="dg-label" x="205" y="128">아니오</text>
+</svg></div></div></div><div class="ln">오차가 5%를 넘으면 실의 길이부터 다시 잰다.</div></div></main></div><footer class="statusbar"><button class="sb-btn" type="button" aria-label="목록 접기"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M6 2.75v10.5"/></svg></button><span class="sb-path"><span class="sb-dir">물리 실험 / </span>진자 주기 실험</span><span class="sb-save">저장됨</span><button class="sb-btn" type="button" aria-label="설정"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.25"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05"/></svg></button><button class="sb-btn" type="button" aria-label="목차"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4h11M5 8h8.5M7.5 12h6"/></svg></button></footer></div></div>
+<div class="scene sheet" data-scene="states" hidden><div class="sheet-grid"><section class="sheet-item"><h3 class="sheet-title">글 안 수식을 읽지 못함</h3><p class="sheet-note">커서가 다른 줄에 있을 때. 원문 글자가 고정폭과 위험색 점선 밑줄로 남는다.</p><div class="sheet-body ed"><div class="ln">틀린 수식 <span class="m-err">$\frac{a$</span> 하나와 맞는 수식 <math><mi>T</mi></math> 하나.</div></div></section><section class="sheet-item"><h3 class="sheet-title">수식 블록을 읽지 못함</h3><p class="sheet-note">커서가 밖에 있을 때. 수식 자리에 안내와 이유 한 줄.</p><div class="sheet-body ed"><div class="ln">주기는 아래와 같다.</div><div class="w kind-math is-state"><div class="fig"><div class="state"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.25l6.25 11H1.75z"/><path d="M8 6.5v3.25"/><circle cx="8" cy="11.4" r="0.85" fill="currentColor" stroke="none"/></svg><div><span class="state-title">수식을 읽지 못했습니다</span><span class="state-reason">Expected '}', got 'EOF' at end of input: \frac{a}{</span></div></div></div></div><div class="ln">길이를 네 배로 늘리면 주기는 두 배가 된다.</div></div></section><section class="sheet-item"><h3 class="sheet-title">다이어그램을 그리지 못함</h3><p class="sheet-note">커서가 밖에 있을 때. 긴 이유는 한 줄에서 말줄임으로 끝난다.</p><div class="sheet-body ed"><div class="ln">재는 순서는 아래와 같다.</div><div class="w kind-diagram is-state"><div class="fig"><div class="state"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.25l6.25 11H1.75z"/><path d="M8 6.5v3.25"/><circle cx="8" cy="11.4" r="0.85" fill="currentColor" stroke="none"/></svg><div><span class="state-title">다이어그램을 그리지 못했습니다</span><span class="state-reason">No diagram type detected matching given configuration for text: 이건 다이어그램이 아니다</span></div></div></div></div><div class="ln">오차가 5%를 넘으면 다시 잰다.</div></div></section><section class="sheet-item"><h3 class="sheet-title">다이어그램을 그리는 중</h3><p class="sheet-note">처음 그릴 때 0.5초를 넘기면 보인다. 그 전에는 같은 높이의 빈 자리다.</p><div class="sheet-body ed"><div class="ln">재는 순서는 아래와 같다.</div><div class="w kind-diagram is-state is-wait"><div class="fig"><div class="state"><span class="wait"></span><div><span class="state-title"></span><span class="state-reason">다이어그램을 그리는 중</span></div></div></div></div><div class="ln">오차가 5%를 넘으면 다시 잰다.</div></div></section><section class="sheet-item"><h3 class="sheet-title">고치는 동안의 오류</h3><p class="sheet-note">치는 도중 읽을 수 없게 되면 마지막으로 그려진 그림이 남고 이유 한 줄이 붙는다. 다이어그램도 같다.</p><div class="sheet-body ed"><div class="blk is-edit kind-math"><div class="gap"></div><div class="ln src first"><span class="mk">$$</span></div><div class="ln src active">T = 2\pi\sqrt{\frac{L}{g}} + \frac{<span class="caret"></span></div><div class="ln src last"><span class="mk">$$</span></div><div class="gap"></div><div class="w"><div class="fig"><math display="block"><mi>T</mi><mo>=</mo><mn>2</mn><mi>π</mi><msqrt><mfrac><mi>L</mi><mi>g</mi></mfrac></msqrt></math></div><div class="edit-note"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.25l6.25 11H1.75z"/><path d="M8 6.5v3.25"/><circle cx="8" cy="11.4" r="0.85" fill="currentColor" stroke="none"/></svg><span class="edit-note-text">Expected '}', got 'EOF' at end of input: …rt{\frac{L}{g}} + \frac{</span></div></div></div></div></section><section class="sheet-item"><h3 class="sheet-title">글 기둥보다 넓은 수식</h3><p class="sheet-note">수식은 줄이지 않고 블록 안에서 가로로 스크롤된다(표와 같다). 다이어그램은 기둥 너비에 맞게 줄어든다.</p><div class="sheet-body ed"><div class="ln">다섯 번 잰 값으로 구한 평균은 다음과 같다.</div><div class="w kind-math is-wide"><div class="fig"><math display="block"><mi>g</mi><mo>=</mo><mfrac><mrow><mn>4</mn><msup><mi>π</mi><mn>2</mn></msup></mrow><mi>N</mi></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>N</mi></munderover><mfrac><msub><mi>L</mi><mi>i</mi></msub><msubsup><mi>T</mi><mi>i</mi><mn>2</mn></msubsup></mfrac><mo>=</mo><mfrac><mrow><mn>4</mn><msup><mi>π</mi><mn>2</mn></msup></mrow><mn>5</mn></mfrac><mrow><mo>(</mo><mfrac><mn>0.300</mn><msup><mn>1.101</mn><mn>2</mn></msup></mfrac><mo>+</mo><mfrac><mn>0.450</mn><msup><mn>1.348</mn><mn>2</mn></msup></mfrac><mo>+</mo><mfrac><mn>0.600</mn><msup><mn>1.556</mn><mn>2</mn></msup></mfrac><mo>+</mo><mfrac><mn>0.750</mn><msup><mn>1.739</mn><mn>2</mn></msup></mfrac><mo>+</mo><mfrac><mn>0.900</mn><msup><mn>1.905</mn><mn>2</mn></msup></mfrac><mo>)</mo></mrow><mo>≈</mo><mn>9.79</mn></math></div></div><div class="ln">교과서 값 9.8과 0.1% 차이다.</div></div></section><section class="sheet-item"><h3 class="sheet-title">펴진 접는 글 안</h3><p class="sheet-note">내용의 들여쓰기(20px)와 세로선을 따른다.</p><div class="sheet-body ed"><div class="ln fold-head"><span class="fold-btn"><svg class="chev open" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="fold-title">유도 과정</span></div><div class="ln fold-body">작은 각에서 복원력은 변위에 비례한다.</div><div class="fold-body fold-w"><div class="w kind-math"><div class="fig"><math display="block"><mi>T</mi><mo>=</mo><mn>2</mn><mi>π</mi><msqrt><mfrac><mi>L</mi><mi>g</mi></mfrac></msqrt></math></div></div></div><div class="ln fold-body">따라서 주기는 진폭과 무관하다.</div></div></section><section class="sheet-item"><h3 class="sheet-title">슬래시 메뉴</h3><p class="sheet-note">`접는 글` 아래에 `수식`, `다이어그램`. 아이콘은 합 기호와 이어진 두 상자다.</p><div class="sheet-body ed"><div class="ln active"><span class="mk">/</span>수식<span class="caret"></span></div><div class="slash-anchor"><div class="slash-menu" role="listbox" aria-label="블록 넣기">
+<div class="slash-group">넣기</div>
+<div class="slash-item" role="option" aria-selected="false"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M1.75 6.5h12.5M6.25 6.5v6.75"/></svg><span class="label">표</span><span class="slash-hint">| |</span></div><div class="slash-item" role="option" aria-selected="false"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="M2 11l3.25-3 2.75 2.5 2.25-2 3.75 3.25"/><circle cx="10.25" cy="5.75" r="1" fill="currentColor" stroke="none"/></svg><span class="label">이미지</span><span class="slash-hint">![]()</span></div><div class="slash-item" role="option" aria-selected="false"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5"/></svg><span class="label">코드 블록</span><span class="slash-hint">```</span></div><div class="slash-item" role="option" aria-selected="false"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.25 3.5l2.25 2.25L6.75 3.5"/><path d="M9.25 4.5h4.75M4.5 9h9.5M4.5 12.5h6"/></svg><span class="label">접는 글</span><span class="slash-hint">&lt;details&gt;</span></div><div class="slash-item is-active" role="option" aria-selected="true"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.75 4.5V3H4.25l4.25 5-4.25 5h7.5v-1.5"/></svg><span class="label">수식</span><span class="slash-hint">$$</span></div><div class="slash-item" role="option" aria-selected="false"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2" width="6" height="4.5" rx="1.25"/><rect x="8.25" y="9.5" width="6" height="4.5" rx="1.25"/><path d="M4.75 6.5v3.25a2 2 0 0 0 2 2h1.5"/></svg><span class="label">다이어그램</span><span class="slash-hint">```mermaid</span></div><div class="slash-item" role="option" aria-selected="false"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.25"/><path d="M8 7.5v3.75"/><circle cx="8" cy="4.9" r="0.9" fill="currentColor" stroke="none"/></svg><span class="label">참고</span><span class="slash-hint">[!NOTE]</span></div><div class="slash-item" role="option" aria-selected="false"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.75 10.6C4.7 9.8 4 8.55 4 7.1a4 4 0 0 1 8 0c0 1.45-.7 2.7-1.75 3.5v1.15h-4.5z"/><path d="M6.5 14.25h3"/></svg><span class="label">팁</span><span class="slash-hint">[!TIP]</span></div>
+</div></div></div></section></div></div>
+</section>
+<div class="preview-themes">
+<button type="button" onclick="document.documentElement.removeAttribute('data-theme')">기본</button>
+<button type="button" onclick="document.documentElement.dataset.theme='dark'">어두움</button>
+<button type="button" onclick="document.documentElement.dataset.theme='loud'">강조·넓은 글꼴</button>
+</div>
+<script>
+const variants = [{"id":"paper","name":"종이 위 (고른 안)","ref":"Obsidian 라이브 프리뷰","desc":"그림은 바탕·틀 없이 종이 위에 놓인다. 고칠 때는 원문 아래에 그림이 그대로 이어진다(그림 줄과 같은 방식)."}];
+const scenes = [{"id":"read","name":"읽을 때"},{"id":"math","name":"수식을 고칠 때"},{"id":"diagram","name":"다이어그램을 고칠 때"},{"id":"states","name":"오류·기다림·메뉴"}];
+const q = new URLSearchParams(location.search);
+let v = variants.some((x) => x.id === q.get("v")) ? q.get("v") : variants[0].id;
+let s = scenes.some((x) => x.id === q.get("s")) ? q.get("s") : scenes[0].id;
+if (q.get("t")) document.documentElement.dataset.theme = q.get("t");
+function show() {
+  document.querySelectorAll(".variant").forEach((el) => { el.hidden = el.dataset.variant !== v; });
+  document.querySelectorAll(".scene").forEach((el) => { el.hidden = el.dataset.scene !== s; });
+  document.querySelectorAll("[data-v]").forEach((el) => el.setAttribute("aria-selected", String(el.dataset.v === v)));
+  document.querySelectorAll("[data-s]").forEach((el) => el.setAttribute("aria-selected", String(el.dataset.s === s)));
+  const cur = variants.find((x) => x.id === v);
+  document.querySelector(".pv-desc").innerHTML = "<b>" + cur.ref + "</b> · " + cur.desc;
+  const u = new URL(location.href); u.searchParams.set("v", v); u.searchParams.set("s", s); history.replaceState(null, "", u);
+}
+document.querySelectorAll("[data-v]").forEach((el) => el.addEventListener("click", () => { v = el.dataset.v; show(); }));
+document.querySelectorAll("[data-s]").forEach((el) => el.addEventListener("click", () => { s = el.dataset.s; show(); }));
+show();
+</script>
+</body>
+</html>
